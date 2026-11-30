@@ -33,6 +33,8 @@ SOURCES = (sf.CSS_SOURCE, sf.TEMPLATE, sf.STRINGS, sf.ORISOD_CSS, sf.MANIFEST) +
     sorted(p.relative_to(REPO).as_posix() for p in (REPO / "assets/vendor/lucide").rglob("*.svg")))
 SRC = {s: (REPO / s).read_bytes().decode("utf-8") for s in (sf.CSS_SOURCE, sf.TEMPLATE, sf.STRINGS, sf.ORISOD_CSS)}
 HOME = {rel: (REPO / rel).read_bytes().decode("utf-8") for rel in sf.ADOPTED_PAGES}
+# The pages' own line endings: CRLF in a Windows checkout, LF on the CI runner. Edits use them.
+PNL = sf.newline_of(HOME["index.html"])
 FIXTURES = HERE / "fixtures"
 
 
@@ -104,27 +106,27 @@ CASES = [
      "has 1 site-footer html start marker(s) and 0 end marker(s)"),
     ("a page with only the CSS region", {"pages": {EN: edit(EN_REGION, "")}}, CHECK,
      "has only the css site-footer region"),
-    ("a CSS region outside the <style>", {"pages": {EN: lambda t: t.replace(region(t, "css"), "").replace("</head>", region(t, "css") + CRLF + "</head>")}}, CHECK,
+    ("a CSS region outside the <style>", {"pages": {EN: lambda t: t.replace(region(t, "css"), "").replace("</head>", region(t, "css") + PNL + "</head>")}}, CHECK,
      "has its site-footer.css region outside a single <style> element"),
     ("a footer region inside a <script>", {"pages": {EN: edit(EN_REGION, "<script>" + EN_REGION + "</script>")}}, CHECK,
      "has its site-footer region inside a <script> element"),
     # opt-in
     ("a page carrying the footer without being in ADOPTED_PAGES", {"pages": {"copy/index.html": HOME[EN]}}, CHECK,
      "copy/index.html: carries the generated footer but isn't in ADOPTED_PAGES"),
-    ("an adopted page without the footer", {"pages": {EN: lambda t: t.replace(region(t, "css") + CRLF, "").replace(EN_REGION + CRLF, "")}}, CHECK,
+    ("an adopted page without the footer", {"pages": {EN: lambda t: t.replace(region(t, "css") + PNL, "").replace(EN_REGION + PNL, "")}}, CHECK,
      "index.html: is in ADOPTED_PAGES but has no generated footer"),
     # one footer, outside <main>, last
-    ("an old footer still inside <main>", {"pages": {EN: edit("</main>" + CRLF + sf.HTML_START, '<footer class="site-footer">old</footer>' + CRLF + "</main>" + CRLF + sf.HTML_START)}}, CHECK,
+    ("an old footer still inside <main>", {"pages": {EN: edit("</main>" + PNL + sf.HTML_START, '<footer class="site-footer">old</footer>' + PNL + "</main>" + PNL + sf.HTML_START)}}, CHECK,
      "still has old footer markup (class site-footer or footer-*)"),
-    ("a second footer", {"pages": {EN: edit("</main>" + CRLF + sf.HTML_START, "<footer>more</footer>" + CRLF + "</main>" + CRLF + sf.HTML_START)}}, CHECK,
+    ("a second footer", {"pages": {EN: edit("</main>" + PNL + sf.HTML_START, "<footer>more</footer>" + PNL + "</main>" + PNL + sf.HTML_START)}}, CHECK,
      "has a <footer> outside the generated region"),
-    ("the footer inside <main>", {"pages": {EN: lambda t: t.replace("</main>" + CRLF + sf.HTML_START, sf.HTML_START).replace(sf.HTML_END, sf.HTML_END + CRLF + "</main>")}}, CHECK,
+    ("the footer inside <main>", {"pages": {EN: lambda t: t.replace("</main>" + PNL + sf.HTML_START, sf.HTML_START).replace(sf.HTML_END, sf.HTML_END + PNL + "</main>")}}, CHECK,
      "has its footer inside <main>"),
-    ("something between </main> and the footer", {"pages": {EN: edit("</main>" + CRLF + sf.HTML_START, "</main>" + CRLF + "<p>between</p>" + CRLF + sf.HTML_START)}}, CHECK,
+    ("something between </main> and the footer", {"pages": {EN: edit("</main>" + PNL + sf.HTML_START, "</main>" + PNL + "<p>between</p>" + PNL + sf.HTML_START)}}, CHECK,
      "doesn't have its footer region right after </main>"),
-    ("an old .footer- selector left in the CSS", {"pages": {EN: edit(sf.CSS_START, ".footer-col a{color:red;}" + CRLF + sf.CSS_START)}}, CHECK,
+    ("an old .footer- selector left in the CSS", {"pages": {EN: edit(sf.CSS_START, ".footer-col a{color:red;}" + PNL + sf.CSS_START)}}, CHECK,
      "has .site-footer or .footer-* selectors in its CSS"),
-    ("visible content after the footer", {"pages": {EN: edit(sf.HTML_END, sf.HTML_END + CRLF + "<p>after the footer</p>")}}, CHECK,
+    ("visible content after the footer", {"pages": {EN: edit(sf.HTML_END, sf.HTML_END + PNL + "<p>after the footer</p>")}}, CHECK,
      "has visible content after its footer"),
     # language links
     ("a language link that isn't the hreflang counterpart", {"pages": {EN: edit('hreflang="es" href="https://orisod.com/es/"', 'hreflang="es" href="https://orisod.com/es/inicio/"')}}, CHECK,
@@ -178,14 +180,15 @@ def write_mode_checks(tmp):
     # --write repairs stale regions and touches nothing outside them
     root = tmp / "write"
     root.mkdir()
-    stale_css = HOME[EN].replace(region(HOME[EN], "css"), sf.CSS_START + CRLF + ".stale{}" + CRLF + sf.CSS_END)
-    stale = stale_css.replace(EN_REGION, sf.HTML_START + CRLF + "<p>stale</p>" + CRLF + sf.HTML_END)
+    home = sf.lf(HOME[EN]).replace(NL, CRLF)  # a CRLF copy, whatever the checkout's line endings
+    stale_css = home.replace(region(home, "css"), sf.CSS_START + CRLF + ".stale{}" + CRLF + sf.CSS_END)
+    stale = stale_css.replace(region(home), sf.HTML_START + CRLF + "<p>stale</p>" + CRLF + sf.HTML_END)
     build(root, pages={EN: stale})
     code, out = run(SYNC, root, "--write")
     got = (root / EN).read_bytes().decode("utf-8")
-    ok(code == 0 and got == HOME[EN], "--write rewrites stale regions back to the generated ones, byte for byte (CRLF kept)")
+    ok(code == 0 and got == home, "--write rewrites stale regions back to the generated ones, byte for byte (CRLF kept)")
     ok((root / "a-tool/index.html").read_bytes().decode("utf-8") == UNADOPTED, "--write leaves a page that hasn't adopted the footer untouched")
-    tail = HOME[EN][HOME[EN].index(sf.HTML_END):]
+    tail = home[home.index(sf.HTML_END):]
     ok(got.endswith(tail), "--write leaves the text after the end markers as it was")
     code, out = run(SYNC, root, "--write")
     ok(code == 0 and "2 in sync, 0 rewritten" in out, "a second --write changes nothing")
@@ -212,7 +215,7 @@ def write_mode_checks(tmp):
         anchor = ".tool-card-desc{font-size:13px;color:var(--muted-text);line-height:1.45;}" + NL
         assert t.count(anchor) == 1
         t = t.replace(anchor, anchor + old_css)
-        old_page = t.replace(NL, CRLF)
+        old_page = t.replace(NL, PNL)
         root = tmp / ("add-" + rel.replace("/", "-"))
         root.mkdir()
         build(root, pages={r: (old_page if r == rel else HOME[r]) for r in sf.ADOPTED_PAGES})
