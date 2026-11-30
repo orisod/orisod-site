@@ -1,0 +1,70 @@
+<!-- Site footer template (Orisod 2.0). scripts/sync_footer.py fills it in for each adopted page (ADOPTED_PAGES in
+     that script) and writes the result into the marked site-footer region right after the page's </main>;
+     scripts/check_footer_sync.py (CI: check-footer-sync) fails when a page's copy differs. {{name}} is a string from
+     assets/footer/strings.json (in the page's language) or a value the script works out from the page (its URLs, its
+     language links, whether the switch is shown). {{icon:name}} (or {{icon:name class}}) is a Lucide icon, written
+     inline from the vendored file assets/vendor/lucide/<version>/icons/<name>.svg, as sync_nav.py writes the nav's
+     icons; an icon not vendored yet needs vendoring first. Each section starts at its "@name" line. -->
+<!-- @footer -->
+<!-- Icons: Lucide {{lucide_version}} (ISC; the icons from Feather also MIT): /assets/vendor/lucide/{{lucide_version}}/LICENSE -->
+<footer class="o-footer" aria-label="{{footer_label}}">
+<div class="o-footer-panel">
+  <div class="o-footer-strip">
+    <ul class="o-footer-trust">
+      <li>{{icon:laptop o-footer-icon}}<span>{{trust_browser}}</span></li>
+      <li>{{icon:user-round-x o-footer-icon}}<span>{{trust_account}}</span></li>
+      <li>{{icon:megaphone-off o-footer-icon}}<span>{{trust_ads}}</span></li>
+    </ul>
+  </div>
+  <div class="o-footer-main">
+    <div class="o-footer-brand">
+      <a class="o-footer-logo" href="{{home_url}}"><img src="/assets/orisod-icon-nav.png" alt="" width="46" height="46">Orisod</a>
+      <p class="o-footer-tagline">{{tagline}}</p>
+      <!-- SaaSHub badge slot: empty on purpose until SaaSHub answers; the badge PR adds it here. Until then nothing in this slot may load anything. -->
+    </div>
+    <nav class="o-footer-col" aria-labelledby="oFooterTools">
+      <h2 id="oFooterTools">{{tools}}</h2>
+      <ul>
+        <li><a href="{{tools_url}}#image">{{tools_image}}</a></li>
+        <li><a href="{{tools_url}}#pdf">{{tools_pdf}}</a></li>
+        <li><a href="{{tools_url}}#utility">{{tools_utility}}</a></li>
+        <li><a href="{{tools_url}}">{{tools_all}}</a></li>
+      </ul>
+    </nav>
+    <nav class="o-footer-col" aria-labelledby="oFooterResources">
+      <h2 id="oFooterResources">{{resources}}</h2>
+      <ul>
+        <li><a href="{{blog_url}}">{{resources_blog}}</a></li>
+        <li><a href="{{faq_url}}">{{resources_faq}}</a></li>
+        <li><a href="{{site_map_url}}">{{resources_site_map}}</a></li>
+      </ul>
+    </nav>
+    <nav class="o-footer-col" aria-labelledby="oFooterOrisod">
+      <h2 id="oFooterOrisod">{{orisod}}</h2>
+      <ul>
+        <li><a href="{{about_url}}">{{orisod_about}}</a></li>
+        <li><a href="{{contact_url}}">{{orisod_contact}}</a></li>
+        <li><a href="{{privacy_url}}">{{orisod_privacy}}</a></li>
+        <li><a href="{{source_url}}" target="_blank" rel="noopener noreferrer">{{orisod_source}}<span class="o-footer-sr"> {{new_tab}}</span></a></li>
+      </ul>
+    </nav>
+    <div class="o-footer-support">
+      <span class="o-footer-gears" aria-hidden="true"></span>
+      <h2>{{support_heading}}</h2>
+      <p>{{support_text}}</p>
+      <a class="o-footer-btn" href="{{support_url}}">{{support_button}}</a>
+    </div>
+  </div>
+  <div class="o-footer-bar">
+    <p class="o-footer-copy">{{copyright}}</p>
+    <div class="o-footer-bar-end">
+      <button class="o-footer-switch" type="button" role="switch" aria-checked="true"{{switch_hidden}}><span class="o-footer-track" aria-hidden="true"></span><span>{{highlights}}</span></button>
+      <div class="o-footer-lang" role="group" aria-label="{{language}}">{{lang_links}}</div>
+    </div>
+  </div>
+</div>
+</footer>
+<!-- @lang-en -->
+<span class="o-footer-lang-current" lang="en" aria-current="true"><span aria-hidden="true">EN</span><span class="o-footer-sr">{{lang_en_name}}</span></span><a href="{{other_url}}" lang="es" hreflang="es"><span aria-hidden="true">ES</span><span class="o-footer-sr">{{lang_es_name}}</span></a>
+<!-- @lang-es -->
+<a href="{{other_url}}" lang="en" hreflang="en"><span aria-hidden="true">EN</span><span class="o-footer-sr">{{lang_en_name}}</span></a><span class="o-footer-lang-current" lang="es" aria-current="true"><span aria-hidden="true">ES</span><span class="o-footer-sr">{{lang_es_name}}</span></span>

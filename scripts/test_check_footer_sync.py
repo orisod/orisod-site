@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Negative tests for check_footer_sync.py, check_footer_links.py and sync_footer.py (the generated footer).
+
+Builds a small site in a temporary folder from the real assets/footer/ sources, assets/css/orisod.css, the manifest
+and the vendored Lucide icons, the two adopted homepages as they are in this checkout, the pages the footer links to
+(tiny stand-ins) and one page that hasn't adopted the footer. It checks that both checks pass on it, then breaks it
+one way per rule and checks that each fails with the expected message. Then it checks that sync_footer.py --write
+repairs stale regions without touching a byte outside them (CRLF kept, text after the end markers included) and
+leaves pages that haven't adopted the footer alone; that SWITCH_ENABLED renders the switch hidden or shown; and
+that --add, given the homepages turned back into their old footer (scripts/fixtures/footer-old.*), gives back
+exactly the homepages in this checkout, and refuses a page whose old footer isn't a known copy or that isn't in
+ADOPTED_PAGES. Run after changing any of these scripts:
+
+  python scripts/test_check_footer_sync.py   (CI: check-footer-sync)
+"""
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+CHECK = HERE / "check_footer_sync.py"
+LINKS = HERE / "check_footer_links.py"
+SYNC = HERE / "sync_footer.py"
+sys.path.insert(0, str(HERE))
+import sync_footer as sf  # noqa: E402
+
+NL = chr(10)
+CRLF = chr(13) + NL
+SOURCES = (sf.CSS_SOURCE, sf.TEMPLATE, sf.STRINGS, sf.ORISOD_CSS, sf.MANIFEST) + tuple(
+    sorted(p.relative_to(REPO).as_posix() for p in (REPO / "assets/vendor/lucide").rglob("*.svg")))
+SRC = {s: (REPO / s).read_bytes().decode("utf-8") for s in (sf.CSS_SOURCE, sf.TEMPLATE, sf.STRINGS, sf.ORISOD_CSS)}
+HOME = {rel: (REPO / rel).read_bytes().decode("utf-8") for rel in sf.ADOPTED_PAGES}
+FIXTURES = HERE / "fixtures"
+
+
+def stub(lang, ids=""):
+    return f'<!doctype html><html lang="{lang}"><head><title>s</title></head><body><main>{ids}</main></body></html>' + NL
+
+
+SECTIONS = '<section id="image"></section><section id="pdf"></section><section id="utility"></section>'
+# The pages the footer links to (the three planned ones, in check_footer_links.ALLOWLIST, are left out).
+LINKED = {f"{p}{k}/index.html": stub("es" if p else "en", SECTIONS if k == "tools" else "")
+          for p in ("", "es/") for k in ("tools", "blog", "about", "privacy", "support")}
+# A page that hasn't adopted the footer: its old footer must survive every command byte for byte (CRLF).
+UNADOPTED = CRLF.join(["<!doctype html><html><head><title>t</title><style>", ".site-footer{margin:0;}", "</style></head><body>",
+                       "<main>t", '<footer class="site-footer"><div class="footer-col">old</div></footer>', "</main>",
+                       "</body></html>", ""])
+
+
+def build(root, pages=None, sources=None):
+    for s in SOURCES:
+        (root / s).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / s, root / s)
+    for rel, text in (sources or {}).items():
+        (root / rel).write_bytes(text.encode("utf-8"))
+    all_pages = {**HOME, **LINKED, "a-tool/index.html": UNADOPTED}
+    for rel, text in (pages or {}).items():
+        if text is None:
+            all_pages.pop(rel, None)
+        else:
+            all_pages[rel] = text(all_pages.get(rel, "")) if callable(text) else text
+    for rel, text in all_pages.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(text.encode("utf-8"))
+
+
+def edit(old, new, count=1):
+    def f(text):
+        assert text.count(old) == count, f"edit: {old[:60]!r} found {text.count(old)} times"
+        return text.replace(old, new)
+    return f
+
+
+def run(script, root, *args):
+    r = subprocess.run([sys.executable, str(script), "--root", str(root), *args], capture_output=True, text=True, encoding="utf-8")
+    return r.returncode, r.stdout + r.stderr
+
+
+def region(text, kind="html"):
+    start, end = (sf.HTML_START, sf.HTML_END) if kind == "html" else (sf.CSS_START, sf.CSS_END)
+    return text[text.index(start):text.index(end) + len(end)]
+
+
+EN = "index.html"
+EN_REGION = region(HOME[EN])
+EN_CURRENT = '<span class="o-footer-lang-current" lang="en" aria-current="true"><span aria-hidden="true">EN</span><span class="o-footer-sr">English</span></span>'
+
+# (name, build kwargs, script, expected substring or None for a pass)
+CASES = [
+    ("the real homepages, the linked pages and a page with the old footer", {}, CHECK, None),
+    ("the links of the real footer", {}, LINKS, None),
+    # sync
+    ("a footer link edited by hand on a page", {"pages": {EN: edit('>Blog</a></li>', '>Our blog</a></li>')}}, CHECK,
+     "out of date: index.html"),
+    ("the CSS source edited without syncing", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE] + ".o-footer-new{color:inherit;}" + NL}}, CHECK,
+     "out of date: index.html"),
+    ("a string changed without syncing", {"sources": {sf.STRINGS: SRC[sf.STRINGS].replace('"No ads"', '"Never any ads"')}}, CHECK,
+     "out of date: index.html"),
+    # regions
+    ("a page with its footer end marker missing", {"pages": {EN: edit(sf.HTML_END, "")}}, CHECK,
+     "has 1 site-footer html start marker(s) and 0 end marker(s)"),
+    ("a page with only the CSS region", {"pages": {EN: edit(EN_REGION, "")}}, CHECK,
+     "has only the css site-footer region"),
+    ("a CSS region outside the <style>", {"pages": {EN: lambda t: t.replace(region(t, "css"), "").replace("</head>", region(t, "css") + CRLF + "</head>")}}, CHECK,
+     "has its site-footer.css region outside a single <style> element"),
+    ("a footer region inside a <script>", {"pages": {EN: edit(EN_REGION, "<script>" + EN_REGION + "</script>")}}, CHECK,
+     "has its site-footer region inside a <script> element"),
+    # opt-in
+    ("a page carrying the footer without being in ADOPTED_PAGES", {"pages": {"copy/index.html": HOME[EN]}}, CHECK,
+     "copy/index.html: carries the generated footer but isn't in ADOPTED_PAGES"),
+    ("an adopted page without the footer", {"pages": {EN: lambda t: t.replace(region(t, "css") + CRLF, "").replace(EN_REGION + CRLF, "")}}, CHECK,
+     "index.html: is in ADOPTED_PAGES but has no generated footer"),
+    # one footer, outside <main>, last
+    ("an old footer still inside <main>", {"pages": {EN: edit("</main>" + CRLF + sf.HTML_START, '<footer class="site-footer">old</footer>' + CRLF + "</main>" + CRLF + sf.HTML_START)}}, CHECK,
+     "still has old footer markup (class site-footer or footer-*)"),
+    ("a second footer", {"pages": {EN: edit("</main>" + CRLF + sf.HTML_START, "<footer>more</footer>" + CRLF + "</main>" + CRLF + sf.HTML_START)}}, CHECK,
+     "has a <footer> outside the generated region"),
+    ("the footer inside <main>", {"pages": {EN: lambda t: t.replace("</main>" + CRLF + sf.HTML_START, sf.HTML_START).replace(sf.HTML_END, sf.HTML_END + CRLF + "</main>")}}, CHECK,
+     "has its footer inside <main>"),
+    ("something between </main> and the footer", {"pages": {EN: edit("</main>" + CRLF + sf.HTML_START, "</main>" + CRLF + "<p>between</p>" + CRLF + sf.HTML_START)}}, CHECK,
+     "doesn't have its footer region right after </main>"),
+    ("an old .footer- selector left in the CSS", {"pages": {EN: edit(sf.CSS_START, ".footer-col a{color:red;}" + CRLF + sf.CSS_START)}}, CHECK,
+     "has .site-footer or .footer-* selectors in its CSS"),
+    ("visible content after the footer", {"pages": {EN: edit(sf.HTML_END, sf.HTML_END + CRLF + "<p>after the footer</p>")}}, CHECK,
+     "has visible content after its footer"),
+    # language links
+    ("a language link that isn't the hreflang counterpart", {"pages": {EN: edit('hreflang="es" href="https://orisod.com/es/"', 'hreflang="es" href="https://orisod.com/es/inicio/"')}}, CHECK,
+     "has a language link to /es/, but its hreflang=\"es\" counterpart is /es/inicio/"),
+    ("the current language written as a link", {"pages": {EN: edit(EN_CURRENT, '<a href="/" lang="en" hreflang="en">EN</a>')}}, CHECK,
+     "has the current language (en) as a link"),
+    # sources
+    ("strings.json with a key missing in one language", {"sources": {sf.STRINGS: SRC[sf.STRINGS].replace('"tagline": "Herramientas', '"lema": "Herramientas')}}, CHECK,
+     "must hold the same keys for en and es"),
+    ("a provisional key that doesn't exist", {"sources": {sf.STRINGS: SRC[sf.STRINGS].replace('"footer_label", ', '"footer_label", "footer_name", ')}}, CHECK,
+     "provisional lists keys that don't exist: footer_name"),
+    ("a footer token that differs from orisod.css", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE].replace("--o-link:#7aa7ff;", "--o-link:#7ab0ff;")}}, CHECK,
+     "--o-link is #7ab0ff in dark theme, but assets/css/orisod.css has #7aa7ff"),
+    ("orisod.css changing a token the footer copies", {"sources": {sf.ORISOD_CSS: SRC[sf.ORISOD_CSS].replace("--o-muted:#475569;", "--o-muted:#526073;")}}, CHECK,
+     "--o-muted is #475569 in light theme, but assets/css/orisod.css has #526073"),
+    ("a token used without being carried", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE] + ".o-footer-x{color:var(--o-success);}" + NL}}, CHECK,
+     "uses var(--o-success) without defining it in .o-footer"),
+    ("a token missing its light value", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE].replace("  --o-text:#0f172a;" + NL, "")}}, CHECK,
+     "--o-text isn't redefined for light theme"),
+    ("a token that isn't in orisod.css", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE].replace("--o-footer-grid:rgba(122,167,255,.07);", "--o-grid:rgba(122,167,255,.07);")}}, CHECK,
+     "defines --o-grid, which isn't a token in assets/css/orisod.css"),
+    ("a CSS source with </style> in it", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE] + "/* </style> */" + NL}}, CHECK,
+     "contains a </style> tag"),
+    ("a template naming an icon that isn't vendored", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace("{{icon:laptop o-footer-icon}}", "{{icon:monitor-x o-footer-icon}}")}}, CHECK,
+     "uses the icon monitor-x, but assets/vendor/lucide/1.72.0/icons/monitor-x.svg isn't vendored"),
+    ("a template without its lang-es section", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace("<!-- @lang-es -->", "<!-- @lang-spanish -->")}}, CHECK,
+     "has no @lang-es section"),
+    ("a template placeholder with no value", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace("{{tagline}}", "{{slogan}}")}}, CHECK,
+     "no value for {{slogan}}"),
+    # links
+    ("a footer link to a page that doesn't exist (not allowlisted)", {"pages": {"about/index.html": None}}, LINKS,
+     "the footer links /about/, but about/index.html doesn't exist"),
+    ("an allowlisted page that exists now", {"pages": {"faq/index.html": stub("en")}}, LINKS,
+     "ALLOWLIST has /faq/, which exists now"),
+    ("a footer link to a section that isn't on the page", {"pages": {"tools/index.html": stub("en", '<section id="image"></section><section id="utility"></section>')}}, LINKS,
+     "the footer links /tools/#pdf, but tools/index.html has no id=\"pdf\""),
+    ("an allowlisted page the footer no longer links", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace('        <li><a href="{{site_map_url}}">{{resources_site_map}}</a></li>' + NL, "")}}, LINKS,
+     "ALLOWLIST has /site-map/, which the footer no longer links"),
+]
+
+
+def write_mode_checks(tmp):
+    failures, count = 0, 0
+
+    def ok(cond, name):
+        nonlocal failures, count
+        print(("  PASS  " if cond else "  FAIL  ") + name)
+        failures += 0 if cond else 1
+        count += 1
+
+    # --write repairs stale regions and touches nothing outside them
+    root = tmp / "write"
+    root.mkdir()
+    stale_css = HOME[EN].replace(region(HOME[EN], "css"), sf.CSS_START + CRLF + ".stale{}" + CRLF + sf.CSS_END)
+    stale = stale_css.replace(EN_REGION, sf.HTML_START + CRLF + "<p>stale</p>" + CRLF + sf.HTML_END)
+    build(root, pages={EN: stale})
+    code, out = run(SYNC, root, "--write")
+    got = (root / EN).read_bytes().decode("utf-8")
+    ok(code == 0 and got == HOME[EN], "--write rewrites stale regions back to the generated ones, byte for byte (CRLF kept)")
+    ok((root / "a-tool/index.html").read_bytes().decode("utf-8") == UNADOPTED, "--write leaves a page that hasn't adopted the footer untouched")
+    tail = HOME[EN][HOME[EN].index(sf.HTML_END):]
+    ok(got.endswith(tail), "--write leaves the text after the end markers as it was")
+    code, out = run(SYNC, root, "--write")
+    ok(code == 0 and "2 in sync, 0 rewritten" in out, "a second --write changes nothing")
+
+    # SWITCH_ENABLED both ways
+    on, off = sf.Source(root, switch_enabled=True).footer(EN), sf.Source(root, switch_enabled=False).footer(EN)
+    ok('role="switch" aria-checked="true" hidden>' in off and 'role="switch" aria-checked="true">' in on,
+       "SWITCH_ENABLED False renders the switch with hidden, True without it")
+    ok(sf.SWITCH_ENABLED is False and 'role="switch" aria-checked="true" hidden>' in HOME[EN],
+       "the switch is hidden on the real homepages (SWITCH_ENABLED is False in this PR)")
+    code, _ = sf.run(root, write_changes=True, switch_enabled=True)
+    shown = (root / EN).read_bytes().decode("utf-8")
+    code2, out2 = sf.run(root, check=True)
+    ok(code == 0 and 'aria-checked="true">' in shown and code2 == 1 and any("out of date: index.html" in x for x in out2),
+       "a page synced with the switch shown is out of date while SWITCH_ENABLED is False")
+
+    # --add turns the old homepages back into exactly the adopted ones
+    old_css = (FIXTURES / "footer-old.css").read_bytes().decode("utf-8")
+    for rel, fixture in (("index.html", "footer-old.en.html.txt"), ("es/index.html", "footer-old.es.html.txt")):
+        old_footer = (FIXTURES / fixture).read_bytes().decode("utf-8")
+        t = sf.lf(HOME[rel])
+        t = t.replace(sf.lf(region(HOME[rel], "css")) + NL, "")
+        t = t.replace("</main>" + NL + sf.lf(region(HOME[rel])) + NL, old_footer + "</main>" + NL)
+        anchor = ".tool-card-desc{font-size:13px;color:var(--muted-text);line-height:1.45;}" + NL
+        assert t.count(anchor) == 1
+        t = t.replace(anchor, anchor + old_css)
+        old_page = t.replace(NL, CRLF)
+        root = tmp / ("add-" + rel.replace("/", "-"))
+        root.mkdir()
+        build(root, pages={r: (old_page if r == rel else HOME[r]) for r in sf.ADOPTED_PAGES})
+        code, out = run(SYNC, root, "--check")
+        ok(code == 1 and f"{rel}: is in ADOPTED_PAGES but has no generated footer" in out, f"{rel} with its old footer fails --check")
+        code, out = run(SYNC, root, "--write", "--add", rel)
+        ok(code == 0 and (root / rel).read_bytes().decode("utf-8") == HOME[rel],
+           f"--add of {rel} with its old footer gives back exactly the adopted page" + ("" if code == 0 else f" ({out})"))
+        if rel == "index.html":
+            root2 = tmp / "add-refused"
+            root2.mkdir()
+            build(root2, pages={rel: old_page.replace("Privacy</a>", "Privacy policy</a>", 1)})
+            code, out = run(SYNC, root2, "--write", "--add", rel)
+            ok(code == 1 and "has an old footer that isn't a known copy" in out and (root2 / rel).read_bytes().decode("utf-8") == old_page.replace("Privacy</a>", "Privacy policy</a>", 1),
+               "--add refuses an old footer that isn't a known copy, and writes nothing")
+            build(root2, pages={rel: old_page.replace("margin-top:40px;", "margin-top:48px;", 1)})
+            code, out = run(SYNC, root2, "--write", "--add", rel)
+            ok(code == 1 and "has an old footer CSS block that isn't a known copy" in out, "--add refuses an old footer CSS block that isn't a known copy")
+            code, out = run(SYNC, root2, "--write", "--add", "a-tool/index.html")
+            ok(code == 1 and "a-tool/index.html: isn't in ADOPTED_PAGES" in out and (root2 / "a-tool/index.html").read_bytes().decode("utf-8") == UNADOPTED,
+               "--add refuses a page that isn't in ADOPTED_PAGES, and leaves it untouched")
+    return failures, count
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    failures = 0
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        for i, (name, kw, script, expect) in enumerate(CASES):
+            root = tmp / f"case{i}"
+            root.mkdir()
+            build(root, **kw)
+            code, out = run(script, root)
+            good = (code == 0) if expect is None else (code == 1 and expect in out)
+            print(("  PASS  " if good else "  FAIL  ") + name + ("" if expect is None else f": {script.name} failed"))
+            if not good:
+                failures += 1
+                print("    expected " + ("a pass" if expect is None else repr(expect)) + f", got exit {code}:")
+                print("    " + out.replace(NL, NL + "    "))
+        write_failures, write_count = write_mode_checks(tmp)
+        failures += write_failures
+    total = len(CASES) + write_count
+    print(f"{total - failures} of {total} footer checks passed." if not failures else f"{failures} footer test(s) failed.")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

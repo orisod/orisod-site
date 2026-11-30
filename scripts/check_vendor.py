@@ -260,22 +260,33 @@ def check_tesseract(rel, body, loads, vendor_files, problems):
 
 # Generators that write a vendored library's files into pages instead of letting pages load them (a
 # manifest "inlined_by" entry): {generator: a function giving {icon name: the file that names it}}.
-# A new generator (a future scripts/sync_footer.py, say) goes here, with how to read the names it inlines.
+# A new generator goes here, with how to read the names it inlines.
 NAV_TEMPLATE = "assets/nav/site-nav.html"
+FOOTER_TEMPLATE = "assets/footer/site-footer.html"
 NAV_ICON = re.compile(r"\{\{icon:([a-z0-9-]+)(?: [a-z-]+)?\}\}")
 NAV_SECTION = re.compile(r"^<!-- @[a-z-]+ -->$", re.M)
 CONTENT_ICON = re.compile(r'<svg\b[^>]*\bdata-lucide="([^"]*)"')
 ICON_FILE = re.compile(r"^icons/([^/]+)\.svg$")
 
 
-def nav_icons(root):
-    """The {{icon:NAME}} names in the nav template's sections (sync_nav.py ignores the comment above the first)."""
-    f = root / NAV_TEMPLATE
+def template_icons(root, template):
+    """The {{icon:NAME}} names in a template's @sections (sync_nav.py and sync_footer.py ignore the comment above the first)."""
+    f = root / template
     if not f.is_file():
         return {}
     text = f.read_text(encoding="utf-8")
     first = NAV_SECTION.search(text)
-    return {m.group(1): NAV_TEMPLATE for m in NAV_ICON.finditer(text[first.start():] if first else "")}
+    return {m.group(1): template for m in NAV_ICON.finditer(text[first.start():] if first else "")}
+
+
+def nav_icons(root):
+    """The icons sync_nav.py writes into the site menu: {{icon:NAME}} in assets/nav/site-nav.html."""
+    return template_icons(root, NAV_TEMPLATE)
+
+
+def footer_icons(root):
+    """The icons sync_footer.py writes into the footer: {{icon:NAME}} in assets/footer/site-footer.html."""
+    return template_icons(root, FOOTER_TEMPLATE)
 
 
 def content_icons(root):
@@ -290,6 +301,7 @@ def content_icons(root):
 INLINE_GENERATORS = {
     "scripts/sync_nav.py": nav_icons,
     "scripts/sync_icons.py": content_icons,
+    "scripts/sync_footer.py": footer_icons,
 }
 
 
@@ -338,7 +350,9 @@ def check_inlined(root, lib, where, page_loads, problems):
         if gens and all(g in INLINE_GENERATORS for g in gens):
             problems.append(f"{where}: the icon \"{icon}\" ({icons[icon]}) isn't inlined by any of "
                             f"{', '.join(gens)}; use it or remove it from the manifest and assets/vendor")
-    return f"{len(icons)} {label} icons inlined by {' and '.join(g.split('/')[-1] for g in gens)}"
+    names = [g.split('/')[-1] for g in gens]
+    joined = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
+    return f"{len(icons)} {label} icons inlined by {joined}"
 
 
 def page_name(rel):

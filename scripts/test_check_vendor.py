@@ -80,6 +80,11 @@ NAV_TEMPLATE = """<!-- Template. {{icon:name}} is an icon. -->
 """
 ICON_PAGE = """<!doctype html><html><head><title>i</title></head><body><main><svg class="o-icon" data-lucide="beta"></svg></main></body></html>
 """
+# The footer template (sync_footer.py), written only by the cases that use it; the same shape as the nav's.
+FOOTER_TEMPLATE = """<!-- Template. {{icon:name}} is an icon. -->
+<!-- @footer -->
+<footer><ul><li>{{icon:beta o-footer-icon}}<span>No ads</span></li></ul></footer>
+"""
 PAGE = """<!doctype html><html><head><title>t</title><style>@font-face{font-family:"Demo";src:url("/assets/vendor/demo-font/1.0/Demo-Regular.ttf")}</style></head><body><main>t</main>
 <script>
 const FONT_FILES = ["/assets/vendor/demo-font/1.0/Demo-Regular.ttf"];
@@ -159,7 +164,7 @@ SITE_CSS = "@font-face{font-family:Demo;src:url(/assets/vendor/demo-font/1.0/Dem
 
 def build(root, manifest=MANIFEST, page=PAGE, site_js=None, wa_page=WA_PAGE, rbp_page=RBP_PAGE, site_css=SITE_CSS, lazy_page=LAZY_PAGE, lazy_es=None,
           pdflib_js=PDFLIB_JS, block_page=BLOCK_PAGE, block_es=None, loader_js=LOADER_JS, more_pages=None,
-          nav_template=NAV_TEMPLATE, icon_page=ICON_PAGE):
+          nav_template=NAV_TEMPLATE, icon_page=ICON_PAGE, footer_template=None):
     (root / FOLDER).mkdir(parents=True)
     (root / FOLDER / "Demo-Regular.ttf").write_bytes(FONT)
     (root / FOLDER / "LICENSE").write_bytes(LICENSE)
@@ -184,6 +189,9 @@ def build(root, manifest=MANIFEST, page=PAGE, site_js=None, wa_page=WA_PAGE, rbp
     (root / ICONS / "LICENSE").write_bytes(LICENSE)
     (root / "assets/nav").mkdir(parents=True)
     (root / "assets/nav/site-nav.html").write_text(nav_template, encoding="utf-8")
+    if footer_template is not None:
+        (root / "assets/footer").mkdir(parents=True)
+        (root / "assets/footer/site-footer.html").write_text(footer_template, encoding="utf-8")
     (root / "icons-demo").mkdir()
     (root / "icons-demo/index.html").write_text(icon_page, encoding="utf-8")
     for folder, html in (("merge-pdf", lazy_page), ("es/merge-pdf", LAZY_PAGE if lazy_es is None else lazy_es)):
@@ -302,8 +310,26 @@ CASES = [
     ("inlined: a listed generator that inlines none of its icons",
      {"nav_template": NAV_TEMPLATE.replace("{{icon:alpha nav-icon}}", "Home"), "icon_page": ICON_PAGE.replace("</main>", '<svg data-lucide="alpha"></svg></main>')},
      "library demo-icons@9.9: inlined_by lists scripts/sync_nav.py, but it inlines none of its icons"),
-    ("inlined: an unknown generator", {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_footer.py"), lib=ICON_LIB)},
-     'library demo-icons@9.9: inlined_by lists "scripts/sync_footer.py", which isn\'t a known generator'),
+    ("inlined: an unknown generator", {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_widgets.py"), lib=ICON_LIB)},
+     'library demo-icons@9.9: inlined_by lists "scripts/sync_widgets.py", which isn\'t a known generator'),
+    # The footer generator (sync_footer.py) reads {{icon:NAME}} in assets/footer/site-footer.html, after its header comment.
+    ("inlined: the footer generator inlining an icon (its header comment ignored)",
+     {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_footer.py"), lib=ICON_LIB), "footer_template": FOOTER_TEMPLATE}, None),
+    ("inlined: the footer generator listed but inlining none of its icons",
+     {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_footer.py"), lib=ICON_LIB),
+      "footer_template": FOOTER_TEMPLATE.replace("{{icon:beta o-footer-icon}}", "")},
+     "library demo-icons@9.9: inlined_by lists scripts/sync_footer.py, but it inlines none of its icons"),
+    ("inlined: the footer template naming an icon that isn't vendored",
+     {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_footer.py"), lib=ICON_LIB),
+      "footer_template": FOOTER_TEMPLATE.replace("{{icon:beta o-footer-icon}}", "{{icon:beta o-footer-icon}}{{icon:gamma o-footer-icon}}")},
+     'assets/footer/site-footer.html: scripts/sync_footer.py inlines the icon "gamma", but demo-icons@9.9 has no'),
+    ("inlined: an icon only the footer inlines, without the footer in inlined_by",
+     {"icon_page": ICON_PAGE.replace("beta", "alpha"), "footer_template": FOOTER_TEMPLATE},
+     'library demo-icons@9.9: the icon "beta" (assets/vendor/demo-icons/9.9/icons/beta.svg) isn\'t inlined by any of '
+     "scripts/sync_nav.py, scripts/sync_icons.py"),
+    ("inlined: an icon only the footer inlines, with the footer in inlined_by",
+     {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_footer.py"), lib=ICON_LIB),
+      "icon_page": ICON_PAGE.replace("beta", "alpha"), "footer_template": FOOTER_TEMPLATE}, None),
     ("inlined: used_by naming a page", {"manifest": broken(lambda lib: lib.update(used_by=["icons-demo"]), lib=ICON_LIB)},
      'library demo-icons@9.9: is inlined by scripts/sync_nav.py, scripts/sync_icons.py, never loaded, so it needs "used_by": []'),
     ("inlined: no used_by at all", {"manifest": broken(lambda lib: lib.pop("used_by"), lib=ICON_LIB)},

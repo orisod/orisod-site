@@ -43,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit_extract import NOT_PAGES, REPO_ROOT, changed_pages, extract_file, page_info, plain, read  # noqa: E402
 from sync_related_cards import card_diffs, frame_problems, catalog as sync_catalog  # noqa: E402
 from sync_guide_links import link_diffs  # noqa: E402
+from check_footer_links import ALLOWLIST as PLANNED_PAGES  # noqa: E402
 
 SITE_CHECKS = ["check_sitemap.py", "check_jsonld.py", "check_breadcrumbs.py", "check_nav.py",
                "check_copy.py", "check_social.py", "check_analytics.py", "check_styles.py", "check_nav_sync.py",
@@ -181,6 +182,8 @@ def check_page(rel, base, res, names, new_pages, catalogs):
         if href.startswith("//"):
             continue
         target = REPO_ROOT / href.lstrip("/")
+        if href in PLANNED_PAGES:
+            continue  # planned pages the footer links already; check_footer_links.py keeps that list honest
         if not (target.is_file() or (target / "index.html").is_file()):
             res.fail("links", rel, f"broken link {href}")
     if not is_new:
