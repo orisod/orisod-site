@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Negative tests for check_vendor.py's tarball-member, vendor-path, stylesheet-path, flag-folder, wa.me, share-link and on-demand script rules.
+"""Negative tests for check_vendor.py's tarball-member, vendor-path, stylesheet-path, flag-folder, wa.me, share-link (both share pages), on-demand script, used_by and inlined_by rules.
 
 Builds a tiny site in a temporary folder (one page, one vendored "font" taken from
 a release tarball, its LICENSE, two circle-flags images and theirs, a
 WhatsApp link generator page, a shared stylesheet in assets/css, and a Merge PDF page
-and its /es/ twin that load a vendored "PDF.js" on demand), checks that check_vendor.py passes on it, then
+and its /es/ twin that load a vendored "PDF.js" on demand, and two vendored "icons" that the
+nav template and an icon page name for sync_nav.py and sync_icons.py to inline), checks that check_vendor.py passes on it, then
 breaks it one way at a time and checks that check_vendor.py fails with the
 expected message. Run after changing either rule:
 
@@ -30,6 +31,9 @@ PDFJS_JS = b"window.pdfjsLib = {};"
 PDFJS_WORKER_JS = b"self.onmessage = null;"
 PDFLIB = "assets/vendor/pdf-lib/9.9/"
 PDFLIB_JS = b"window.PDFLib = {};"
+ICONS = "assets/vendor/demo-icons/9.9/"
+ICON_SVG = b"<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0'/></svg>"
+GENERATORS = ["scripts/sync_nav.py", "scripts/sync_icons.py"]
 
 
 def entry(name, data):
@@ -49,18 +53,33 @@ MANIFEST = {"about": "test", "libraries": [{
     "license_file": {"path": FLAGS + "LICENSE", "source": "https://example.org/LICENSE",
                      "sha256": hashlib.sha256(LICENSE).hexdigest(), "bytes": len(LICENSE)},
 }, {
-    "name": "pdfjs", "version": "9.9", "license": "Apache-2.0", "used_by": ["merge-pdf"],
+    "name": "pdfjs", "version": "9.9", "license": "Apache-2.0", "used_by": ["merge-pdf", "pdf-block"],
     "files": [{"path": PDFJS + n, "source": "https://example.org/pdfjs/" + n, "sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)}
               for n, b in (("pdf.min.js", PDFJS_JS), ("pdf.worker.min.js", PDFJS_WORKER_JS))],
     "license_file": {"path": PDFJS + "LICENSE", "source": "https://example.org/LICENSE",
                      "sha256": hashlib.sha256(LICENSE).hexdigest(), "bytes": len(LICENSE)},
 }, {
-    "name": "pdf-lib", "version": "9.9", "license": "MIT", "used_by": ["merge-pdf"],
+    "name": "pdf-lib", "version": "9.9", "license": "MIT", "used_by": ["merge-pdf", "pdf-block"],
     "files": [{"path": PDFLIB + "pdf-lib.min.js", "source": "https://example.org/pdf-lib.min.js",
                "sha256": hashlib.sha256(PDFLIB_JS).hexdigest(), "bytes": len(PDFLIB_JS)}],
     "license_file": {"path": PDFLIB + "LICENSE", "source": "https://example.org/LICENSE",
                      "sha256": hashlib.sha256(LICENSE).hexdigest(), "bytes": len(LICENSE)},
+}, {
+    "name": "demo-icons", "version": "9.9", "license": "ISC", "used_by": [], "inlined_by": list(GENERATORS),
+    "files": [{"path": ICONS + "icons/" + n + ".svg", "source": "https://example.org/icons/" + n + ".svg",
+               "sha256": hashlib.sha256(ICON_SVG).hexdigest(), "bytes": len(ICON_SVG)} for n in ("alpha", "beta")],
+    "license_file": {"path": ICONS + "LICENSE", "source": "https://example.org/LICENSE",
+                     "sha256": hashlib.sha256(LICENSE).hexdigest(), "bytes": len(LICENSE)},
 }]}
+ICON_LIB = 4  # the demo-icons entry, for broken(..., lib=ICON_LIB)
+# The nav template: {{icon:NAME}} in a section; the comment above the first section names a placeholder
+# icon, as the real template does, which sync_nav.py never inlines and the check must ignore.
+NAV_TEMPLATE = """<!-- Template. {{icon:name}} is an icon. -->
+<!-- @header -->
+<header><a href="/">{{icon:alpha nav-icon}}</a></header>
+"""
+ICON_PAGE = """<!doctype html><html><head><title>i</title></head><body><main><svg class="o-icon" data-lucide="beta"></svg></main></body></html>
+"""
 PAGE = """<!doctype html><html><head><title>t</title><style>@font-face{font-family:"Demo";src:url("/assets/vendor/demo-font/1.0/Demo-Regular.ttf")}</style></head><body><main>t</main>
 <script>
 const FONT_FILES = ["/assets/vendor/demo-font/1.0/Demo-Regular.ttf"];
@@ -139,7 +158,8 @@ SITE_CSS = "@font-face{font-family:Demo;src:url(/assets/vendor/demo-font/1.0/Dem
 
 
 def build(root, manifest=MANIFEST, page=PAGE, site_js=None, wa_page=WA_PAGE, rbp_page=RBP_PAGE, site_css=SITE_CSS, lazy_page=LAZY_PAGE, lazy_es=None,
-          pdflib_js=PDFLIB_JS, block_page=BLOCK_PAGE, block_es=None, loader_js=LOADER_JS):
+          pdflib_js=PDFLIB_JS, block_page=BLOCK_PAGE, block_es=None, loader_js=LOADER_JS, more_pages=None,
+          nav_template=NAV_TEMPLATE, icon_page=ICON_PAGE):
     (root / FOLDER).mkdir(parents=True)
     (root / FOLDER / "Demo-Regular.ttf").write_bytes(FONT)
     (root / FOLDER / "LICENSE").write_bytes(LICENSE)
@@ -158,6 +178,14 @@ def build(root, manifest=MANIFEST, page=PAGE, site_js=None, wa_page=WA_PAGE, rbp
     (root / PDFLIB).mkdir(parents=True)
     (root / PDFLIB / "pdf-lib.min.js").write_bytes(pdflib_js)
     (root / PDFLIB / "LICENSE").write_bytes(LICENSE)
+    (root / ICONS / "icons").mkdir(parents=True)
+    for n in ("alpha", "beta"):
+        (root / ICONS / "icons" / (n + ".svg")).write_bytes(ICON_SVG)
+    (root / ICONS / "LICENSE").write_bytes(LICENSE)
+    (root / "assets/nav").mkdir(parents=True)
+    (root / "assets/nav/site-nav.html").write_text(nav_template, encoding="utf-8")
+    (root / "icons-demo").mkdir()
+    (root / "icons-demo/index.html").write_text(icon_page, encoding="utf-8")
     for folder, html in (("merge-pdf", lazy_page), ("es/merge-pdf", LAZY_PAGE if lazy_es is None else lazy_es)):
         (root / folder).mkdir(parents=True)
         (root / folder / "index.html").write_text(html, encoding="utf-8")
@@ -173,6 +201,9 @@ def build(root, manifest=MANIFEST, page=PAGE, site_js=None, wa_page=WA_PAGE, rbp
     (root / "assets/css/site.css").write_text(site_css, encoding="utf-8")
     if site_js is not None:
         (root / "assets/js/site.js").write_text(site_js, encoding="utf-8")
+    for rel, html in (more_pages or {}).items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(html, encoding="utf-8")
 
 
 def run(**kw):
@@ -182,10 +213,13 @@ def run(**kw):
         return r.returncode, r.stdout + r.stderr
 
 
-def broken(change):
+def broken(change, lib=0):
     m = copy.deepcopy(MANIFEST)
-    change(m["libraries"][0])
+    change(m["libraries"][lib])
     return m
+
+
+FONT_FETCH = 'fetch("/assets/vendor/demo-font/1.0/Demo-Regular.ttf");'
 
 
 CASES = [
@@ -237,6 +271,62 @@ CASES = [
      "remove-blank-pages/index.html: inline script refers to https://wa.me/447400123456?text= on another host"),
     ("another address on a share host, on the second share page", {"rbp_page": RBP_PAGE.replace("reddit.com/submit?url=", "reddit.com/r/all?url=")},
      "remove-blank-pages/index.html: inline script refers to https://www.reddit.com/r/all?url= on another host"),
+    # used_by: exactly the pages that load one of the library's files, named by folder, EN and ES sharing one entry.
+    ("used_by missing a page that fetches the library", {"wa_page": WA_PAGE.replace("</script>", FONT_FETCH + "\n</script>")},
+     'whatsapp-link-generator/index.html: loads demo-font@1.0, but its used_by in assets/vendor/manifest.json doesn\'t list "whatsapp-link-generator"'),
+    ("used_by missing a page that loads it with a <script src>",
+     {"rbp_page": RBP_PAGE.replace("</main>", '</main>\n<script src="/assets/vendor/demo-font/1.0/Demo-Regular.ttf"></script>')},
+     'remove-blank-pages/index.html: loads demo-font@1.0, but its used_by'),
+    ("used_by missing a page that loads it with a <link>",
+     {"rbp_page": RBP_PAGE.replace("<title>r</title>", '<title>r</title><link rel="preload" href="/assets/vendor/demo-font/1.0/Demo-Regular.ttf" as="font">')},
+     'remove-blank-pages/index.html: loads demo-font@1.0, but its used_by'),
+    ("used_by missing a page only the ES twin of which loads it",
+     {"more_pages": {"es/remove-blank-pages/index.html": RBP_PAGE.replace("</script>", FONT_FETCH + "\n</script>")}},
+     'es/remove-blank-pages/index.html: loads demo-font@1.0, but its used_by in assets/vendor/manifest.json doesn\'t list "remove-blank-pages"'),
+    ("an ES twin loading a listed library", {"more_pages": {"es/index.html": PAGE}}, None),
+    ("used_by listing a page that doesn't load it", {"manifest": broken(lambda lib: lib["used_by"].append("remove-blank-pages"))},
+     'library demo-font@1.0: used_by lists "remove-blank-pages", but no page loads a file of it'),
+    ("used_by naming a page by its path, not its folder", {"manifest": broken(lambda lib: lib.update(used_by=["/whatsapp-link-generator/"]), lib=1)},
+     'library circle-flags@9.9: used_by lists "/whatsapp-link-generator/", but no page loads a file of it'),
+    ("a page loading a library without used_by", {"manifest": broken(lambda lib: lib.pop("used_by"))},
+     "library demo-font@1.0: needs a used_by list"),
+    ("used_by listing a page twice", {"manifest": broken(lambda lib: lib["used_by"].append("index"))},
+     'library demo-font@1.0: used_by lists "index" 2 times'),
+    ("a library with an empty used_by and no inlined_by that no page loads",
+     {"manifest": broken(lambda lib: lib.pop("inlined_by"), lib=ICON_LIB)},
+     "library demo-icons@9.9: used_by is empty and no page loads it"),
+    # inlined_by: a library its generators write into pages (Lucide's icons): used_by [], every icon inlined, none loaded.
+    ("inlined: an icon its generator no longer inlines", {"icon_page": ICON_PAGE.replace("beta", "alpha")},
+     'library demo-icons@9.9: the icon "beta" (assets/vendor/demo-icons/9.9/icons/beta.svg) isn\'t inlined by any of '
+     "scripts/sync_nav.py, scripts/sync_icons.py"),
+    ("inlined: a listed generator that inlines none of its icons",
+     {"nav_template": NAV_TEMPLATE.replace("{{icon:alpha nav-icon}}", "Home"), "icon_page": ICON_PAGE.replace("</main>", '<svg data-lucide="alpha"></svg></main>')},
+     "library demo-icons@9.9: inlined_by lists scripts/sync_nav.py, but it inlines none of its icons"),
+    ("inlined: an unknown generator", {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_footer.py"), lib=ICON_LIB)},
+     'library demo-icons@9.9: inlined_by lists "scripts/sync_footer.py", which isn\'t a known generator'),
+    ("inlined: used_by naming a page", {"manifest": broken(lambda lib: lib.update(used_by=["icons-demo"]), lib=ICON_LIB)},
+     'library demo-icons@9.9: is inlined by scripts/sync_nav.py, scripts/sync_icons.py, never loaded, so it needs "used_by": []'),
+    ("inlined: no used_by at all", {"manifest": broken(lambda lib: lib.pop("used_by"), lib=ICON_LIB)},
+     'library demo-icons@9.9: is inlined by scripts/sync_nav.py, scripts/sync_icons.py, never loaded, so it needs "used_by": [] (it has null)'),
+    ("inlined: an empty inlined_by", {"manifest": broken(lambda lib: lib.update(inlined_by=[]), lib=ICON_LIB)},
+     "library demo-icons@9.9: inlined_by must be a non-empty list of generator names"),
+    ("inlined: inlined_by as a string", {"manifest": broken(lambda lib: lib.update(inlined_by="scripts/sync_nav.py"), lib=ICON_LIB)},
+     "library demo-icons@9.9: inlined_by must be a non-empty list of generator names"),
+    ("inlined: a generator listed twice", {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_nav.py"), lib=ICON_LIB)},
+     'library demo-icons@9.9: inlined_by lists "scripts/sync_nav.py" 2 times'),
+    ("inlined: a page loading one of its files",
+     {"more_pages": {"loads-icon/index.html": '<!doctype html><html><head><title>l</title></head><body><main>l</main>\n'
+                     '<script>fetch("/assets/vendor/demo-icons/9.9/icons/alpha.svg");</script></body></html>\n'}},
+     "loads-icon/index.html: loads /assets/vendor/demo-icons/9.9/icons/alpha.svg, a file of demo-icons@9.9, "
+     "which is inlined by scripts/sync_nav.py, scripts/sync_icons.py and never loaded"),
+    ("inlined: a page naming an icon that isn't vendored", {"icon_page": ICON_PAGE.replace("</main>", '<svg data-lucide="gamma"></svg></main>')},
+     'icons-demo/index.html: scripts/sync_icons.py inlines the icon "gamma", but demo-icons@9.9 has no assets/vendor/demo-icons/9.9/icons/gamma.svg'),
+    ("inlined: the nav template naming an icon that isn't vendored", {"nav_template": NAV_TEMPLATE.replace("{{icon:alpha nav-icon}}", "{{icon:alpha nav-icon}}{{icon:gamma}}")},
+     'assets/nav/site-nav.html: scripts/sync_nav.py inlines the icon "gamma", but demo-icons@9.9 has no'),
+    ("inlined: a file that isn't an icon", {"manifest": broken(lambda lib: lib["files"][1].update(path=ICONS + "beta.svg"), lib=ICON_LIB)},
+     "library demo-icons@9.9: assets/vendor/demo-icons/9.9/beta.svg isn't an icons/<name>.svg file"),
+    ("inlined: one generator alone inlining every icon", {"manifest": broken(lambda lib: lib.update(inlined_by=["scripts/sync_icons.py"]), lib=ICON_LIB),
+                                                         "icon_page": ICON_PAGE.replace("</main>", '<svg data-lucide="alpha"></svg></main>')}, None),
     ("another address on a share host", {"wa_page": WA_PAGE.replace("t.me/share/url?url=", "t.me/joinchat?url=")},
      "inline script refers to https://t.me/joinchat?url= on another host"),
     # On-demand (lazy) scripts: only a vendored library file, through a string or a const declared once.
