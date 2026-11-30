@@ -76,7 +76,14 @@ Rules, for every page (every .html outside the folders below, including 404.html
   load it. A page is named by its folder without the es/ prefix (merge-pdf for
   merge-pdf/index.html and es/merge-pdf/index.html; a file at the root by its
   name without .html), so EN and ES share one entry. <a href> links (About's
-  open-source links) aren't loads
+  open-source links) aren't loads. A library no page loads and nothing inlines
+  (used_by empty) fails too
+- a library whose files are written into pages instead of loaded (Lucide's icons)
+  names its generators in "inlined_by" (only names in INLINE_GENERATORS, which
+  says where each one reads the icon names) and has "used_by": []. Every file of
+  it must be an icon one of those generators inlines, every listed generator must
+  inline at least one, every icon name a generator uses must be a file of it, and
+  no page may load one of its files
 And for assets/vendor:
 - the manifest is valid and complete: name, version, SPDX license, files and a
   license file for every library, each path inside assets/vendor/<name>/<version>/,
@@ -251,6 +258,89 @@ def check_tesseract(rel, body, loads, vendor_files, problems):
             problems.append(f"{rel}: langPath is {lang}, which doesn't hold {code}.traineddata.gz next to {folder}/tesseract.min.js in {MANIFEST}")
 
 
+# Generators that write a vendored library's files into pages instead of letting pages load them (a
+# manifest "inlined_by" entry): {generator: a function giving {icon name: the file that names it}}.
+# A new generator (a future scripts/sync_footer.py, say) goes here, with how to read the names it inlines.
+NAV_TEMPLATE = "assets/nav/site-nav.html"
+NAV_ICON = re.compile(r"\{\{icon:([a-z0-9-]+)(?: [a-z-]+)?\}\}")
+NAV_SECTION = re.compile(r"^<!-- @[a-z-]+ -->$", re.M)
+CONTENT_ICON = re.compile(r'<svg\b[^>]*\bdata-lucide="([^"]*)"')
+ICON_FILE = re.compile(r"^icons/([^/]+)\.svg$")
+
+
+def nav_icons(root):
+    """The {{icon:NAME}} names in the nav template's sections (sync_nav.py ignores the comment above the first)."""
+    f = root / NAV_TEMPLATE
+    if not f.is_file():
+        return {}
+    text = f.read_text(encoding="utf-8")
+    first = NAV_SECTION.search(text)
+    return {m.group(1): NAV_TEMPLATE for m in NAV_ICON.finditer(text[first.start():] if first else "")}
+
+
+def content_icons(root):
+    """The data-lucide="NAME" names on the pages sync_icons.py rewrites."""
+    found = {}
+    for rel in pages(root):
+        for m in CONTENT_ICON.finditer((root / rel).read_text(encoding="utf-8")):
+            found.setdefault(m.group(1), rel)
+    return found
+
+
+INLINE_GENERATORS = {
+    "scripts/sync_nav.py": nav_icons,
+    "scripts/sync_icons.py": content_icons,
+}
+
+
+def check_inlined(root, lib, where, page_loads, problems):
+    """A library its generators write into pages: inlined_by valid, used_by empty, every file inlined, none loaded."""
+    label = f"{lib['name']}@{lib['version']}"
+    gens = lib["inlined_by"]
+    if not isinstance(gens, list) or not gens or not all(isinstance(g, str) for g in gens):
+        problems.append(f"{where}: inlined_by must be a non-empty list of generator names ({', '.join(INLINE_GENERATORS)})")
+        gens = []
+    for g, n in Counter(gens).items():
+        if n > 1:
+            problems.append(f"{where}: inlined_by lists \"{g}\" {n} times")
+    for g in gens:
+        if g not in INLINE_GENERATORS:
+            problems.append(f"{where}: inlined_by lists \"{g}\", which isn't a known generator "
+                            f"({', '.join(INLINE_GENERATORS)}; add a new one to INLINE_GENERATORS in check_vendor.py)")
+    if lib.get("used_by") != []:
+        problems.append(f"{where}: is inlined by {', '.join(gens) or 'its generators'}, never loaded, "
+                        f"so it needs \"used_by\": [] (it has {json.dumps(lib.get('used_by'))})")
+    for rel, path in page_loads:
+        problems.append(f"{rel}: loads {path}, a file of {label}, which is inlined by {', '.join(gens) or 'its generators'} "
+                        f"and never loaded; write the icon with its generator instead")
+    folder = f"{VENDOR}/{lib['name']}/{lib['version']}/"
+    icons = {}  # icon name -> manifest path
+    for f in lib.get("files") or []:
+        path = f.get("path", "") if isinstance(f, dict) else ""
+        m = ICON_FILE.match(path[len(folder):]) if path.startswith(folder) else None
+        if m:
+            icons[m.group(1)] = path
+        else:
+            problems.append(f"{where}: {path} isn't an icons/<name>.svg file, so no generator in inlined_by can inline it")
+    inlined = set()
+    for g in gens:
+        if g not in INLINE_GENERATORS:
+            continue
+        names = INLINE_GENERATORS[g](root)
+        for icon, src in sorted(names.items()):
+            if icon not in icons:
+                problems.append(f"{src}: {g} inlines the icon \"{icon}\", but {label} has no {folder}icons/{icon}.svg in {MANIFEST}")
+        mine = set(names) & set(icons)
+        if not mine:
+            problems.append(f"{where}: inlined_by lists {g}, but it inlines none of its icons; remove it from inlined_by")
+        inlined |= mine
+    for icon in sorted(set(icons) - inlined):
+        if gens and all(g in INLINE_GENERATORS for g in gens):
+            problems.append(f"{where}: the icon \"{icon}\" ({icons[icon]}) isn't inlined by any of "
+                            f"{', '.join(gens)}; use it or remove it from the manifest and assets/vendor")
+    return f"{len(icons)} {label} icons inlined by {' and '.join(g.split('/')[-1] for g in gens)}"
+
+
 def page_name(rel):
     """How used_by names a page: its folder without the es/ prefix (a root file: its name without .html)."""
     name = rel[3:] if rel.startswith("es/") else rel
@@ -264,12 +354,13 @@ def check_used_by(root, uses, problems):
     try:
         libs = json.loads((root / MANIFEST).read_text(encoding="utf-8"))["libraries"]
     except (OSError, ValueError, KeyError, TypeError):
-        return  # check_manifest already reported it
+        return []  # check_manifest already reported it
     folders = {}
     for lib in libs:
         if isinstance(lib, dict) and lib.get("name") and lib.get("version"):
             folders[f"/{VENDOR}/{lib['name']}/{lib['version']}/"] = lib
     loaded = {}  # folder -> {page name: a page file that loads it, the EN one when both do}
+    inlined = []  # what each inlined library's check found, for the OK line
     for path, by in uses.items():
         folder = next((f for f in folders if path.startswith(f) or path.rstrip("/") + "/" == f), None)
         if folder:
@@ -279,6 +370,10 @@ def check_used_by(root, uses, problems):
                     seen[name] = rel
     for folder, lib in folders.items():
         where = f"{MANIFEST}: library {lib['name']}@{lib['version']}"
+        if "inlined_by" in lib:
+            inlined.append(check_inlined(root, lib, where, sorted((rel, path) for path, by in uses.items() if path.startswith(folder)
+                                                   for rel in by.values()), problems))
+            continue
         used_by = lib.get("used_by")
         if not isinstance(used_by, list) or not all(isinstance(s, str) for s in used_by):
             problems.append(f"{where}: needs a used_by list naming every page that loads it (its folder, like \"merge-pdf\")")
@@ -294,6 +389,10 @@ def check_used_by(root, uses, problems):
         for s in sorted(set(used_by) - set(pages_loading)):
             problems.append(f"{where}: used_by lists \"{s}\", but no page loads a file of it "
                             f"(neither {s}/index.html nor es/{s}/index.html); remove it, or name the page by its folder")
+        if isinstance(lib.get("used_by"), list) and not used_by and not pages_loading:
+            problems.append(f"{where}: used_by is empty and no page loads it; list the pages that load it, "
+                            f"name the generators that inline it in inlined_by, or remove the library")
+    return inlined
 
 
 def pages(root):
@@ -770,7 +869,7 @@ def main() -> int:
             problems.append(f"{url} appears {used} times, not {allowed}: lower its REMAINING_CDN entry in "
                             f"scripts/check_vendor.py" + (" (remove it)" if used == 0 else ""))
 
-    check_used_by(root, uses, problems)
+    inlined = check_used_by(root, uses, problems)
 
     for rel, srcs in loads.items():
         if rel.startswith("es/") and rel[3:] in loads and loads[rel[3:]] != srcs:
@@ -783,7 +882,7 @@ def main() -> int:
         print(f"\n{len(problems)} problem(s)")
         return 1
     print(f"OK: {len(loads)} pages checked. {vendor_refs} script tags and {lazy_refs} on-demand loads use {len(vendor_scripts)} self-hosted files, "
-          f"all matching {MANIFEST}, each library's used_by naming exactly the pages that load it; {vendor_paths} vendor paths in scripts and {css_paths} in stylesheets name files in it; {vendor_links} links to its license, notice and source files open as text or an archive. "
+          f"all matching {MANIFEST}, each library's used_by naming exactly the pages that load it{''.join('; ' + s for s in inlined)}; {vendor_paths} vendor paths in scripts and {css_paths} in stylesheets name files in it; {vendor_links} links to its license, notice and source files open as text or an archive. "
           + (f"{sum(cdn_uses.values())} CDN references remain, all in REMAINING_CDN ({len(REMAINING_CDN)} URLs)."
              if REMAINING_CDN else "No page or site script uses a CDN or any other outside host."))
     return 0
