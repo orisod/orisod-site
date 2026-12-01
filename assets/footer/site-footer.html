@@ -2,19 +2,25 @@
      writes the result into the marked site-footer region right after the page's </main>;
      scripts/check_footer_sync.py (CI: check-footer-sync) fails when a page's copy differs. {{name}} is a string from
      assets/footer/strings.json (in the page's language) or a value the script works out from the page (its URLs, its
-     language links, whether the switch is shown). {{icon:name}} (or {{icon:name class}}) is a Lucide icon, written
+     language links). {{icon:name}} (or {{icon:name class}}) is a Lucide icon, written
      inline from the vendored file assets/vendor/lucide/<version>/icons/<name>.svg, as sync_nav.py writes the nav's
-     icons; an icon not vendored yet needs vendoring first. Each section starts at its "@name" line. -->
+     icons; an icon not vendored yet needs vendoring first. Each section starts at its "@name" line.
+     The "Highlights" switch is always written with the hidden attribute, so without JavaScript the strip is shown and
+     the switch isn't; the @prepaint script (written once, after the footer and after the 404's <template>) shows it,
+     and collapses the strip before the first paint when the visitor hid it. assets/footer/site-footer.js does the rest.
+     The strip's content sits in .o-footer-strip-in, the row the collapse animates (grid rows 1fr to 0fr). -->
 <!-- @footer -->
 <!-- Icons: Lucide {{lucide_version}} (ISC; the icons from Feather also MIT): /assets/vendor/lucide/{{lucide_version}}/LICENSE -->
 <footer class="o-footer" aria-label="{{footer_label}}">
 <div class="o-footer-panel">
   <div class="o-footer-strip">
-    <ul class="o-footer-trust">
-      <li>{{icon:laptop o-footer-icon}}<span>{{trust_browser}}</span></li>
-      <li>{{icon:user-round-x o-footer-icon}}<span>{{trust_account}}</span></li>
-      <li>{{icon:megaphone-off o-footer-icon}}<span>{{trust_ads}}</span></li>
-    </ul>
+    <div class="o-footer-strip-in">
+      <ul class="o-footer-trust">
+        <li>{{icon:laptop o-footer-icon}}<span>{{trust_browser}}</span></li>
+        <li>{{icon:user-round-x o-footer-icon}}<span>{{trust_account}}</span></li>
+        <li>{{icon:megaphone-off o-footer-icon}}<span>{{trust_ads}}</span></li>
+      </ul>
+    </div>
   </div>
   <div class="o-footer-main">
     <div class="o-footer-brand">
@@ -58,7 +64,7 @@
   <div class="o-footer-bar">
     <p class="o-footer-copy">{{copyright}}</p>
     <div class="o-footer-bar-end">
-      <button class="o-footer-switch" type="button" role="switch" aria-checked="true"{{switch_hidden}}><span class="o-footer-track" aria-hidden="true"></span><span>{{highlights}}</span></button>
+      <button class="o-footer-switch" type="button" role="switch" aria-checked="true" hidden><span class="o-footer-track" aria-hidden="true"></span><span>{{highlights}}</span></button>
       <div class="o-footer-lang" role="group" aria-label="{{language}}">{{lang_links}}</div>
     </div>
   </div>
@@ -68,3 +74,5 @@
 <span class="o-footer-lang-current" lang="en" aria-current="true"><span aria-hidden="true">EN</span><span class="o-footer-sr">{{lang_en_name}}</span></span><a href="{{other_url}}" lang="es" hreflang="es"><span aria-hidden="true">ES</span><span class="o-footer-sr">{{lang_es_name}}</span></a>
 <!-- @lang-es -->
 <a href="{{other_url}}" lang="en" hreflang="en"><span aria-hidden="true">EN</span><span class="o-footer-sr">{{lang_en_name}}</span></a><span class="o-footer-lang-current" lang="es" aria-current="true"><span aria-hidden="true">ES</span><span class="o-footer-sr">{{lang_es_name}}</span></span>
+<!-- @prepaint -->
+<script>(function(){var f=document.querySelector("footer.o-footer"),s=f&&f.querySelector(".o-footer-switch"),i=f&&f.querySelector(".o-footer-strip-in"),h=false;if(!s||!i)return;try{h=localStorage.getItem("{{strip_key}}")==="hidden";}catch(e){}if(h){document.documentElement.setAttribute("data-o-footer-strip","hidden");s.setAttribute("aria-checked","false");i.hidden=true;}s.hidden=false;})();</script>
