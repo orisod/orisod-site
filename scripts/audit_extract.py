@@ -23,7 +23,10 @@ image alt text, SVG label and SVG text label inside the page content, plus
 card blurbs and figcaptions; a block found nowhere else is reported as
 "uncovered text" so nothing is silently skipped. Navigation, breadcrumbs,
 footer, scripts and the tool's own controls (.workspace) are left out; pass
---include-ui to add the tool's controls as read-only blocks.
+--include-ui to add the tool's controls as read-only blocks. The generated
+site footer (<footer class="o-footer">, after <main>) is the same on every
+page, so it is never part of a page's audit: its strings are audited as their
+own batch, from assets/footer/strings.json.
 
 html_sha256 is the SHA-256 of the block's exact inner HTML (or attribute
 value) as it is in the file. audit_apply.py re-extracts the live file and only
@@ -311,7 +314,7 @@ class Extractor:
     def skipped(self, n):
         if n.tag in SKIP or n.tag in ("header", "footer", "form", "button", "select", "input", "textarea"):
             return True
-        if n.tag == "nav" or n.has("breadcrumbs", "site-nav", "site-footer"):
+        if n.tag == "nav" or n.has("breadcrumbs", "site-nav", "site-footer", "o-footer"):
             return True
         if n.has("workspace") and not self.include_ui:
             return True

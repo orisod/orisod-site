@@ -262,10 +262,11 @@ async function scanPath(context, item) {
     // option like "JPG/PNG" or a watermark position): it shows a pointer cursor
     // but can't be reached by Tab. Anything clickable must be a real <button>
     // or link. Hidden panels count too, since they appear after an upload.
+    // The generated site footer (after <main>) is scanned too.
     const mouseOnly = await page.evaluate(() => {
       const NATIVE = 'a[href],button,input,select,textarea,summary,label,[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
       const pointer = (el) => getComputedStyle(el).cursor === "pointer" && !el.closest(NATIVE);
-      return [...document.querySelectorAll("main *")]
+      return [...document.querySelectorAll("main *, footer.o-footer *")]
         .filter((el) => pointer(el) && !(el.parentElement && pointer(el.parentElement)))
         .map((el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (typeof el.className === "string" && el.className.trim() ? "." + el.className.trim().split(/\s+/)[0] : ""));
     });
