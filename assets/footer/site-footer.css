@@ -1,7 +1,7 @@
 /* Site footer (Orisod 2.0, design "Panel"). scripts/sync_footer.py copies this file, without its comments, into the
-   marked site-footer.css region at the end of each adopted page's <style>; edit it here, never in a page. Every class
-   starts with o-footer, so nothing here touches the older .site-footer / .footer-* rules of pages not adopted yet.
-   The region is the last thing in the <style>, so at equal specificity these rules win over the page's own. */
+   marked site-footer.css region at the end of every page's <style>; edit it here, never in a page. Every class
+   starts with o-footer (the old .site-footer / .footer-* names must not come back). The region is the last thing in
+   the <style>, so at equal specificity these rules win over the page's own. */
 
 /* Tokens. The footer carries its own copy of every value it uses, so it looks the same on pages without the shared
    stylesheet (assets/css/orisod.css), the homepages among them. Each --o- value here must equal the same token in
@@ -40,10 +40,16 @@
 }
 
 /* The landmark and its panel. The footer is the container the layout below responds to (container queries), so it
-   follows the space it gets, not the window. Text keeps the page's font (the homepages don't load Inter). */
+   follows the space it gets, not the window. Text keeps the page's font (the homepages don't load Inter).
+   It sits after <main>, at full page width, so the panel is the same on every page: at most 1200px, centred, 16px
+   from the window edges, 40px below whatever <main> ends with (main's own bottom padding comes first).
+   position:relative with z-index 1 keeps it above the pages' decorative layers that stay pinned at z-index 0 (the
+   /tools gear background in its sticky wrapper, the homepage hero gears) and below the nav (50) and dialogs (100). */
 .o-footer{
   container-type:inline-size;
   display:block;
+  position:relative;
+  z-index:1;
   margin:40px 0 0 0;
   padding:0 var(--o-space-4) var(--o-space-4) var(--o-space-4);
   color:var(--o-text);
