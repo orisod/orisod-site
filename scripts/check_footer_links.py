@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail if a link in the generated footer points at a page (or a section) that doesn't exist.
 
-Reads every href of the footer sync_footer.py generates for each adopted page (ADOPTED_PAGES) and checks each
-internal target: /x/ must be a folder with an index.html (/ the homepage), and /x/#name must also have an element
+Reads every href of the footer region sync_footer.py generates for every page (the 404's Spanish copy in its
+<template> included) and checks each distinct internal target once: /x/ must be a folder with an index.html (/ the homepage), and /x/#name must also have an element
 with id="name" on that page (the /tools sections #image, #pdf and #utility). Links to other hosts (the source code
 on GitHub) aren't checked here.
 
@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sync_footer import ADOPTED_PAGES, REPO_ROOT, Source  # noqa: E402
+from sync_footer import REPO_ROOT, Source, pages  # noqa: E402
 
 # Footer links to pages that are planned but not built yet.
 # THIS LIST MUST BE EMPTY BEFORE orisod-2 IS MERGED INTO main: every page here has to exist by then.
@@ -40,10 +40,14 @@ def check(root):
     """(problems, number of distinct internal targets checked)."""
     source = Source(root)
     if source.problems:
-        return [f"the footer sources have problems (run scripts/check_footer_sync.py): {p}" for p in source.problems], 0
-    problems, targets, linked = [], set(), set()
-    for rel in ADOPTED_PAGES:
-        for href in HREF.findall(source.footer(rel)):
+        return [f"the footer sources have problems (run scripts/check_footer_sync.py): {p}" for p in source.problems], (0, 0)
+    problems, targets, linked, seen = [], set(), set(), set()
+    page_list = list(pages(root))
+    for rel in page_list:
+        for href in HREF.findall(source.region("html", rel)):
+            if href in seen:
+                continue  # each distinct link is checked once, named with the first page that has it
+            seen.add(href)
             if re.match(r"https?://", href):
                 if not href.startswith("https://"):
                     problems.append(f"{rel}: the footer links {href} over plain http")
@@ -67,7 +71,7 @@ def check(root):
             problems.append(f"ALLOWLIST has {path}, which exists now: remove it from the list in scripts/check_footer_links.py")
         elif path not in linked:
             problems.append(f"ALLOWLIST has {path}, which the footer no longer links: remove it from the list")
-    return problems, len(targets)
+    return problems, (len(targets), len(page_list))
 
 
 def main() -> int:
@@ -75,12 +79,12 @@ def main() -> int:
     ap.add_argument("--root", default=str(REPO_ROOT), help="site root (default: this repo)")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    problems, n = check(Path(args.root))
+    problems, (n, n_pages) = check(Path(args.root))
     if problems:
         print("Footer link problems found:")
         print("\n".join(f"  - {p}" for p in problems))
         return 1
-    print(f"OK: {n} internal footer links on {len(ADOPTED_PAGES)} adopted page(s) lead to existing pages and sections; "
+    print(f"OK: {n} internal footer links on {n_pages} page(s) lead to existing pages and sections; "
           f"{len(ALLOWLIST)} allowlisted planned page(s) ({', '.join(ALLOWLIST)}) still to build. "
           "The allowlist must be empty before orisod-2 merges into main.")
     return 0

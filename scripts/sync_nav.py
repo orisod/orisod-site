@@ -449,12 +449,13 @@ def adopt(text, rel, source):
         return None, "is a special page (its old nav built the flyouts at runtime, or translates itself); migrate it by hand"
     nl = newline_of(text)
     t = lf(text)
-    # 1. the CSS block: from the banner before "Minimal nav (Initiative 2)" to the next block or </style>
+    # 1. the CSS block: from the banner before "Minimal nav (Initiative 2)" to the next block, the generated footer's
+    #    CSS region (scripts/sync_footer.py puts it at the end of the same <style>) or </style>
     i = t.find(OLD_CSS_BANNER)
     if i < 0 or t.count(OLD_CSS_BANNER) != 1:
         return None, "has no single \"Minimal nav (Initiative 2)\" CSS block"
     a = t.rfind("/* ====", 0, i)
-    ends = [x for x in (t.find("/* Breadcrumbs (Initiative 2)", a), t.find("</style>", a)) if x > 0]
+    ends = [x for x in (t.find("/* Breadcrumbs (Initiative 2)", a), t.find("/* site-footer.css: start", a), t.find("</style>", a)) if x > 0]
     b = min(ends)
     if sha(t[a:b]) != ADOPT_CSS_SHA256:
         return None, "has a \"Minimal nav (Initiative 2)\" CSS block that isn't the standard copy"

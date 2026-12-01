@@ -990,14 +990,16 @@ function expectFirst(first, code) {
 }
 const WA_STRUCTURE = () => {
   const q = (s) => document.querySelector(s);
-  const footer = q("footer.site-footer"), details = q("details.more"), guide = q(".how p.guide-link");
+  const footer = q("footer.o-footer"), details = q("details.more"), guide = q(".how p.guide-link");
   const after = [...document.body.querySelectorAll("*")].filter((el) => (footer.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
     && !footer.contains(el) && !["SCRIPT", "STYLE"].includes(el.tagName) && el.getClientRects().length > 0);
-  const order = ["nav.breadcrumbs", "h1", "p.lead", "p.affil", ".tool", ".how-grid", ".share-tool", "details.more", "footer.site-footer"].map(q);
+  const order = ["nav.breadcrumbs", "h1", "p.lead", "p.affil", ".tool", ".how-grid", ".share-tool", "details.more", "footer.o-footer"].map(q);
   const inOrder = order.every((el, i) => el && (i === 0 || (order[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)));
   return { after: after.map((el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : el.className ? "." + String(el.className).split(" ")[0] : "")),
     detailsAfterGuide: !!(guide.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING),
     detailsBeforeFooter: !!(details.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING), inOrder,
+    // The generated footer (sync_footer.py) is a landmark of its own, right after <main>, not inside it.
+    footerAfterMain: !footer.closest("main") && footer.previousElementSibling?.tagName === "MAIN",
     // How it works: three steps in an <ol>, the guide line right under them (a real link, outside the block);
     // Related tools: four tiles (the page frame); one <details>, its <summary> the first child, with no role and no control inside.
     steps: document.querySelectorAll(".how-grid .how > ol > li").length,
@@ -1014,6 +1016,7 @@ const WA_STRUCTURE = () => {
 function expectStructure(s) {
   expect(!s.after.length, `visible elements after the footer: ${s.after.join(", ")}`);
   expect(s.detailsAfterGuide && s.detailsBeforeFooter, "the collapsed block isn't between the guide link and the footer");
+  expect(s.footerAfterMain, "the footer isn't right after <main> (outside it)");
   expect(s.inOrder, "the page isn't breadcrumb, H1, description, not-affiliated line, tool, How it works and Related tools, Share this tool, collapsed block, footer");
   expect(s.shareTools === 1 && s.shareAfterRow && s.shareControls === 1, `${s.shareTools} share blocks (after the row ${s.shareAfterRow}), ${s.shareControls} share controls shown`);
   expect(s.steps === 3, `${s.steps} steps in How it works, not 3`);
@@ -1294,9 +1297,22 @@ const WA_JUMP_SEQUENCES = {
 };
 const waBox = (page, sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, left: r.left }; }, sel);
 // Runs one sequence on a freshly loaded page (with anchoring forced back on if asked), then rests the mouse on the
-// share button until hover opens the list, clicks to pin it, leaves, and clicks again.
+// share button until hover opens the list, clicks to pin it, leaves, and clicks again. The window is 900px tall: the
+// sequences need the share button on screen, below the sticky nav, with the page scrolled to its very bottom, and
+// the generated footer (after <main>) is tall enough to push it under the nav in a 720px window, where the click
+// would scroll the page back up first and nothing would be left to measure.
+const WA_JUMP_VIEWPORT = { width: 1280, height: 900 };
 async function waJumpRun(page, url, seq, anchoring) {
   const S = "#shareMenu > summary";
+  const viewport = page.viewportSize();
+  await page.setViewportSize(WA_JUMP_VIEWPORT);
+  try {
+    return await waJumpSequence(page, url, seq, anchoring, S);
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+}
+async function waJumpSequence(page, url, seq, anchoring, S) {
   await page.goto(url, { waitUntil: "load" });
   if (anchoring) await page.addStyleTag({ content: "html{overflow-anchor:auto !important}" });
   await page.mouse.move(5, 5);
@@ -1508,12 +1524,13 @@ const RBP_STREAM_TEXT = async (b64) => {
 };
 const RBP_STRUCTURE = () => {
   const q = (s) => document.querySelector(s);
-  const footer = q("footer.site-footer"), details = q("details.more"), guide = q(".how p.guide-link");
+  const footer = q("footer.o-footer"), details = q("details.more"), guide = q(".how p.guide-link");
   const after = [...document.body.querySelectorAll("*")].filter((el) => (footer.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
     && !footer.contains(el) && !el.contains(footer) && !["SCRIPT", "STYLE", "TEMPLATE"].includes(el.tagName) && el.checkVisibility());
-  const order = ["nav.breadcrumbs", "h1", "p.lead", ".tool", ".how-grid", ".share-tool", "details.more", "footer.site-footer"].map(q);
+  const order = ["nav.breadcrumbs", "h1", "p.lead", ".tool", ".how-grid", ".share-tool", "details.more", "footer.o-footer"].map(q);
   return { after: after.map((el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")),
     inOrder: order.every((el, i) => el && (i === 0 || (order[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))),
+    footerAfterMain: !footer.closest("main") && footer.previousElementSibling?.tagName === "MAIN",
     steps: [...document.querySelectorAll(".how-grid .how > ol > li")].map((li) => li.textContent.trim()),
     guideAfterSteps: !!guide && guide.previousElementSibling === q(".how-grid .how > ol"), guideHref: guide?.querySelector("a")?.getAttribute("href") || "",
     guideInDetails: !!guide && details.contains(guide), cards: [...document.querySelectorAll(".how-grid .related-aside .related-card")].map((a) => a.getAttribute("href")),
@@ -1530,6 +1547,7 @@ function expectRbpStructure(s, lang) {
   const t = RBP_TEXT[lang];
   expect(!s.after.length, `visible elements after the footer: ${s.after.join(", ")}`);
   expect(s.inOrder, "the page isn't breadcrumb, H1, description, tool, How it works and Related tools, Share this tool, collapsed block, footer");
+  expect(s.footerAfterMain, "the footer isn't right after <main> (outside it)");
   expect(s.steps.length === 3, `${s.steps.length} steps`);
   expect(s.guideAfterSteps && s.guideHref === t.guide && !s.guideInDetails, `the guide link isn't right under the steps (href "${s.guideHref}")`);
   expect(JSON.stringify(s.cards) === JSON.stringify(t.cards), `Related tools cards ${s.cards.join(", ")}`);
@@ -5356,7 +5374,7 @@ const CASES = [
       widths.push(["block open", await waOverflow(page)]);
       for (const [when, px] of widths) expectNoOverflow(px, when);
       // Negatives on the live page: the block moved after the footer, a 400px element at 320px.
-      await page.evaluate(() => document.querySelector("footer.site-footer").after(document.querySelector("details.more")));
+      await page.evaluate(() => document.querySelector("footer.o-footer").after(document.querySelector("details.more")));
       const moved = await page.evaluate(WA_STRUCTURE);
       await page.evaluate(() => { const d = document.createElement("div"); d.style.width = "400px"; d.style.height = "1px"; document.querySelector(".tool").append(d); });
       const wide = await waOverflow(page);
