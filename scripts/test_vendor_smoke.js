@@ -2769,6 +2769,282 @@ async function lazyMerge(page, lang, first, want) {
   return `merging gives ${name} with its ${want.length} pages in order`;
 }
 
+// ---- The footer's "Highlights" switch (PR 4 of the footer: assets/footer/site-footer.js and the @prepaint script) ----
+// It shows or hides the trust strip; localStorage key orisod-footer-strip: "hidden" only once the visitor hides the
+// strip, removed when they show it again, never written before; no flash on a reload; storage that throws or is
+// missing leaves it working; without JavaScript the strip shows and the switch doesn't.
+const STRIP_KEY = "orisod-footer-strip";
+const STRIP_TEXT = { en: "Files processed in your browser", es: "Los archivos se procesan en tu navegador" };
+const SWITCH_LABEL = { en: "Highlights", es: "Destacados" };
+const SWITCH = "footer.o-footer .o-footer-switch";
+// One reading of the footer: the switch, the strip, the stored value, what follows the footer, sideways scroll, and
+// whether a click at the switch's centre lands on it (a pinned layer could cover it).
+const footerSwitchRead = (key) => {
+  const f = document.querySelector("footer.o-footer"), sw = f.querySelector(".o-footer-switch");
+  const strip = f.querySelector(".o-footer-strip"), inner = f.querySelector(".o-footer-strip-in");
+  let stored;
+  try { stored = localStorage.getItem(key); } catch (e) { stored = "(storage throws)"; }
+  const after = [...document.body.querySelectorAll("*")].filter((el) => (f.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+    && !f.contains(el) && !["SCRIPT", "STYLE", "TEMPLATE"].includes(el.tagName) && el.getClientRects().length > 0);
+  const r = sw.getBoundingClientRect();
+  const hitEl = r.width ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+  return { tag: sw.tagName, type: sw.getAttribute("type"), role: sw.getAttribute("role"), checked: sw.getAttribute("aria-checked"),
+    switchShown: !sw.hidden && sw.getClientRects().length > 0, label: sw.textContent.trim(),
+    stripH: Math.round(strip.getBoundingClientRect().height), innerHidden: inner.hidden, innerShown: inner.getClientRects().length > 0,
+    attr: document.documentElement.getAttribute("data-o-footer-strip"), stored, footers: document.querySelectorAll("footer").length,
+    after: after.map((el) => el.tagName.toLowerCase() + (el.className ? "." + String(el.className).split(" ")[0] : "")),
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    hit: r.width > 0 && r.top >= 0 && r.bottom <= innerHeight ? !!hitEl && sw.contains(hitEl) : null };
+};
+function expectStrip(r, shown, what) {
+  if (shown) expect(r.checked === "true" && r.stripH > 20 && !r.innerHidden && r.innerShown && r.attr === null,
+    `${what}: the strip should be shown (aria-checked ${r.checked}, ${r.stripH}px, content hidden ${r.innerHidden}, <html> ${r.attr})`);
+  else expect(r.checked === "false" && r.stripH <= 1 && r.innerHidden && !r.innerShown && r.attr === "hidden",
+    `${what}: the strip should be hidden (aria-checked ${r.checked}, ${r.stripH}px, content hidden ${r.innerHidden}, <html> ${r.attr})`);
+}
+function expectStored(r, want, what) {
+  expect(r.stored === want, `${what}: ${STRIP_KEY} is ${JSON.stringify(r.stored)}, not ${JSON.stringify(want)}`);
+}
+// Every animation frame while a page loads: the strip's height as painted (the footer may not be parsed yet).
+const STRIP_FRAMES = () => {
+  window.__stripFrames = [];
+  const tick = () => {
+    const s = document.querySelector("footer.o-footer .o-footer-strip");
+    if (s) window.__stripFrames.push(Math.round(s.getBoundingClientRect().height));
+    if (document.readyState !== "complete" || window.__stripFrames.length < 3) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+};
+function expectNoFlash(frames) {
+  expect(frames.length > 0 && frames.every((h) => h <= 1), `a reload with the strip hidden painted it at ${JSON.stringify(frames)}px`);
+}
+// Clicks the switch from a script and samples the strip on every frame for 600 ms: [ms, height, content hidden].
+const STRIP_SAMPLES = () => new Promise((resolve) => {
+  const f = document.querySelector("footer.o-footer"), strip = f.querySelector(".o-footer-strip"), inner = f.querySelector(".o-footer-strip-in");
+  const out = [], t0 = performance.now();
+  f.querySelector(".o-footer-switch").click();
+  out.push([0, Math.round(strip.getBoundingClientRect().height), inner.hidden]);
+  (function tick() {
+    const t = Math.round(performance.now() - t0);
+    out.push([t, Math.round(strip.getBoundingClientRect().height), inner.hidden]);
+    if (t < 600) requestAnimationFrame(tick); else resolve(out);
+  })();
+});
+function expectCollapse(samples, full) {
+  const mid = samples.filter(([, h]) => h > 1 && h < full - 1);
+  const first = samples.find(([, , hidden]) => hidden);
+  expect(samples[0][1] >= full - 1 && !samples[0][2], `the strip jumped at the click (${JSON.stringify(samples[0])})`);
+  expect(mid.length >= 3, `the strip didn't animate (${mid.length} frames between ${full}px and 0)`);
+  expect(samples.every(([, h, hidden]) => !hidden || h <= 1), "the strip's content was hidden before it had collapsed");
+  expect(!!first && first[0] >= 250 && first[0] <= 550, `the content was hidden at ${first && first[0]} ms, not after the ~320 ms collapse`);
+  for (let i = 1; i < samples.length; i++) expect(samples[i][1] <= samples[i - 1][1] + 1, "the strip grew while collapsing");
+}
+// Tab stops through the footer from a probe at the end of <main>: what each stop is, in order.
+async function footerTabStops(page) {
+  await page.evaluate(() => {
+    document.getElementById("footerProbe")?.remove();
+    const b = document.createElement("button");
+    b.id = "footerProbe";
+    b.textContent = "probe";
+    document.querySelector("main").append(b);
+    b.focus();
+  });
+  const stops = [];
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    const s = await page.evaluate(() => {
+      const a = document.activeElement;
+      if (!a.closest("footer.o-footer")) return null;
+      return a.classList.contains("o-footer-switch") ? "switch" : a.getAttribute("href") || a.tagName;
+    });
+    if (!s) break;
+    stops.push(s);
+  }
+  await page.evaluate(() => document.getElementById("footerProbe")?.remove());
+  return stops;
+}
+// A context of its own, for the no-JS run and the storage stubs: the checkout, GoatCounter answered locally,
+// everything else aborted; page errors and console errors (but the 404 page's own status line) recorded.
+async function footerContext(browser, lang, path, options = {}, init = null, initArg = undefined) {
+  const context = await browser.newContext({ locale: lang === "es" ? "es-ES" : "en-US", ...options });
+  await context.route("**/*", async (route) => {
+    const url = route.request().url();
+    if (url.startsWith(GOATCOUNTER)) return route.fulfill({ status: 204, body: "" });
+    if (url.startsWith(SITE + "/")) return route.fulfill(await localFile(url));
+    return route.abort();
+  });
+  if (init) await context.addInitScript(init, initArg);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error" && !/\b404\b/.test(m.text())) errors.push(m.text()); });
+  await page.goto(SITE + (lang === "es" ? "/es" : "") + path, { waitUntil: "load" });
+  return { context, page, errors };
+}
+const STORAGE_THROWS = (key) => {
+  for (const name of ["getItem", "setItem", "removeItem"]) {
+    const real = Storage.prototype[name];
+    Storage.prototype[name] = function (k, ...rest) {
+      if (k === key) throw new DOMException("storage blocked (test)", "SecurityError");
+      return real.call(this, k, ...rest);
+    };
+  }
+};
+const STORAGE_MISSING = () => Object.defineProperty(window, "localStorage", { configurable: true, get: () => null });
+
+async function footerSwitchCheck(page, lang, path) {
+  const read = () => page.evaluate(footerSwitchRead, STRIP_KEY);
+  const toBottom = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const settled = (hidden) => page.waitForFunction((h) => document.querySelector("footer.o-footer .o-footer-strip-in").hidden === h, hidden, { timeout: 3000 });
+  const notes = [];
+  // On load: a real switch, shown, named, the strip shown, nothing stored, one footer and nothing visible after it.
+  await toBottom();
+  let r = await read();
+  expect(r.tag === "BUTTON" && r.type === "button" && r.role === "switch" && r.switchShown, `the switch is ${r.tag} type=${r.type} role=${r.role}, shown ${r.switchShown}`);
+  expect(r.label === SWITCH_LABEL[lang], `the switch is named "${r.label}", not "${SWITCH_LABEL[lang]}"`);
+  expect(r.hit === true, "a click at the switch's centre doesn't land on it (something covers it)");
+  expectStrip(r, true, "on load");
+  expectStored(r, null, "before the switch is used");
+  expect(r.footers === 1 && !r.after.length, `${r.footers} footer(s); visible after the footer: ${r.after.join(", ")}`);
+  const full = r.stripH;
+  const shownSnapshot = await page.locator("footer.o-footer").ariaSnapshot();
+  expect(shownSnapshot.includes(STRIP_TEXT[lang]), "the shown strip isn't in the footer's accessibility tree");
+  const tabShown = await footerTabStops(page);
+  // Hiding: animated, the content hidden once collapsed, "hidden" stored, the page above unmoved, the switch under the pointer.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await toBottom();
+  const before = await page.evaluate(() => {
+    const m = document.querySelector("main").getBoundingClientRect(), s = document.querySelector("footer.o-footer .o-footer-switch").getBoundingClientRect();
+    return { mainTop: Math.round(m.top + scrollY), mainBottom: Math.round(m.bottom + scrollY), sw: Math.round(s.top) };
+  });
+  const samples = await page.evaluate(STRIP_SAMPLES);
+  expectCollapse(samples, full);
+  r = await read();
+  expectStrip(r, false, "after hiding");
+  expectStored(r, "hidden", "after hiding");
+  const afterHide = await page.evaluate(() => {
+    const m = document.querySelector("main").getBoundingClientRect(), s = document.querySelector("footer.o-footer .o-footer-switch").getBoundingClientRect();
+    return { mainTop: Math.round(m.top + scrollY), mainBottom: Math.round(m.bottom + scrollY), sw: Math.round(s.top) };
+  });
+  expect(afterHide.mainTop === before.mainTop && afterHide.mainBottom === before.mainBottom, `<main> moved in the page: ${JSON.stringify(before)} -> ${JSON.stringify(afterHide)}`);
+  expect(Math.abs(afterHide.sw - before.sw) <= 1, `at the bottom of the page the switch moved on screen by ${afterHide.sw - before.sw}px`);
+  // Hidden: not in the accessibility tree, the Tab stops unchanged (the strip holds no control), the switch still first-class.
+  const hiddenSnapshot = await page.locator("footer.o-footer").ariaSnapshot();
+  const expectNotExposed = (snap) => expect(!snap.includes(STRIP_TEXT[lang]), "the hidden strip's items are still in the accessibility tree");
+  expectNotExposed(hiddenSnapshot);
+  notes.push(mustFail("the shown strip read as hidden", () => expectNotExposed(shownSnapshot)));
+  const tabHidden = await footerTabStops(page);
+  expect(tabShown.length === 15 && tabShown.filter((s) => s === "switch").length === 1, `${tabShown.length} Tab stops with the strip shown: ${tabShown.join(" | ")}`);
+  expect(JSON.stringify(tabHidden) === JSON.stringify(tabShown), `the Tab stops differ with the strip hidden: ${tabHidden.join(" | ")}`);
+  // Sideways scroll at 320 and 390 px, shown and hidden.
+  const widths = [];
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    const hid = await read();
+    await page.click(SWITCH);
+    await page.waitForFunction(() => document.querySelector("footer.o-footer .o-footer-strip").getBoundingClientRect().height > 20
+      && !document.querySelector("footer.o-footer .o-footer-strip").getAnimations().length, null, { timeout: 3000 });
+    const shw = await read();
+    await page.click(SWITCH);
+    await settled(true);
+    expect(hid.overflow <= 0 && shw.overflow <= 0, `sideways scroll at ${width}px: ${hid.overflow}px hidden, ${shw.overflow}px shown`);
+    widths.push(`${width}px ${shw.stripH}px strip`);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // Showing (a real click): the content back before it expands, the key removed.
+  await toBottom();
+  await page.click(SWITCH);
+  r = await read();
+  expect(!r.innerHidden && r.checked === "true", "showing didn't put the strip's content back at once");
+  await page.waitForFunction((h) => document.querySelector("footer.o-footer .o-footer-strip").getBoundingClientRect().height >= h - 1, full, { timeout: 3000 });
+  r = await read();
+  expectStrip(r, true, "after showing");
+  expectStored(r, null, "after showing again");
+  notes.push(mustFail("a key left after showing", () => expectStored({ stored: "shown" }, null, "test")));
+  // The keyboard: Space and Enter toggle, focus stays on the switch.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.focus(SWITCH);
+  const focused = () => page.evaluate(() => document.activeElement.classList.contains("o-footer-switch"));
+  await page.keyboard.press("Space");
+  r = await read();
+  expectStrip(r, false, "after Space");
+  expect(await focused(), "focus left the switch after Space");
+  await page.keyboard.press("Enter");
+  r = await read();
+  expectStrip(r, true, "after Enter");
+  expect(await focused(), "focus left the switch after Enter");
+  // Reduced motion: instant both ways.
+  const instant = await page.evaluate(STRIP_SAMPLES);
+  expect(instant[0][1] <= 1 && instant[0][2], `under reduced motion hiding wasn't instant (${JSON.stringify(instant[0])})`);
+  notes.push(mustFail("an animated collapse under reduced motion", () => expect(samples[0][1] <= 1 && samples[0][2], "test")));
+  // Reload with the strip hidden: every painted frame already collapsed, the choice kept, nothing else written.
+  await page.context().addInitScript(STRIP_FRAMES);
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => window.__stripFrames && window.__stripFrames.length >= 3, null, { timeout: 5000 });
+  const frames = await page.evaluate(() => window.__stripFrames);
+  expectNoFlash(frames);
+  notes.push(mustFail("a frame painted with the strip open", () => expectNoFlash([full, 1])));
+  r = await read();
+  expectStrip(r, false, "after a reload");
+  expectStored(r, "hidden", "after a reload");
+  expect(r.switchShown, "the switch isn't shown after a reload");
+  await page.click(SWITCH);
+  r = await read();
+  expectStrip(r, true, "shown again after the reload");
+  expectStored(r, null, "shown again after the reload");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  notes.push(mustFail("the strip still shown after hiding", () => expectStrip({ ...r }, false, "test")));
+  // Storage that throws for the key, then no localStorage at all: the switch still works, no error.
+  const browser = page.context().browser();
+  for (const [what, init] of [["throws", STORAGE_THROWS], ["missing", STORAGE_MISSING]]) {
+    const own = await footerContext(browser, lang, path, { reducedMotion: "reduce" }, init, STRIP_KEY);
+    try {
+      const o = own.page;
+      await o.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const on = await o.evaluate(footerSwitchRead, STRIP_KEY);
+      await o.click(SWITCH);
+      const off = await o.evaluate(footerSwitchRead, STRIP_KEY);
+      await o.click(SWITCH);
+      const back = await o.evaluate(footerSwitchRead, STRIP_KEY);
+      expect(on.switchShown, `with storage that ${what}, the switch isn't shown`);
+      expectStrip(on, true, `storage ${what}: on load`);
+      expectStrip(off, false, `storage ${what}: after hiding`);
+      expectStrip(back, true, `storage ${what}: after showing`);
+      expect(!own.errors.length, `storage ${what}: errors ${own.errors.join(" | ")}`);
+    } finally {
+      await own.context.close();
+    }
+  }
+  // Without JavaScript: the strip shown, the switch not.
+  const noJs = await footerContext(browser, lang, path, { javaScriptEnabled: false });
+  try {
+    const plain = await noJs.page.evaluate(() => {
+      const f = document.querySelector("footer.o-footer");
+      return { strip: Math.round(f.querySelector(".o-footer-strip").getBoundingClientRect().height), sw: f.querySelector(".o-footer-switch").getClientRects().length > 0 };
+    });
+    expect(plain.strip > 20 && !plain.sw, `without JavaScript the strip is ${plain.strip}px and the switch shown ${plain.sw}`);
+  } finally {
+    await noJs.context.close();
+  }
+  return `the switch (${SWITCH_LABEL[lang]}, role=switch) hides the ${full}px strip in ${samples.find(([, , h]) => h)[0]} ms over ${samples.filter(([, h]) => h > 1 && h < full - 1).length} frames ` +
+    `(content hidden after, out of the accessibility tree), stores "hidden" and removes the key when shown; nothing stored before use; ` +
+    `<main> unmoved and the switch under the pointer at the page bottom; ${tabShown.length} Tab stops shown and hidden; Space and Enter toggle with focus kept; ` +
+    `instant under reduced motion; a reload painted ${frames.length} frames all collapsed; storage that throws or is missing works; ` +
+    `no JavaScript: strip shown, switch hidden; no sideways scroll at ${widths.join(", ")}; ${notes.join("; ")}`;
+}
+const FOOTER_SWITCH_CASES = [
+  ["Compress Image (a tool page)", "/compress-image/"],
+  ["the 404 page", "/ci-smoke-missing-page/", true],
+  ["Merge PDF (a frame page)", "/merge-pdf/"],
+  ["/tools (a pinned page)", "/tools/"],
+].map(([label, path, missing]) => ({
+  name: `Footer highlights switch (${label})`,
+  page: path,
+  ...(missing ? { missing: true } : {}),
+  vendor: [],
+  run: (page, lang) => footerSwitchCheck(page, lang, path),
+}));
+
 const CASES = [
   {
     name: "spark-md5",
@@ -3671,6 +3947,7 @@ const CASES = [
   ...FILE_NAME_ZIP_CASES,
   ...FILE_NAME_GEN_CASES,
   ...FILE_NAME_PR6_CASES,
+  ...FOOTER_SWITCH_CASES,
   {
     name: "PDF.js + jsPDF (PDF color filters)",
     page: "/pdf-color-filters/",

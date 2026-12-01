@@ -423,6 +423,8 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
   --o-space-5:24px;
   --o-space-6:32px;
   --o-duration-fast:120ms;
+  --o-duration-base:200ms;
+  --o-duration-slow:320ms;
   --o-ease:cubic-bezier(.2,.8,.2,1);
   --o-footer-grid:rgba(122,167,255,.07);
   --o-footer-switch-off:#6b7a99;
@@ -471,8 +473,12 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
 .o-footer a:hover{text-decoration:underline;}
 .o-footer a:focus-visible,.o-footer button:focus-visible{outline:2px solid var(--o-link);outline-offset:2px;}
 .o-footer-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
-.o-footer-strip{padding:var(--o-space-4) var(--o-space-6);border-bottom:1px solid var(--o-border);}
+.o-footer-strip{display:grid;grid-template-rows:1fr;border-bottom:1px solid var(--o-border);}
+:root[data-o-footer-strip="hidden"] .o-footer-strip{grid-template-rows:0fr;border-color:transparent;}
+.o-footer-strip-in{min-height:0;overflow:hidden;}
+.o-footer-strip-in[hidden]{display:none;}
 .o-footer-trust{display:flex;flex-wrap:wrap;gap:var(--o-space-2) var(--o-space-5);}
+.o-footer ul.o-footer-trust{padding:var(--o-space-4) var(--o-space-6);}
 .o-footer-trust li{display:flex;align-items:center;gap:var(--o-space-2);font-size:14px;color:var(--o-muted);}
 .o-footer-icon{display:block;flex:none;width:18px;height:18px;color:var(--o-link);}
 .o-footer-main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.45fr);gap:28px;align-items:start;padding:34px var(--o-space-6) 30px var(--o-space-6);}
@@ -502,12 +508,15 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
 .o-footer-lang-current{background:var(--o-elevated);color:var(--o-text);font-weight:700;}
 @media (prefers-reduced-motion:no-preference){
   .o-footer a{transition:color var(--o-duration-fast) var(--o-ease),background-color var(--o-duration-fast) var(--o-ease);}
+  .o-footer-strip{transition:grid-template-rows var(--o-duration-slow) var(--o-ease),border-color var(--o-duration-slow) var(--o-ease);}
+  .o-footer-track{transition:background-color var(--o-duration-base) var(--o-ease);}
+  .o-footer-track::after{transition:transform var(--o-duration-base) var(--o-ease);}
 }
 @container (max-width:900px){
   .o-footer-main{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:28px var(--o-space-5) 26px var(--o-space-5);}
   .o-footer-brand{grid-column:1/-1;}
   .o-footer-support{grid-column:1/-1;order:2;}
-  .o-footer-strip{padding-left:var(--o-space-5);padding-right:var(--o-space-5);}
+  .o-footer ul.o-footer-trust{padding-left:var(--o-space-5);padding-right:var(--o-space-5);}
   .o-footer-bar{padding-left:var(--o-space-5);padding-right:var(--o-space-5);}
 }
 @container (max-width:560px){
@@ -518,8 +527,9 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
   .o-footer a.o-footer-btn{align-self:stretch;min-height:46px;}
   .o-footer-col a{display:flex;align-items:center;min-height:40px;padding:var(--o-space-1) 0;}
   .o-footer-logo img{width:40px;height:40px;}
-  .o-footer-strip{order:2;padding:14px 18px;border-bottom:0;border-top:1px solid var(--o-border);}
+  .o-footer-strip{order:2;border-bottom:0;border-top:1px solid var(--o-border);}
   .o-footer-trust{flex-direction:column;}
+  .o-footer ul.o-footer-trust{padding:14px 18px;}
   .o-footer-bar{order:3;padding:14px 18px 18px 18px;}
   .o-footer-lang a,.o-footer-lang-current{min-height:40px;}
 }
@@ -665,11 +675,13 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
 <footer class="o-footer" aria-label="Site footer">
 <div class="o-footer-panel">
   <div class="o-footer-strip">
-    <ul class="o-footer-trust">
-      <li><svg class="o-footer-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/></svg><span>Files processed in your browser</span></li>
-      <li><svg class="o-footer-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16.5 16.5 5 5"/><path d="M2 21a8 8 0 0 1 11.531-7.18"/><path d="m21.5 16.5-5 5"/><circle cx="10" cy="8" r="5"/></svg><span>No account required</span></li>
-      <li><svg class="o-footer-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.636 6A13 13 0 0 0 19.4 3.2 1 1 0 0 1 21 4v11.344"/><path d="M14.378 14.357A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1"/><path d="m2 2 20 20"/><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"/><path d="M8 8v6"/></svg><span>No ads</span></li>
-    </ul>
+    <div class="o-footer-strip-in">
+      <ul class="o-footer-trust">
+        <li><svg class="o-footer-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/></svg><span>Files processed in your browser</span></li>
+        <li><svg class="o-footer-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16.5 16.5 5 5"/><path d="M2 21a8 8 0 0 1 11.531-7.18"/><path d="m21.5 16.5-5 5"/><circle cx="10" cy="8" r="5"/></svg><span>No account required</span></li>
+        <li><svg class="o-footer-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.636 6A13 13 0 0 0 19.4 3.2 1 1 0 0 1 21 4v11.344"/><path d="M14.378 14.357A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1"/><path d="m2 2 20 20"/><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"/><path d="M8 8v6"/></svg><span>No ads</span></li>
+      </ul>
+    </div>
   </div>
   <div class="o-footer-main">
     <div class="o-footer-brand">
@@ -719,6 +731,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
   </div>
 </div>
 </footer>
+<script>(function(){var f=document.querySelector("footer.o-footer"),s=f&&f.querySelector(".o-footer-switch"),i=f&&f.querySelector(".o-footer-strip-in"),h=false;if(!s||!i)return;try{h=localStorage.getItem("orisod-footer-strip")==="hidden";}catch(e){}if(h){document.documentElement.setAttribute("data-o-footer-strip","hidden");s.setAttribute("aria-checked","false");i.hidden=true;}s.hidden=false;})();</script>
 <!-- site-footer: end -->
 
 <script>
@@ -1060,5 +1073,83 @@ document.querySelectorAll('[data-copy]').forEach(btn => {
 })();
 </script>
 <!-- site-nav.js: end -->
+<!-- site-footer.js: start. Generated by scripts/sync_footer.py from assets/footer/site-footer.js; edit that file, not this region. -->
+<script>
+(function () {
+  var STRIP_KEY = "orisod-footer-strip";
+  var STRIP_HIDDEN = "hidden";
+  function stripStoredHidden(storage) {
+    try {
+      return !!storage && storage.getItem(STRIP_KEY) === STRIP_HIDDEN;
+    } catch (e) {
+      return false;
+    }
+  }
+  function stripRemember(storage, hidden) {
+    try {
+      if (!storage) return false;
+      if (hidden) storage.setItem(STRIP_KEY, STRIP_HIDDEN);
+      else storage.removeItem(STRIP_KEY);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+  function transitionMs(durations) {
+    var most = 0;
+    String(durations || "").split(",").forEach(function (part) {
+      var value = parseFloat(part);
+      if (!isNaN(value)) most = Math.max(most, /ms\s*$/.test(part) ? value : value * 1000);
+    });
+    return most;
+  }
+  var ATTR = "data-o-footer-strip";
+  var root = document.documentElement;
+  var timer = 0;
+  function storage() {
+    try {
+      return window.localStorage;
+    } catch (e) {
+      return null;
+    }
+  }
+  function setStrip(footer, hidden, animate) {
+    var sw = footer.querySelector(".o-footer-switch");
+    var strip = footer.querySelector(".o-footer-strip");
+    var inner = footer.querySelector(".o-footer-strip-in");
+    if (!sw || !strip || !inner) return;
+    clearTimeout(timer);
+    sw.setAttribute("aria-checked", hidden ? "false" : "true");
+    if (hidden) {
+      root.setAttribute(ATTR, STRIP_HIDDEN);
+      var ms = animate ? transitionMs(getComputedStyle(strip).transitionDuration) : 0;
+      if (ms) {
+        timer = setTimeout(function () {
+          if (root.getAttribute(ATTR) === STRIP_HIDDEN) inner.hidden = true;
+        }, ms);
+      } else {
+        inner.hidden = true;
+      }
+    } else {
+      inner.hidden = false;
+      root.removeAttribute(ATTR);
+    }
+  }
+  document.addEventListener("click", function (event) {
+    var sw = event.target && event.target.closest ? event.target.closest("footer.o-footer .o-footer-switch") : null;
+    if (!sw) return;
+    var hide = sw.getAttribute("aria-checked") === "true";
+    setStrip(sw.closest("footer.o-footer"), hide, true);
+    stripRemember(storage(), hide);
+  });
+  var footer = document.querySelector("footer.o-footer");
+  var sw = footer && footer.querySelector(".o-footer-switch");
+  if (sw) {
+    setStrip(footer, stripStoredHidden(storage()), false);
+    sw.hidden = false;
+  }
+})();
+</script>
+<!-- site-footer.js: end -->
 </body>
 </html>

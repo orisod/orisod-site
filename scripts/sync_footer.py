@@ -2,16 +2,21 @@
 """Generate the site footer of every page from one source.
 
 Orisod 2.0 keeps the footer in one place and copies it into every page, so pages stay
-self-contained, the same way scripts/sync_nav.py does for the menu. Every page has two marked regions:
+self-contained, the same way scripts/sync_nav.py does for the menu. Every page has three marked regions:
 
   - at the end of its inline <style>:  /* site-footer.css: start. ... */ ... /* site-footer.css: end */
     a copy of assets/footer/site-footer.css (without its comments)
   - right after its </main>:           <!-- site-footer: start. ... --> ... <!-- site-footer: end -->
     the <footer class="o-footer"> built from assets/footer/site-footer.html and assets/footer/strings.json, its
-    three trust-strip icons written inline from the vendored Lucide files, as sync_nav.py writes the nav's
+    three trust-strip icons written inline from the vendored Lucide files, as sync_nav.py writes the nav's, then
+    (once, after the footer and after the 404's <template>) the template's @prepaint script
+  - right after the site-nav.js region: <!-- site-footer.js: start. ... --> ... <!-- site-footer.js: end -->
+    a <script> with assets/footer/site-footer.js (without its whole-line // comments): the "Highlights" switch
 
-There is no script region yet: the "Highlights" switch is markup and styles only, rendered hidden while
-SWITCH_ENABLED is False (its behaviour comes in a later PR).
+The switch is always written with the hidden attribute (no JavaScript: the strip shows and the switch doesn't); the
+@prepaint script shows it and collapses the strip before the first paint when the visitor hid it (localStorage key
+orisod-footer-strip, STRIP_KEY), and site-footer.js makes it work. With SWITCH_ENABLED False the footer is written
+without both scripts (an empty site-footer.js region), so the switch stays hidden and the strip always shows.
 
     python scripts/sync_footer.py                 # dry run (default): list the pages whose regions are out of date
     python scripts/sync_footer.py --write         # rewrite every out-of-date region
@@ -26,8 +31,8 @@ Every page carries the footer (since the rollout); a page without it fails --che
 has the old footer: it deletes its <footer class="site-footer"> (inside <main>) and its old .site-footer / .footer-*
 CSS lines, each only when it is a known copy (OLD_FOOTER_SHA256 with the tagline set aside and checked against
 OLD_TAGLINE_SHA256, OLD_CSS_SHA256; see the comment there for the normalization), and refuses anything else; then it
-puts the CSS region at the end of the <style> that holds the nav's CSS region and the footer region right after
-</main>. The 404 page (TRANSLATED_FOOTER_PAGES) also gets the Spanish footer in a <template>, which its script swaps in.
+puts the CSS region at the end of the <style> that holds the nav's CSS region, the footer region right after
+</main> and the script region right after the site-nav.js region. The 404 page (TRANSLATED_FOOTER_PAGES) also gets the Spanish footer in a <template>, which its script swaps in.
 
 Per page, the script works out: the language (pages under es/), every link in that language (url_of, from
 sync_nav.py), and the language links: the current language as plain text with aria-current="true", the other as a
@@ -36,7 +41,8 @@ menu always agree).
 
 --check (and check_footer_sync.py) also fail a page that still has an old footer or a second <footer>, a
 footer inside <main> or not right after it, .site-footer / .footer-* selectors, anything visible after the footer, a
-language link that isn't the page's hreflang counterpart, the current language written as a link, strings.json with
+language link that isn't the page's hreflang counterpart, the current language written as a link, a script region
+that isn't right after the site-nav.js region (on the 404 page it must also come after the swap), strings.json with
 different keys in en and es, and footer tokens whose values differ from assets/css/orisod.css. --root DIR works on a
 copy of the site.
 """
@@ -50,12 +56,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sync_nav import (  # noqa: E402
     ICON, ICON_LIBRARY, MANIFEST, PAGE_SETTINGS, PLACEHOLDER, REPO_ROOT, SCRIPT_CLOSE, SCRIPT_OPEN, SECTION,
-    STYLE_CLOSE, STYLE_OPEN, inline_svg, lang_of, lf, newline_of, page_key, pages, read, sha, strip_css, url_of, write,
+    STYLE_CLOSE, STYLE_OPEN, inline_svg, lang_of, lf, newline_of, page_key, pages, read, sha, strip_css, strip_js, url_of,
+    write,
 )
 from sync_nav import CSS_END as NAV_CSS_END  # noqa: E402
+from sync_nav import JS_END as NAV_JS_END  # noqa: E402
 
 CSS_SOURCE = "assets/footer/site-footer.css"
 TEMPLATE = "assets/footer/site-footer.html"
+JS_SOURCE = "assets/footer/site-footer.js"
 STRINGS = "assets/footer/strings.json"
 ORISOD_CSS = "assets/css/orisod.css"
 SOURCE_CODE_URL = "https://github.com/orisod/orisod-site"
@@ -65,7 +74,9 @@ CSS_END = "/* site-footer.css: end */"
 HTML_START = ("<!-- site-footer: start. Generated by scripts/sync_footer.py from assets/footer/site-footer.html and "
               "assets/footer/strings.json; edit those, not this region. -->")
 HTML_END = "<!-- site-footer: end -->"
-REGIONS = (("css", CSS_START, CSS_END), ("html", HTML_START, HTML_END))
+JS_START = "<!-- site-footer.js: start. Generated by scripts/sync_footer.py from assets/footer/site-footer.js; edit that file, not this region. -->"
+JS_END = "<!-- site-footer.js: end -->"
+REGIONS = (("css", CSS_START, CSS_END), ("html", HTML_START, HTML_END), ("js", JS_START, JS_END))
 
 # Every page carries the generated footer (since the rollout, PR 3 of the footer): a page without it fails --check,
 # so a new page must be adopted (--add) or copied from a page that has it.
@@ -76,8 +87,13 @@ REGIONS = (("css", CSS_START, CSS_END), ("html", HTML_START, HTML_END))
 TRANSLATED_FOOTER_PAGES = {"404.html": "es"}
 TEMPLATE_ID = "siteFooter-{lang}"
 
-# The "Highlights" switch is rendered with the hidden attribute until its script exists (a later PR flips this).
-SWITCH_ENABLED = False
+# The "Highlights" switch. True (PR 4 of the footer): the footer carries the @prepaint script and the site-footer.js
+# region, which show the switch and make it work. False writes the footer without both (an empty script region), so
+# the switch stays hidden and the strip always shows; the switch itself is written hidden either way.
+SWITCH_ENABLED = True
+# The one localStorage key the switch uses (named in both privacy pages; scripts/check_storage_keys.py checks it). The
+# @prepaint script gets it as {{strip_key}}; site-footer.js must spell it the same way.
+STRIP_KEY = "orisod-footer-strip"
 
 # The old footers --add deletes, each only when it is a known copy. HTML: the <footer class="site-footer"> ...
 # </footer> line block, with the indentation of its first line dropped and the brand tagline (the one text that
@@ -173,6 +189,17 @@ class Source:
         if any(m in raw_css for _, a, b in REGIONS for m in (a, b)):
             self.problems.append(f"{CSS_SOURCE} contains a region marker itself")
         self.css = strip_css(raw_css)
+        raw_js = lf(read(root / JS_SOURCE)).rstrip("\n") + "\n"
+        if SCRIPT_CLOSE.search(raw_js) or "<!--" in raw_js:
+            self.problems.append(f"{JS_SOURCE} contains </script> or <!--, which would break the <script> element it's copied into")
+        if any(m in raw_js for _, a, b in REGIONS for m in (a, b)):
+            self.problems.append(f"{JS_SOURCE} contains a region marker itself")
+        if re.search(r"[^\s]\s*//|/\*", strip_js(raw_js)):
+            self.problems.append(f"{JS_SOURCE} has a comment after code or a /* */ comment; only whole-line // comments "
+                                 "are stripped from the copies, so put comments on their own line")
+        if f'"{STRIP_KEY}"' not in raw_js:
+            self.problems.append(f"{JS_SOURCE} doesn't use the storage key \"{STRIP_KEY}\" (STRIP_KEY), which the @prepaint script reads")
+        self.js = strip_js(raw_js)
         try:
             self.problems += token_problems(self.css, lf(read(root / ORISOD_CSS)))
         except OSError:
@@ -180,7 +207,7 @@ class Source:
         template = lf(read(root / TEMPLATE))
         parts = SECTION.split(template)
         self.sections = {parts[i]: parts[i + 1].rstrip("\n") for i in range(1, len(parts) - 1, 2)}
-        for name in ("footer", "lang-en", "lang-es"):
+        for name in ("footer", "lang-en", "lang-es", "prepaint"):
             if name not in self.sections:
                 self.problems.append(f"{TEMPLATE} has no @{name} section")
         self.icons, self.lucide_version = {}, ""
@@ -241,19 +268,22 @@ class Source:
         values = {**t, "lucide_version": self.lucide_version, "home_url": u("index.html"), "tools_url": u("tools/index.html"),
                   "blog_url": u("blog/index.html"), "faq_url": u("faq/index.html"), "site_map_url": u("site-map/index.html"),
                   "about_url": u("about/index.html"), "contact_url": u("contact/index.html"),
-                  "privacy_url": u("privacy/index.html"), "support_url": u("support/index.html"), "source_url": SOURCE_CODE_URL,
-                  "switch_hidden": "" if self.switch_enabled else " hidden"}
+                  "privacy_url": u("privacy/index.html"), "support_url": u("support/index.html"), "source_url": SOURCE_CODE_URL}
         values["lang_links"] = self.fill("lang-" + lang, {**t, "other_url": other_url})
         return self.fill("footer", values) + "\n"
 
     def region(self, kind, rel):
         if kind == "css":
             return self.css
+        if kind == "js":
+            return f"<script>\n{self.js}</script>\n" if self.switch_enabled else ""
         out = self.footer(rel)
         lang = TRANSLATED_FOOTER_PAGES.get(rel)
         if lang:
             body = self.footer(rel, lang).rstrip("\n")
             out += f'<template id="{TEMPLATE_ID.format(lang=lang)}">\n{body}\n</template>\n'
+        if self.switch_enabled:
+            out += self.fill("prepaint", {"strip_key": STRIP_KEY}) + "\n"
         return out
 
 
@@ -274,21 +304,23 @@ def find_regions(text):
         content = s + len(start)
         content += 2 if text.startswith("\r\n", content) else 1 if text.startswith("\n", content) else 0
         found[kind] = (content, e, s, e + len(end))
-    if found and set(found) != {"css", "html"} and not problems:
-        problems.append(f"has only the {', '.join(sorted(found))} site-footer region; a page needs both (css, html)")
+    if found and set(found) != {"css", "html", "js"} and not problems:
+        problems.append(f"has only the {', '.join(sorted(found))} site-footer region(s); a page needs all three (css, html, js)")
     if "css" in found:
         s = found["css"][0]
         opens = [m for m in STYLE_OPEN.finditer(text) if m.end() <= s]
         close = STYLE_CLOSE.search(text, opens[-1].end()) if opens else None
         if not opens or not close or close.start() < found["css"][1]:
             problems.append("has its site-footer.css region outside a single <style> element")
-    if "html" in found:
-        s = found["html"][2]
+    for kind, label in (("html", "site-footer"), ("js", "site-footer.js")):
+        if kind not in found:
+            continue
+        s = found[kind][2]
         for opener, closer, tag in ((STYLE_OPEN, STYLE_CLOSE, "<style>"), (SCRIPT_OPEN, SCRIPT_CLOSE, "<script>")):
             last = [m for m in opener.finditer(text) if m.end() <= s]
             c = closer.search(text, last[-1].end()) if last else None
             if c and c.start() >= s:
-                problems.append(f"has its site-footer region inside a {tag} element")
+                problems.append(f"has its {label} region inside a {tag} element")
     return (found if not problems else {}), problems
 
 
@@ -331,10 +363,15 @@ def page_problems(text, rel, found, source):
         pos = m.end()
     if not re.match(r"\s*</body>\s*</html>\s*$", rest[pos:], re.I):
         problems.append("has visible content after its footer (only scripts and comments may follow it); the footer must be the last visible element")
+    # the script region: right after the site-nav.js region, so it runs after every page script that comes before it
+    # (on the 404 page, after the script that swaps the Spanish footer in)
+    js_start = found["js"][2]
+    if not re.search(re.escape(NAV_JS_END) + r"\s*$", text[:js_start]):
+        problems.append("doesn't have its site-footer.js region right after the site-nav.js region")
     # language links
     lang = lang_of(rel)
     if translated:
-        return problems + translated_problems(rel, region, before + after, translated)
+        return problems + translated_problems(rel, region, before + lf(text[he:js_start]), translated)
     alternates = dict(ALTERNATE.findall(t))
     links = LANG_LINK.findall(region)
     for href, l1, l2 in links:
@@ -370,8 +407,8 @@ def translated_problems(rel, region, outside, lang):
             problems.append(f"its {cur} footer has no language link to the {other} homepage ({other_href})")
     scripts = re.findall(r"<script\b[^>]*>(.*?)</script\s*>", outside, re.S | re.I)
     if not any(re.search(r"getElementById\(\s*['\"]" + re.escape(tid) + r"['\"]\s*\)", s) for s in scripts):
-        problems.append(f"has a {lang} footer in <template id=\"{tid}\"> but no script that swaps it in "
-                        f"(document.getElementById('{tid}'))")
+        problems.append(f"has a {lang} footer in <template id=\"{tid}\"> but no script before its site-footer.js region "
+                        f"that swaps it in (document.getElementById('{tid}'))")
     return problems
 
 
@@ -428,7 +465,7 @@ def adopt(text, rel):
     """Delete a page's known old footer and its CSS, and put the two empty regions in. (new text or None, problem or None)."""
     nl = newline_of(text)
     t = lf(text)
-    if CSS_START in t or HTML_START in t:
+    if CSS_START in t or HTML_START in t or JS_START in t:
         return None, "already carries the generated footer"
     # 1. the old footer: one <footer class="site-footer"> block, inside <main>
     fm = list(OLD_FOOTER.finditer(t))
@@ -455,6 +492,10 @@ def adopt(text, rel):
     close = STYLE_CLOSE.search(t, n) if n >= 0 else None
     if not close:
         return None, "has no site-nav.css region, so there is no <style> to put the footer CSS in"
+    # 4. the script region goes right after the site-nav.js region
+    nav_js = t.find(NAV_JS_END + "\n")
+    if nav_js < 0:
+        return None, "has no site-nav.js region, so there is nowhere to put the footer script"
     # line offsets of the CSS lines to drop
     starts = [0]
     for line in lines:
@@ -462,7 +503,8 @@ def adopt(text, rel):
     pieces = [(starts[i], starts[i + 1], "") for i in picked]
     pieces += [(close.start(), close.start(), CSS_START + "\n" + CSS_END + "\n"),
                (fm[0].start(), fm[0].end(), ""),
-               (main_close + len("</main>\n"), main_close + len("</main>\n"), HTML_START + "\n" + HTML_END + "\n")]
+               (main_close + len("</main>\n"), main_close + len("</main>\n"), HTML_START + "\n" + HTML_END + "\n"),
+               (nav_js + len(NAV_JS_END + "\n"), nav_js + len(NAV_JS_END + "\n"), JS_START + "\n" + JS_END + "\n")]
     if not t.startswith("</main>\n", main_close):
         return None, "has no line break after </main>"
     for s, e, repl in sorted(pieces, key=lambda x: (x[0], x[1]), reverse=True):

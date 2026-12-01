@@ -118,9 +118,21 @@ const OPEN_STATES = [
   // Merge PDF in the Orisod 2.0 page frame: two PDFs loaded (the file list with thumbnails, arrows and remove buttons,
   // the actions), and the "Help and details" block open.
   ...["/merge-pdf/", "/es/merge-pdf/"].flatMap((path) => ["merge files", "details"].map((open) => ({ path, open }))),
+  // The footer's "Highlights" switch turned off (strip hidden, aria-checked="false"); a normal scan sees it on. One page
+  // of each kind: the homepages, a tool page, a frame page, /tools, a post, and the 404 page in English and Spanish.
+  ...["/", "/es/", "/compress-image/", "/es/compress-image/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
+    "/blog/what-is-exif-data/", "/404.html", "/es/a11y-check-missing-page/"].map((path) => ({ path, open: "footer strip hidden" })),
 ];
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
+  // The switch clicked, the strip collapsed; the stored choice is removed again at once, so the other scans in this
+  // browser context still load with the strip shown.
+  "footer strip hidden": async (page) => {
+    await page.click("footer.o-footer .o-footer-switch");
+    await page.waitForFunction(() => document.querySelector("footer.o-footer .o-footer-strip-in").hidden, null, { timeout: 5000 });
+    await page.evaluate(() => localStorage.removeItem("orisod-footer-strip"));
+    return 'footer.o-footer .o-footer-switch[aria-checked="false"]';
+  },
   details: async (page) => { await page.click("details.more > summary"); return "details.more[open]"; },
   // "Share this tool": the list open, with a tooltip shown by keyboard focus, and with an item hovered (lit).
   "share list": async (page) => { await page.click("#shareMenu > summary"); return "#shareList"; },
@@ -344,7 +356,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`OK: all ${results.length} pages passed axe-core in dark and light themes (${AXE_TAGS.join(", ")}), including ${OPEN_STATES.length} scans with the nav menu, search box or a category flyout open, or a tool state shown (the WhatsApp link generator's collapsed block, country list, filled form, emoji picker on each category, Share this tool list, tooltip and lit state, and generated QR code; Remove Blank Pages with pages checked, with nothing to save, its block and its share list; Merge PDF with files loaded and its block); every error line is announced (role="alert").`);
+  console.log(`OK: all ${results.length} pages passed axe-core in dark and light themes (${AXE_TAGS.join(", ")}), including ${OPEN_STATES.length} scans with the nav menu, search box or a category flyout open, or a tool state shown (the WhatsApp link generator's collapsed block, country list, filled form, emoji picker on each category, Share this tool list, tooltip and lit state, and generated QR code; Remove Blank Pages with pages checked, with nothing to save, its block and its share list; Merge PDF with files loaded and its block; the footer's Highlights switch off on 10 pages); every error line is announced (role="alert").`);
   process.exit(0);
 }
 
