@@ -12,6 +12,9 @@ exactly the homepages in this checkout, and refuses a page whose old footer isn'
 ADOPTED_PAGES. Run after changing any of these scripts:
 
   python scripts/test_check_footer_sync.py   (CI: check-footer-sync)
+
+Every edit to a page, a source or a fixture uses that file's own line endings, so it passes in a CRLF (Windows)
+checkout and an LF one (the CI runner).
 """
 import shutil
 import subprocess
@@ -32,6 +35,8 @@ CRLF = chr(13) + NL
 SOURCES = (sf.CSS_SOURCE, sf.TEMPLATE, sf.STRINGS, sf.ORISOD_CSS, sf.MANIFEST) + tuple(
     sorted(p.relative_to(REPO).as_posix() for p in (REPO / "assets/vendor/lucide").rglob("*.svg")))
 SRC = {s: (REPO / s).read_bytes().decode("utf-8") for s in (sf.CSS_SOURCE, sf.TEMPLATE, sf.STRINGS, sf.ORISOD_CSS)}
+# Each source's own line ending (CRLF in a Windows checkout, LF on the CI runner): edits to a source use it.
+SNL = {s: sf.newline_of(text) for s, text in SRC.items()}
 HOME = {rel: (REPO / rel).read_bytes().decode("utf-8") for rel in sf.ADOPTED_PAGES}
 # The pages' own line endings: CRLF in a Windows checkout, LF on the CI runner. Edits use them.
 PNL = sf.newline_of(HOME["index.html"])
@@ -97,7 +102,7 @@ CASES = [
     # sync
     ("a footer link edited by hand on a page", {"pages": {EN: edit('>Blog</a></li>', '>Our blog</a></li>')}}, CHECK,
      "out of date: index.html"),
-    ("the CSS source edited without syncing", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE] + ".o-footer-new{color:inherit;}" + NL}}, CHECK,
+    ("the CSS source edited without syncing", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE] + ".o-footer-new{color:inherit;}" + SNL[sf.CSS_SOURCE]}}, CHECK,
      "out of date: index.html"),
     ("a string changed without syncing", {"sources": {sf.STRINGS: SRC[sf.STRINGS].replace('"No ads"', '"Never any ads"')}}, CHECK,
      "out of date: index.html"),
@@ -142,13 +147,13 @@ CASES = [
      "--o-link is #7ab0ff in dark theme, but assets/css/orisod.css has #7aa7ff"),
     ("orisod.css changing a token the footer copies", {"sources": {sf.ORISOD_CSS: SRC[sf.ORISOD_CSS].replace("--o-muted:#475569;", "--o-muted:#526073;")}}, CHECK,
      "--o-muted is #475569 in light theme, but assets/css/orisod.css has #526073"),
-    ("a token used without being carried", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE] + ".o-footer-x{color:var(--o-success);}" + NL}}, CHECK,
+    ("a token used without being carried", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE] + ".o-footer-x{color:var(--o-success);}" + SNL[sf.CSS_SOURCE]}}, CHECK,
      "uses var(--o-success) without defining it in .o-footer"),
-    ("a token missing its light value", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE].replace("  --o-text:#0f172a;" + NL, "")}}, CHECK,
+    ("a token missing its light value", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE].replace("  --o-text:#0f172a;" + SNL[sf.CSS_SOURCE], "")}}, CHECK,
      "--o-text isn't redefined for light theme"),
     ("a token that isn't in orisod.css", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE].replace("--o-footer-grid:rgba(122,167,255,.07);", "--o-grid:rgba(122,167,255,.07);")}}, CHECK,
      "defines --o-grid, which isn't a token in assets/css/orisod.css"),
-    ("a CSS source with </style> in it", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE] + "/* </style> */" + NL}}, CHECK,
+    ("a CSS source with </style> in it", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE] + "/* </style> */" + SNL[sf.CSS_SOURCE]}}, CHECK,
      "contains a </style> tag"),
     ("a template naming an icon that isn't vendored", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace("{{icon:laptop o-footer-icon}}", "{{icon:monitor-x o-footer-icon}}")}}, CHECK,
      "uses the icon monitor-x, but assets/vendor/lucide/1.72.0/icons/monitor-x.svg isn't vendored"),
@@ -163,7 +168,7 @@ CASES = [
      "ALLOWLIST has /faq/, which exists now"),
     ("a footer link to a section that isn't on the page", {"pages": {"tools/index.html": stub("en", '<section id="image"></section><section id="utility"></section>')}}, LINKS,
      "the footer links /tools/#pdf, but tools/index.html has no id=\"pdf\""),
-    ("an allowlisted page the footer no longer links", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace('        <li><a href="{{site_map_url}}">{{resources_site_map}}</a></li>' + NL, "")}}, LINKS,
+    ("an allowlisted page the footer no longer links", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace('        <li><a href="{{site_map_url}}">{{resources_site_map}}</a></li>' + SNL[sf.TEMPLATE], "")}}, LINKS,
      "ALLOWLIST has /site-map/, which the footer no longer links"),
 ]
 
@@ -206,9 +211,9 @@ def write_mode_checks(tmp):
        "a page synced with the switch shown is out of date while SWITCH_ENABLED is False")
 
     # --add turns the old homepages back into exactly the adopted ones
-    old_css = (FIXTURES / "footer-old.css").read_bytes().decode("utf-8")
+    old_css = sf.lf((FIXTURES / "footer-old.css").read_bytes().decode("utf-8"))  # LF, like t below; PNL is applied at the end
     for rel, fixture in (("index.html", "footer-old.en.html.txt"), ("es/index.html", "footer-old.es.html.txt")):
-        old_footer = (FIXTURES / fixture).read_bytes().decode("utf-8")
+        old_footer = sf.lf((FIXTURES / fixture).read_bytes().decode("utf-8"))
         t = sf.lf(HOME[rel])
         t = t.replace(sf.lf(region(HOME[rel], "css")) + NL, "")
         t = t.replace("</main>" + NL + sf.lf(region(HOME[rel])) + NL, old_footer + "</main>" + NL)
