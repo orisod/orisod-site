@@ -228,10 +228,13 @@ class Source:
                 self.problems.append(f"{path.relative_to(root).as_posix()}: {e}")
         data = json.loads(read(root / STRINGS))
         self.strings = {k: data.get(k, {}) for k in ("en", "es")}
-        if set(data) - {"en", "es", "provisional"} or set(self.strings["en"]) != set(self.strings["es"]) or not self.strings["en"]:
+        if set(data) - {"en", "es", "provisional", "audited"} or set(self.strings["en"]) != set(self.strings["es"]) or not self.strings["en"]:
             missing = sorted(set(self.strings["en"]) ^ set(self.strings["es"]))
-            self.problems.append(f"{STRINGS} must hold the same keys for en and es (and only en, es and provisional)"
+            self.problems.append(f"{STRINGS} must hold the same keys for en and es (and only en, es, provisional and audited)"
                                  + (f"; differing: {', '.join(missing)}" if missing else ""))
+        # "audited": the day the text reviewer approved the strings (YYYY-MM-DD); "provisional": keys still waiting for an audit.
+        if "audited" in data and not (isinstance(data["audited"], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", data["audited"])):
+            self.problems.append(f"{STRINGS}: audited must be a date written as YYYY-MM-DD")
         stale = sorted(set(data.get("provisional", [])) - set(self.strings["en"]))
         if stale:
             self.problems.append(f"{STRINGS}: provisional lists keys that don't exist: {', '.join(stale)}")

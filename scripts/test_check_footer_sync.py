@@ -189,8 +189,10 @@ CASES = [
     # sources
     ("strings.json with a key missing in one language", {"sources": {sf.STRINGS: SRC[sf.STRINGS].replace('"tagline": "Herramientas', '"lema": "Herramientas')}}, CHECK,
      "must hold the same keys for en and es"),
-    ("a provisional key that doesn't exist", {"sources": {sf.STRINGS: SRC[sf.STRINGS].replace('"footer_label", ', '"footer_label", "footer_name", ')}}, CHECK,
+    ("a provisional key that doesn't exist", {"sources": {sf.STRINGS: SRC[sf.STRINGS].replace('"provisional": []', '"provisional": ["footer_name"]')}}, CHECK,
      "provisional lists keys that don't exist: footer_name"),
+    ("an audit date that isn't YYYY-MM-DD", {"sources": {sf.STRINGS: SRC[sf.STRINGS].replace('"audited": "2026-12-02"', '"audited": "2 December 2026"')}}, CHECK,
+     "audited must be a date written as YYYY-MM-DD"),
     ("a footer token that differs from orisod.css", {"sources": {sf.CSS_SOURCE: SRC[sf.CSS_SOURCE].replace("--o-link:#7aa7ff;", "--o-link:#7ab0ff;")}}, CHECK,
      "--o-link is #7ab0ff in dark theme, but assets/css/orisod.css has #7aa7ff"),
     ("orisod.css changing a token the footer copies", {"sources": {sf.ORISOD_CSS: SRC[sf.ORISOD_CSS].replace("--o-muted:#475569;", "--o-muted:#526073;")}}, CHECK,
