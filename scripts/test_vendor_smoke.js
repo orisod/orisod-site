@@ -3044,6 +3044,78 @@ const FOOTER_SWITCH_CASES = [
   vendor: [],
   run: (page, lang) => footerSwitchCheck(page, lang, path),
 }));
+// The footer's bottom bar with the full copyright line ("© 2026 Orisod Labs. From Brooklyn, New York."): at 320, 360,
+// 390 and 768 px, dark and light, strip shown and hidden, no sideways scroll; the copyright whole (it may wrap); the
+// switch and the language group each on one row (either may move to a new line as a unit, never split inside); on
+// phones (the footer's 560 px container rule, so 320 to 390 px here) the switch and both language items at least 40 px tall.
+const FOOTER_BAR_COPYRIGHT = { en: "© 2026 Orisod Labs. From Brooklyn, New York.", es: "© 2026 Orisod Labs. Desde Brooklyn, Nueva York." };
+const footerBarRead = () => {
+  const f = document.querySelector("footer.o-footer"), bar = f.querySelector(".o-footer-bar");
+  const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, h: b.height }; };
+  const copy = bar.querySelector(".o-footer-copy"), sw = bar.querySelector(".o-footer-switch"), lang = bar.querySelector(".o-footer-lang");
+  const rowOf = (els) => els.map(box).map((k) => (k.t + k.b) / 2);
+  const swRows = rowOf([...sw.children]), langRows = rowOf([...lang.children]);
+  const c = box(copy), b = box(bar);
+  return {
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    copy: copy.textContent, copyWhole: copy.scrollWidth <= copy.clientWidth + 1 && c.l >= b.l - 0.5 && c.r <= b.r + 0.5 && c.h > 0,
+    switchShown: !sw.hidden && sw.getClientRects().length > 0,
+    switchSplit: Math.max(...swRows) - Math.min(...swRows) > 3, langSplit: Math.max(...langRows) - Math.min(...langRows) > 3,
+    switchH: box(sw).h, langH: [...lang.children].map((el) => box(el).h),
+    stripHidden: f.querySelector(".o-footer-strip-in").hidden,
+  };
+};
+function expectFooterBar(m, phone, what) {
+  expect(m.overflow <= 0, `${what}: ${m.overflow}px of sideways scroll`);
+  expect(m.copyWhole, `${what}: the copyright line is cut off`);
+  expect(m.switchShown, `${what}: the switch isn't shown`);
+  expect(!m.switchSplit, `${what}: the switch is split across lines`);
+  expect(!m.langSplit, `${what}: the language group is split across lines`);
+  if (phone) expect(m.switchH >= 40 && m.langH.every((h) => h >= 40), `${what}: touch targets ${Math.round(m.switchH)}px (switch), ${m.langH.map(Math.round).join("/")}px (EN | ES)`);
+}
+async function footerBarCheck(page, lang, path) {
+  const seen = [];
+  let sample = null;
+  for (const strip of ["shown", "hidden"]) {
+    await page.evaluate(([key, s]) => { if (s === "hidden") localStorage.setItem(key, "hidden"); else localStorage.removeItem(key); }, [STRIP_KEY, strip]);
+    await page.reload({ waitUntil: "load" });
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((t) => { if (t === "light") document.documentElement.setAttribute("data-theme", "light"); else document.documentElement.removeAttribute("data-theme"); }, theme);
+      for (const width of [320, 360, 390, 768]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        const m = await page.evaluate(footerBarRead);
+        const what = `${width}px, ${theme}, strip ${strip}`;
+        expect(m.copy === FOOTER_BAR_COPYRIGHT[lang], `the copyright reads "${m.copy}"`);
+        expect(m.stripHidden === (strip === "hidden"), `${what}: the strip isn't ${strip}`);
+        expectFooterBar(m, width <= 390, what);
+        if (width === 320 && strip === "shown" && theme === "dark") sample = m;
+        if (theme === "dark") seen.push(`${width}px ${Math.round(m.switchH)}px switch`);
+      }
+    }
+  }
+  await page.evaluate((key) => localStorage.removeItem(key), STRIP_KEY);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const notes = [
+    mustFail("sideways scroll at 320 px", () => expectFooterBar({ ...sample, overflow: 12 }, true, "test")),
+    mustFail("the switch split", () => expectFooterBar({ ...sample, switchSplit: true }, true, "test")),
+    mustFail("the language group split", () => expectFooterBar({ ...sample, langSplit: true }, true, "test")),
+    mustFail("the copyright cut off", () => expectFooterBar({ ...sample, copyWhole: false }, true, "test")),
+    mustFail("a 32 px switch on a phone", () => expectFooterBar({ ...sample, switchH: 32 }, true, "test")),
+  ];
+  return `"${FOOTER_BAR_COPYRIGHT[lang]}" whole, no sideways scroll, switch and EN | ES each on one row at 320, 360, 390 and 768 px, dark and light, strip shown and hidden ` +
+    `(${seen.slice(0, 4).join(", ")}); ${notes.join("; ")}`;
+}
+const FOOTER_BAR_CASES = [
+  ["the homepage", "/"],
+  ["Compress Image (a tool page)", "/compress-image/"],
+].map(([label, path]) => ({
+  name: `Footer bottom bar layout (${label})`,
+  page: path,
+  vendor: [],
+  run: (page, lang) => footerBarCheck(page, lang, path),
+}));
 
 const CASES = [
   {
@@ -3948,6 +4020,7 @@ const CASES = [
   ...FILE_NAME_GEN_CASES,
   ...FILE_NAME_PR6_CASES,
   ...FOOTER_SWITCH_CASES,
+  ...FOOTER_BAR_CASES,
   {
     name: "PDF.js + jsPDF (PDF color filters)",
     page: "/pdf-color-filters/",
