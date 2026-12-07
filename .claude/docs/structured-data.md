@@ -1,0 +1,22 @@
+> Split from CLAUDE.md on 2026-12-07, moved word for word. Read this before working on the JSON-LD design and check_jsonld.py.
+
+## Structured data (JSON-LD) (redesigned 2026-10-23)
+
+Every page's structured data is inline `<script type="application/ld+json">` in its own `<head>` (no external files, no JS). Exactly these types, each once per page:
+
+| Page | JSON-LD |
+|---|---|
+| Homepages `/`, `/es/` | One `@graph` block: the full `Organization` + `WebSite` (identical on both) |
+| Tool pages | One `@graph` block: `WebApplication` + `FAQPage`; plus the separate `BreadcrumbList` block right before `</head>` |
+| Blog posts | `BlogPosting` block; plus the separate `BreadcrumbList` block right before `</head>` |
+| About | `AboutPage` |
+| Privacy, Support | `WebPage` |
+| `/tools`, `/blog`, their `/es/` twins, `404.html` | none |
+
+- **One Organization, referenced by `@id`.** The full object lives only on the two homepages: `@id` `https://orisod.com/#organization`, name "Orisod", alternateName "Orisod Labs", url `https://orisod.com/`, logo `assets/orisod-icon-detailed.png`, and `sameAs` with exactly the GitHub repo and the SaaSHub page. Add a `sameAs` profile only once it really exists. The `WebSite` is `@id` `https://orisod.com/#website`, url `https://orisod.com/`, inLanguage `["en","es"]`, with its search action pointing to `/tools/?q=`. Everywhere else (`publisher`, `author`, `about`, `isPartOf`) uses a small stub, `{"@type": "Organization", "@id": "https://orisod.com/#organization", "name": "Orisod"}` (or the `WebSite` equivalent with `#website`). It's a stub rather than a bare `@id` because Google doesn't follow `@id` links across pages, so a bare `@id` would leave the page with no publisher name.
+- **Tool pages:** `WebApplication` has name = the visible H1, description = the meta description (word for word), url = the canonical, `applicationCategory` `MultimediaApplication` for image tools and `UtilitiesApplication` for PDF and utility tools (by the tool's section on `/tools`), `operatingSystem` "Any", `browserRequirements` ("Requires JavaScript. Runs in a modern web browser." / "Requiere JavaScript. Funciona en un navegador web moderno."), `inLanguage` `en`/`es`, `isAccessibleForFree` true, `offers` (price "0", USD), and the publisher stub. `FAQPage` repeats the visible `.faq-item` questions and answers exactly, in order, as plain text (tags stripped; `<` written as `<`).
+- **Blog posts:** `BlogPosting` has headline = the visible H1 (never the `<title>`, and no " | Blog de Orisod"-style suffix), description = the meta description, url and `mainEntityOfPage` = the canonical, `inLanguage`, `datePublished`, `dateModified`, and author and publisher as the Organization stub. Posts show no visible date. The dates are real ones from git: `datePublished` is the day the post was first committed and `dateModified` the last day its article text changed (H1 through the article body; nav, footer, breadcrumb, CTA box and related cards don't count). `scripts/content_dates.py --write` sets both (and the matching sitemap `<lastmod>`); run it after editing a post's article text or adding a post, rather than typing dates by hand. Site-wide chrome changes don't move them. Never invent or guess a date. Omit `dateModified` rather than guess.
+- **No ratings, ever.** No `aggregateRating`, `review` or `reviewRating` anywhere: the site has no real ratings or reviews. (This means Google won't show a software-app rich result, which requires one; that's accepted.) Likewise never add a field for something that isn't on the page.
+- `BreadcrumbList` appears only on pages with a visible breadcrumb trail (tool pages and posts); see **Breadcrumbs**. Index pages get no `ItemList`/`CollectionPage` enumerating tools or posts.
+- Text in JSON-LD follows the editorial rules (no em dashes) and reuses existing page text verbatim; never reword a title or meta description to fit.
+- `scripts/check_jsonld.py` (CI: `check-jsonld`) fails on invalid JSON, a missing or duplicated type, any url/item that isn't the canonical, a missing required field, a publisher/author that isn't the stub, any rating or review, a headline or WebApplication name that isn't the H1, FAQ text that isn't the visible text, a wrong `applicationCategory`, a future or out-of-order date, an em dash, or a `BreadcrumbList` with no visible breadcrumb. It takes `--root DIR` so it can be run against a test copy. It can't check that `dateModified` is up to date (CI has no full git history), so run `content_dates.py`.
