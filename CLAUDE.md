@@ -35,7 +35,7 @@ Most detail lives in topic files that are not loaded automatically. Before worki
 - `.claude/docs/structured-data.md`: read this before editing any page's JSON-LD or `scripts/check_jsonld.py`, and before creating a tool page or post. Holds "Structured data (JSON-LD)" (redesigned 2026-10-23).
 - `.claude/docs/backlog.md`: read this before working on CI action or runner versions, Node versions, the canvas `willReadFrequently` warning, loading timeouts, third-party notices, or non-Latin text in PowerPoint or Excel to PDF. Holds "Low-priority backlog (Phase 14)".
 - `.claude/docs/marketing-skills.md`: read this before using the marketing skills in `.claude/skills/`. Holds "Claude Code marketing skills (`.claude/skills/`)".
-- `.claude/docs/history.md`: records only, due to be deleted in the next cleanup PR; never follow it as guidance.
+- `.claude/docs/history.md`: historical notes kept for reference (including the logo correction and the self-hosting series paragraph, kept on purpose). It holds no current rules; read it only when you need the history of a decision.
 - Staying in this file: "Shipping a new tool or post" (the pre-merge content audit), "Editorial rule #1" (no em dashes) and the other rules of "Editorial & accessibility standards for new pages", the "Why Orisod" rule, "Working conventions for this repo" and the rest above and below.
 - Orisod 2.0: the redesign's sections ("Orisod 2.0", "Site footer (2.0)", "On-demand loader block") exist only in CLAUDE.md on the `orisod-2` branch.
 
@@ -87,7 +87,7 @@ Since 2026-10-26 the site counts visits with hosted GoatCounter (site code `oris
   ```
 - **Critical:** each Spanish (or future-language) page only needs to reference English + itself — never needs to know about other languages. Only the English version needs a new `hreflang` line added when a brand-new language launches. This keeps the system from becoming O(n²) as languages are added.
 - Language switcher: lives in the Language row of the nav's Menu panel (see **Site-wide navigation**), text labels "EN" / "ES" (not flags — flags don't map cleanly to languages). The current language is a non-clickable `<span class="lang-flag active">`, the other is a clickable `<a>`.
-- **Status:** every English page has its Spanish twin (160 pairs in `sitemap.xml` on 2026-11-22), with the shared nav/theming pattern (see **Nav/theming propagation** above). No pages are currently pending translation.
+- **Status:** every English page has its Spanish twin (160 pairs in `sitemap.xml` on 2026-11-22), with the shared nav/theming pattern. No pages are currently pending translation.
 - Future languages under consideration (only add if GoatCounter shows real traffic demand from that country): French, German, Russian, Hebrew (RTL — needs separate CSS handling), Hindi.
 
 ## SEO conventions
