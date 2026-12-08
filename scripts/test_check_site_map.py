@@ -42,8 +42,11 @@ def build(d):
 
 
 def edit(d, rel, old, new, count=1):
+    """Replace text in a copied page, written with that page's own line endings (a CRLF or an LF checkout)."""
     p = d / rel
     t = p.read_bytes().decode("utf-8")
+    nl = "\r\n" if "\r\n" in t else "\n"
+    old, new = old.replace("\n", nl), new.replace("\n", nl)
     n = t.count(old)
     assert n >= count, f"test setup: {old!r} found {n} times in {rel}"
     p.write_bytes(t.replace(old, new, count).encode("utf-8"))
