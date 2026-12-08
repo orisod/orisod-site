@@ -97,6 +97,8 @@ a.inline:hover{text-decoration:underline;}
 :root[data-theme="light"] .site-map-list a{color:#1d4ed8;}
 .site-map-list a:hover{text-decoration:underline;}
 .site-map-list a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px;}
+/* Tabbing down the lists scrolls each link to the window's bottom edge; keep its whole focus ring in view */
+html{scroll-padding-bottom:12px;}
 /* Sticky nav (Phase 11.5): stays pinned while scrolling. --site-nav-h is kept in sync by the small script right after </header>. */
 html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
 @media (max-width:900px){
