@@ -54,6 +54,7 @@ EXPECTED_TYPES = {
     "privacy": {"WebPage"},
     "support": {"WebPage"},
     "index": set(),
+    "site-map": set(),
     "404": set(),
 }
 REQUIRED = {
@@ -89,6 +90,8 @@ def kind(rel):
         return "home", lang, None
     if p in (["tools"], ["blog"]):
         return "index", lang, None
+    if p == ["site-map"]:
+        return "site-map", lang, None
     if len(p) == 2 and p[0] == "blog":
         return "post", lang, None
     if p[0] in ("about", "privacy", "support"):

@@ -314,7 +314,9 @@ class Extractor:
     def skipped(self, n):
         if n.tag in SKIP or n.tag in ("header", "footer", "form", "button", "select", "input", "textarea"):
             return True
-        if n.tag == "nav" or n.has("breadcrumbs", "site-nav", "site-footer", "o-footer"):
+        # The site map's generated lists (.site-map: tool names from /tools, labels from the audited footer strings,
+        # rewritten by scripts/sync_site_map.py) are never extracted; its title, description, H1 and intro are.
+        if n.tag == "nav" or n.has("breadcrumbs", "site-nav", "site-footer", "o-footer", "site-map"):
             return True
         if n.has("workspace") and not self.include_ui:
             return True
