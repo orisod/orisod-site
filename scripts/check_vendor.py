@@ -19,6 +19,13 @@ Rules, for every page (every .html outside the folders below, including 404.html
   importScripts(), fetch(), import() or new Worker(), and no other outside URL
   either, except the few in NOT_LOADED that nothing loads (an XML namespace, a
   link the visitor can click, a comment in GoatCounter's count.js)
+- no page sends data to another host: every <form action> and formaction stays on
+  this site, and no inline script or site JS sends data out (a fetch() with a method
+  other than GET, sendBeacon, XMLHttpRequest, WebSocket, EventSource), except
+  GoatCounter's pinned count.js and the two Contact pages (FORM_ENDPOINTS): each
+  has exactly one <form action="https://formspree.io/f/..." method="post"> to its
+  endpoint, and its one fetch() posts that form to the form's own action
+  (fetch(form.action, ...)), so the address is written once, in the HTML
 - a page that starts Tesseract must load the vendored tesseract.min.js and give
   Tesseract.createWorker() workerPath, corePath and langPath, each once, as a full
   same-origin URL (`${location.origin}/assets/vendor/tesseract/<version>/...`,
@@ -164,6 +171,24 @@ NOT_LOADED = (
 )
 SITE_HOSTS = {"orisod.com", "www.orisod.com"}
 
+# The one outside address a page may send data to: the Contact form's Formspree endpoint (the owner's form; its ID is
+# public by design), only on the two Contact pages, as their <form action> and as the target of the one fetch() that
+# posts that form (fetch(<form>.action, ...)). See .claude/docs/contact.md.
+FORM_ENDPOINT = "https://formspree.io/f/xjyrgvgr"
+FORM_ENDPOINTS = {"contact/index.html": FORM_ENDPOINT, "es/contact/index.html": FORM_ENDPOINT}
+FORM_TAG = re.compile(r"<form\b[^>]*>", re.I)
+ACTION_ATTR = re.compile(r"""\saction\s*=\s*["']([^"']*)["']""", re.I)
+METHOD_ATTR = re.compile(r"""\smethod\s*=\s*["']([^"']*)["']""", re.I)
+FORMACTION_ATTR = re.compile(r"""\sformaction\s*=\s*["']([^"']*)["']""", re.I)
+# Ways a script sends data out: a fetch() with a method other than GET, sendBeacon, XMLHttpRequest, a WebSocket or an
+# EventSource. Only GoatCounter's pinned count.js (sendBeacon to the endpoint the snippet names) and the Contact pages'
+# form post may use one.
+SENDS = re.compile(r"""\bnavigator\.sendBeacon\b|\bXMLHttpRequest\b|\bnew\s+WebSocket\b|\bnew\s+EventSource\b|"""
+                   r"""\bmethod\s*:\s*["'`](?!GET["'`])[A-Za-z]+["'`]""", re.I)
+SENDS_EXEMPT = {"assets/goatcounter/count.js"}
+FETCH_CALL = re.compile(r"\bfetch\s*\(\s*([^,)]*)")
+FORM_FETCH_TARGET = re.compile(r"^[A-Za-z_$][\w$]*\.action$")
+
 CDN_HOSTS = re.compile(
     r"(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|fastly\.jsdelivr\.net|cdn\.sheetjs\.com|unpkg\.com|esm\.sh|"
     r"cdn\.skypack\.dev|ajax\.googleapis\.com|code\.jquery\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|"
@@ -217,6 +242,59 @@ def on_other_host(url):
 
 def not_loaded(rel, url):
     return any(fnmatch(rel, where) and url.startswith(prefix) for where, prefix in NOT_LOADED)
+
+
+def same_site(url):
+    return not external(url) or not on_other_host(url)
+
+
+def check_form_targets(rel, text, problems):
+    """No page submits a form to another host, except the Contact pages to their Formspree endpoint."""
+    allowed = FORM_ENDPOINTS.get(rel)
+    posts = 0
+    for fm in FORM_TAG.finditer(text):
+        action = ACTION_ATTR.search(fm.group(0))
+        url = action.group(1).strip() if action else ""
+        if same_site(url):
+            continue
+        if url == allowed:
+            method = METHOD_ATTR.search(fm.group(0))
+            if not method or method.group(1).strip().lower() != "post":
+                problems.append(f"{rel}: the form posting to {url} must have method=\"post\"")
+            posts += 1
+        else:
+            problems.append(f"{rel}: <form action=\"{url}\"> sends to another host; only the Contact pages may post, and only to "
+                            f"FORM_ENDPOINTS in scripts/check_vendor.py")
+    for am in FORMACTION_ATTR.finditer(text):
+        url = am.group(1).strip()
+        if not same_site(url):
+            problems.append(f"{rel}: formaction=\"{url}\" sends to another host")
+    if allowed and posts != 1:
+        problems.append(f"{rel}: must have exactly one <form action=\"{allowed}\" method=\"post\"> (found {posts}); "
+                        f"FORM_ENDPOINTS allows it for this page only")
+
+
+def check_sends(rel, body, problems):
+    """A script may only send data out in the Contact pages' form post: fetch(<form>.action, {method: "POST", ...})."""
+    if rel in SENDS_EXEMPT:
+        return
+    body = no_comments(body)  # whole-line // comments may name fetch() in prose
+    sends = [m.group(0) for m in SENDS.finditer(body)]
+    form_fetches = [m.group(1).strip() for m in FETCH_CALL.finditer(body) if FORM_FETCH_TARGET.match(m.group(1).strip())]
+    if rel not in FORM_ENDPOINTS:
+        for s in sends:
+            problems.append(f"{rel}: a script sends data out ({s}); only the Contact pages' form post may "
+                            f"(FORM_ENDPOINTS in scripts/check_vendor.py)")
+        for t in form_fetches:
+            problems.append(f"{rel}: fetch({t}, ...) posts a form from a script; only the Contact pages may")
+        return
+    for s in sends:
+        if not s.lower().startswith("method"):
+            problems.append(f"{rel}: a script sends data out ({s}); the Contact page may only post its form with fetch()")
+    targets = [m.group(1).strip() for m in FETCH_CALL.finditer(body)]
+    if sends and (len(targets) != 1 or not FORM_FETCH_TARGET.match(targets[0])):
+        problems.append(f"{rel}: the Contact page's one fetch() must post its form to the form's own action "
+                        f"(fetch(form.action, ...)), found {', '.join('fetch(' + t + ')' for t in targets) or 'none'}")
 
 
 def check_tesseract(rel, body, loads, vendor_files, problems):
@@ -747,6 +825,7 @@ def main() -> int:
     for rel in pages(root):
         text = (root / rel).read_text(encoding="utf-8")
         head_end = text.find("</head>")
+        check_form_targets(rel, text, problems)
         loads[rel] = []
         worker_srcs[rel] = []
         def note_use(path, rel=rel):
@@ -774,6 +853,7 @@ def main() -> int:
                         problems.append(f"{rel}: <script src=\"{url}\"> loads a script from another host; self-host it in {VENDOR}")
             if "application/ld+json" in attrs.lower() or not body.strip():
                 continue
+            check_sends(rel, body, problems)
             # The Orisod loader block (checked to equal its source) is blanked: what it can load is the page's
             # ORISOD_LIBS, which count as the page's on-demand loads and PDF.js workers.
             body, block_srcs, block_workers = check_loader_block(rel, body, loader_source, vendor_scripts, problems)
@@ -859,6 +939,7 @@ def main() -> int:
         if rel.startswith(VENDOR + "/"):
             continue
         js = f.read_text(encoding="utf-8")
+        check_sends(rel, js, problems)
         loader = rel == LOADER_SOURCE
         if loader:
             js = check_loader_source(rel, js, problems)
@@ -898,7 +979,8 @@ def main() -> int:
     print(f"OK: {len(loads)} pages checked. {vendor_refs} script tags and {lazy_refs} on-demand loads use {len(vendor_scripts)} self-hosted files, "
           f"all matching {MANIFEST}, each library's used_by naming exactly the pages that load it{''.join('; ' + s for s in inlined)}; {vendor_paths} vendor paths in scripts and {css_paths} in stylesheets name files in it; {vendor_links} links to its license, notice and source files open as text or an archive. "
           + (f"{sum(cdn_uses.values())} CDN references remain, all in REMAINING_CDN ({len(REMAINING_CDN)} URLs)."
-             if REMAINING_CDN else "No page or site script uses a CDN or any other outside host."))
+             if REMAINING_CDN else "No page or site script uses a CDN or any other outside host.")
+          + f" No form or script sends data to another host, except the Contact form to its endpoint ({len(FORM_ENDPOINTS)} pages in FORM_ENDPOINTS).")
     return 0
 
 

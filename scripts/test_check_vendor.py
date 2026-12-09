@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Negative tests for check_vendor.py's tarball-member, vendor-path, stylesheet-path, flag-folder, wa.me, share-link (both share pages), on-demand script, used_by and inlined_by rules.
+"""Negative tests for check_vendor.py's tarball-member, vendor-path, stylesheet-path, flag-folder, wa.me, share-link (both share pages), on-demand script, used_by and inlined_by rules, and the rule that only the Contact pages send data out (their form, to FORM_ENDPOINTS).
 
 Builds a tiny site in a temporary folder (one page, one vendored "font" taken from
 a release tarball, its LICENSE, two circle-flags images and theirs, a
@@ -151,6 +151,24 @@ BLOCK_PAGE = ("<!doctype html><html><head><title>b</title></head><body><main>b</
               + '  if (!orisodLoaded("pdfjs")) return;\n}\n</script></body></html>\n')
 
 
+# The Contact pages post one form to their Formspree endpoint (FORM_ENDPOINTS), written once, in the HTML; the script
+# posts it with fetch(form.action, ...).
+FORMSPREE = "https://formspree.io/f/xjyrgvgr"
+CONTACT_PAGE = ("<!doctype html><html><head><title>c</title></head><body><main>\n"
+                f'<form id="contactForm" action="{FORMSPREE}" method="post"><input name="message"><button>Send</button></form>\n'
+                "</main>\n<script>\nconst form = document.getElementById('contactForm');\n"
+                "form.addEventListener('submit', async (e) => {\n  e.preventDefault();\n"
+                "  const res = await fetch(form.action, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } });\n"
+                "});\n</script></body></html>\n")
+
+
+def contact_both(old, new):
+    """The same change on the EN and ES Contact pages."""
+    page = CONTACT_PAGE.replace(old, new)
+    assert page != CONTACT_PAGE, old
+    return {"contact_page": page, "contact_es": page}
+
+
 def block_both(old, new):
     """The same change on the EN and ES block pages (so the EN/ES rule doesn't hide the one under test)."""
     page = BLOCK_PAGE.replace(old, new)
@@ -164,7 +182,10 @@ SITE_CSS = "@font-face{font-family:Demo;src:url(/assets/vendor/demo-font/1.0/Dem
 
 def build(root, manifest=MANIFEST, page=PAGE, site_js=None, wa_page=WA_PAGE, rbp_page=RBP_PAGE, site_css=SITE_CSS, lazy_page=LAZY_PAGE, lazy_es=None,
           pdflib_js=PDFLIB_JS, block_page=BLOCK_PAGE, block_es=None, loader_js=LOADER_JS, more_pages=None,
-          nav_template=NAV_TEMPLATE, icon_page=ICON_PAGE, footer_template=None):
+          nav_template=NAV_TEMPLATE, icon_page=ICON_PAGE, footer_template=None, contact_page=CONTACT_PAGE, contact_es=None):
+    for folder, html in (("contact", contact_page), ("es/contact", CONTACT_PAGE if contact_es is None else contact_es)):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "index.html").write_text(html, encoding="utf-8")
     (root / FOLDER).mkdir(parents=True)
     (root / FOLDER / "Demo-Regular.ttf").write_bytes(FONT)
     (root / FOLDER / "LICENSE").write_bytes(LICENSE)
@@ -462,6 +483,41 @@ CASES = [
     ("loader: EN declaring pdf-lib and ES not", {"block_es": BLOCK_PAGE.replace(',\n  "pdflib": {"src": "/assets/vendor/pdf-lib/9.9/pdf-lib.min.js", "global": "PDFLib", "timeoutMs": 60000, "blocks": true}', "")
                                                  .replace('  const lib = await orisodLoad("pdflib");\n', "")},
      "es/pdf-block/index.html: loads ['/assets/vendor/pdfjs/9.9/pdf.min.js'], but pdf-block/index.html loads"),
+    # Sending data out: forms and scripts (FORM_ENDPOINTS, added with the Contact pages).
+    ("form: a page posting a form to another host", {"page": PAGE.replace("<main>t</main>", '<main><form action="https://example.org/collect" method="post"></form></main>')},
+     'index.html: <form action="https://example.org/collect"> sends to another host'),
+    ("form: another page posting to the Contact form's endpoint", {"page": PAGE.replace("<main>t</main>", f'<main><form action="{FORMSPREE}" method="post"></form></main>')},
+     f'index.html: <form action="{FORMSPREE}"> sends to another host'),
+    ("form: a protocol-relative action on another host", {"page": PAGE.replace("<main>t</main>", '<main><form action="//example.org/x"></form></main>')},
+     'index.html: <form action="//example.org/x"> sends to another host'),
+    ("form: a button's formaction on another host", {"page": PAGE.replace("<main>t</main>", '<main><form action="/tools/"><button formaction="https://example.org/x">Go</button></form></main>')},
+     'index.html: formaction="https://example.org/x" sends to another host'),
+    ("form: the Contact page posting to another Formspree form", contact_both(FORMSPREE, "https://formspree.io/f/other123"),
+     'contact/index.html: <form action="https://formspree.io/f/other123"> sends to another host'),
+    ("form: the Contact form sent with GET", contact_both('method="post"', 'method="get"'),
+     f'contact/index.html: the form posting to {FORMSPREE} must have method="post"'),
+    ("form: a Contact page without its form", contact_both(f'<form id="contactForm" action="{FORMSPREE}" method="post">', '<form id="contactForm" action="/contact/">'),
+     f'contact/index.html: must have exactly one <form action="{FORMSPREE}" method="post"> (found 0)'),
+    ("form: the Contact page with two forms to the endpoint", contact_both("</main>", f'<form action="{FORMSPREE}" method="post"></form></main>'),
+     "(found 2)"),
+    ("send: a page posting with fetch()", {"page": PAGE.replace("fetch(FONT_FILES[0]);", 'fetch("/collect", { method: "POST", body: "x" });')},
+     'index.html: a script sends data out (method: "POST")'),
+    ("send: a page using sendBeacon", {"page": PAGE.replace("fetch(FONT_FILES[0]);", 'fetch(FONT_FILES[0]);\nnavigator.sendBeacon("/collect", "x");')},
+     "index.html: a script sends data out (navigator.sendBeacon)"),
+    ("send: the site's own JS using XMLHttpRequest", {"site_js": "const x = new XMLHttpRequest();\n"},
+     "assets/js/site.js: a script sends data out (XMLHttpRequest)"),
+    ("send: a page opening a WebSocket", {"page": PAGE.replace("fetch(FONT_FILES[0]);", 'fetch(FONT_FILES[0]);\nconst ws = new WebSocket("/live");')},
+     "index.html: a script sends data out (new WebSocket)"),
+    ("send: another page posting a form from a script", {"page": PAGE.replace("fetch(FONT_FILES[0]);", "fetch(FONT_FILES[0]);\nfetch(form.action, { body: new FormData(form) });")},
+     "index.html: fetch(form.action, ...) posts a form from a script; only the Contact pages may"),
+    ("send: the Contact page posting to an address in its script", contact_both("fetch(form.action,", "fetch('/collect',"),
+     "contact/index.html: the Contact page's one fetch() must post its form to the form's own action"),
+    ("send: the Contact page with a second fetch()", contact_both("});\n</script>", "});\nfetch('/other', { method: 'GET' });\n</script>"),
+     "contact/index.html: the Contact page's one fetch() must post its form to the form's own action"),
+    ("send: the Contact page using sendBeacon", contact_both("});\n</script>", "});\nnavigator.sendBeacon(form.action, new FormData(form));\n</script>"),
+     "contact/index.html: a script sends data out (navigator.sendBeacon); the Contact page may only post its form with fetch()"),
+    ("send: the Contact page writing the endpoint in its script", contact_both("fetch(form.action,", f"fetch('{FORMSPREE}',"),
+     f"contact/index.html: inline script loads {FORMSPREE} from another host"),
 ]
 
 
