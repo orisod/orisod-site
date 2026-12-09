@@ -62,9 +62,9 @@ def stub(rel, ids=""):
 
 
 SECTIONS = '<section id="image"></section><section id="pdf"></section><section id="utility"></section>'
-# The pages the footer links to (the two planned ones, FAQ and Contact, in check_footer_links.ALLOWLIST, are left out).
+# The pages the footer links to (the planned one, FAQ, in check_footer_links.ALLOWLIST, is left out).
 LINKED = {f"{p}{k}/index.html": stub(f"{p}{k}/index.html", SECTIONS if k == "tools" else "")
-          for p in ("", "es/") for k in ("tools", "blog", "site-map", "about", "privacy", "support")}
+          for p in ("", "es/") for k in ("tools", "blog", "site-map", "about", "contact", "privacy", "support")}
 LINKED["es/calendar-generator/index.html"] = stub("es/calendar-generator/index.html")
 # A page without the generated footer (its old one): it fails --check, and every command leaves it byte for byte (CRLF).
 UNADOPTED = CRLF.join(["<!doctype html><html><head><title>t</title><style>", ".site-footer{margin:0;}", "</style></head><body>",
