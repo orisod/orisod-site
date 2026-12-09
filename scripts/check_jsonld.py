@@ -10,6 +10,8 @@ they can drift when a title, H1, FAQ or URL is edited. The design, per page type
 - Tool pages: WebApplication + FAQPage (one @graph block) + BreadcrumbList.
 - Blog posts: BlogPosting + BreadcrumbList.
 - About: AboutPage. Privacy, Support, Contact: WebPage.
+- FAQ (/faq/, /es/faq/): one FAQPage, which is itself a WebPage (name = the visible H1, url, inLanguage,
+  isPartOf), whose questions and answers equal the page's visible H3 questions and the paragraph under each.
 - /tools, the blog indexes and 404: no JSON-LD at all.
 
 Rules checked on every page with an index.html (same set as check_sitemap.py) plus 404.html:
@@ -24,7 +26,8 @@ Rules checked on every page with an index.html (same set as check_sitemap.py) pl
   applicationCategory follows the tool's section on /tools (image tools
   MultimediaApplication, PDF and utility tools UtilitiesApplication),
   inLanguage = the page language, price "0"
-- FAQPage: the questions and answers equal the visible .faq-item text, in order
+- FAQPage: the questions and answers equal the visible .faq-item text, in order (on the FAQ page: every
+  <h3> in <main> with the <p> right after it, links and other tags stripped)
 - BlogPosting: headline = the visible H1, description = the meta description,
   datePublished (YYYY-MM-DD, not in the future) and, if present, dateModified on
   or after it and not in the future
@@ -54,6 +57,7 @@ EXPECTED_TYPES = {
     "privacy": {"WebPage"},
     "support": {"WebPage"},
     "contact": {"WebPage"},
+    "faq": {"FAQPage"},
     "index": set(),
     "site-map": set(),
     "404": set(),
@@ -73,6 +77,9 @@ REQUIRED = {
 FORBIDDEN_KEYS = {"aggregateRating", "review", "reviews", "reviewRating"}
 BLOCK = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 FAQ = re.compile(r'<div class="faq-item">\s*<div class="q">(.*?)</div>\s*<div>(.*?)</div>\s*</div>', re.S)
+# The FAQ page: each question is an <h3> in <main> with its answer in the <p> right after it.
+FAQ_PAGE_Q = re.compile(r"<h3\b[^>]*>((?:(?!</h3>).)*)</h3>\s*<p>((?:(?!</p>).)*)</p>", re.S)
+FAQ_PAGE_FIELDS = ["name", "url", "inLanguage", "isPartOf"]
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -95,7 +102,7 @@ def kind(rel):
         return "site-map", lang, None
     if len(p) == 2 and p[0] == "blog":
         return "post", lang, None
-    if p[0] in ("about", "privacy", "support", "contact"):
+    if p[0] in ("about", "privacy", "support", "contact", "faq"):
         return p[0], lang, None
     return "tool", lang, p[0]
 
@@ -212,7 +219,18 @@ def check_page(root, f, cats, today, problems):
             if it.get("isAccessibleForFree") is not True:
                 say("WebApplication.isAccessibleForFree must be true")
         elif typ == "FAQPage":
-            visible = [(text(q), text(a)) for q, a in FAQ.findall(t)]
+            if k == "faq":
+                main = t[t.find("<main"):t.find("</main>")] if "<main" in t else ""
+                visible = [(text(q), text(a)) for q, a in FAQ_PAGE_Q.findall(main)]
+                if len(re.findall(r"<h3\b", main)) != len(visible):
+                    say("every <h3> question in <main> must be followed directly by its <p> answer")
+                for field in FAQ_PAGE_FIELDS:
+                    if field not in it or it[field] in ("", [], None):
+                        say(f"FAQPage is missing {field} (on the FAQ page it is also the WebPage)")
+                if it.get("name") != h1:
+                    say(f"FAQPage.name {it.get('name')!r} must equal the visible H1 {h1!r}")
+            else:
+                visible = [(text(q), text(a)) for q, a in FAQ.findall(t)]
             ld = []
             for q in it.get("mainEntity", []):
                 ans = q.get("acceptedAnswer") or {}
@@ -220,7 +238,7 @@ def check_page(root, f, cats, today, problems):
                 if q.get("@type") != "Question" or ans.get("@type") != "Answer":
                     say("every FAQPage entry must be a Question with an acceptedAnswer of type Answer")
             if not visible:
-                say("has FAQPage JSON-LD but no visible .faq-item questions")
+                say("has FAQPage JSON-LD but no visible questions" + ("" if k == "faq" else " (.faq-item)"))
             elif ld != visible:
                 diffs = [i + 1 for i, pair in enumerate(ld) if i >= len(visible) or pair != visible[i]]
                 say(f"FAQPage JSON-LD doesn't match the visible FAQ text ({len(ld)} vs {len(visible)} entries; "

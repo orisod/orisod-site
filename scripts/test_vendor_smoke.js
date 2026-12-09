@@ -3380,6 +3380,102 @@ const CONTACT_CASES = [
   },
 ];
 
+// The FAQ page (/faq/, /es/faq/): H1, three H2 blocks, each question an H3 with a stable English id and its answer in
+// the paragraph right after it, all visible (no accordion, nothing needing JavaScript). See .claude/docs/faq.md.
+const FAQ_IDS = ["free", "account", "upload", "limits", "not-working", "watermark", "data-saved", "report-problem", "support"];
+const FAQ_GITHUB = "https://github.com/orisod/orisod-site";
+const faqLinks = (lang) => {
+  const p = lang === "es" ? "/es" : "";
+  return [`${p}/support/`, FAQ_GITHUB, `${p}/contact/`, `${p}/privacy/`, `${p}/contact/`, `${p}/support/`];
+};
+function faqRead() {
+  const main = document.querySelector("main");
+  const heads = [...main.querySelectorAll("h1, h2, h3, h4, h5, h6")].map((h) => Number(h.tagName[1]));
+  const h3s = [...main.querySelectorAll("h3")];
+  return {
+    heads,
+    h2: main.querySelectorAll("h2").length,
+    ids: h3s.map((h) => h.id),
+    answered: h3s.every((h) => { const p = h.nextElementSibling; return p && p.tagName === "P" && p.textContent.trim() && p.getClientRects().length > 0; }),
+    hidden: [...main.querySelectorAll("details, [hidden], [aria-expanded]")].length,
+    links: [...main.querySelectorAll("a")].map((a) => ({ href: a.getAttribute("href"), target: a.getAttribute("target") })),
+    digits: /\d/.test(main.innerText),
+  };
+}
+function expectFaqStructure(r, lang) {
+  const levelsOk = r.heads[0] === 1 && r.heads.filter((l) => l === 1).length === 1 && r.heads.every((l, i) => i === 0 || l <= r.heads[i - 1] + 1);
+  expect(levelsOk && r.heads.every((l) => l <= 3), `heading levels in <main>: ${r.heads.join(" ")}`);
+  expect(r.h2 === 3, `${r.h2} H2 blocks, expected 3`);
+  expect(r.ids.join() === FAQ_IDS.join(), `question ids ${r.ids.join(", ")}, expected ${FAQ_IDS.join(", ")}`);
+  expect(r.answered, "a question without a visible answer paragraph right after it");
+  expect(!r.hidden, `${r.hidden} collapsed or hidden elements in <main>`);
+  expect(r.links.map((l) => l.href).join() === faqLinks(lang).join(), `links in <main>: ${r.links.map((l) => l.href).join(", ")}`);
+  expect(r.links.every((l) => !l.target), "a link in <main> opens a new tab");
+  expect(!r.digits, "a number in the visible text of <main>");
+}
+const FAQ_CASES = [
+  {
+    name: "FAQ page (structure, links, keyboard, narrow, no JavaScript)",
+    page: "/faq/",
+    vendor: [],
+    async run(page, lang) {
+      const r = await page.evaluate(faqRead);
+      expectFaqStructure(r, lang);
+      // Every internal link resolves to a page (served from the checkout); the GitHub link is a plain link, not fetched.
+      const statuses = await page.evaluate(async (hrefs) => Promise.all(hrefs.map(async (h) => {
+        const res = await fetch(h);
+        return `${h} ${res.status} ${/<h1\b/.test(await res.text())}`;
+      })), [...new Set(faqLinks(lang).filter((h) => h.startsWith("/")))]);
+      expect(statuses.every((s) => s.endsWith(" 200 true")), `links: ${statuses.join("; ")}`);
+      // Keyboard: from the first link in <main>, Tab visits the links in reading order, then leaves <main> for the footer.
+      await page.focus("main a");
+      const order = [await page.evaluate(() => document.activeElement.getAttribute("href"))];
+      for (let i = 1; i < faqLinks(lang).length; i++) {
+        await page.keyboard.press("Tab");
+        order.push(await page.evaluate(() => document.activeElement.getAttribute("href")));
+      }
+      expect(order.join() === faqLinks(lang).join(), `Tab order ${order.join(" > ")}`);
+      await page.keyboard.press("Tab");
+      const next = await page.evaluate(() => !!document.activeElement.closest("footer.o-footer"));
+      expect(next, "Tab after the last answer link doesn't go to the footer");
+      // A question linked by its id lands under the sticky nav, with its answer in view.
+      await page.goto(page.url().split("#")[0] + "#data-saved", { waitUntil: "load" });
+      const landed = await page.evaluate(() => {
+        const h = document.getElementById("data-saved").getBoundingClientRect(), nav = document.querySelector(".site-nav").getBoundingClientRect();
+        return { top: Math.round(h.top), nav: Math.round(nav.bottom) };
+      });
+      expect(landed.top >= landed.nav && landed.top < landed.nav + 80, `#data-saved lands at ${landed.top}px, the nav ends at ${landed.nav}px`);
+      // No sideways scroll at 320 and 390 px, dark and light.
+      const widths = [];
+      for (const theme of ["dark", "light"]) {
+        await page.evaluate((t) => { if (t === "light") document.documentElement.setAttribute("data-theme", "light"); else document.documentElement.removeAttribute("data-theme"); }, theme);
+        for (const width of [320, 390]) {
+          await page.setViewportSize({ width, height: 800 });
+          const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          expect(over <= 0, `${over}px of sideways scroll at ${width} px (${theme})`);
+          widths.push(`${width} ${theme}`);
+        }
+      }
+      // Without JavaScript every answer is there and visible.
+      const noJs = await footerContext(page.context().browser(), lang, "/faq/", { javaScriptEnabled: false });
+      try {
+        const n = await noJs.page.evaluate(faqRead);
+        expectFaqStructure(n, lang);
+        expect(!noJs.errors.length, `errors without JavaScript: ${noJs.errors.join("; ")}`);
+      } finally {
+        await noJs.context.close();
+      }
+      return `H1 > 3 H2 > 9 H3 (${r.ids.join(", ")}), each answered by a visible paragraph, nothing collapsed, no number; ` +
+        `links ${statuses.map((s) => s.split(" ")[0]).join(", ")} resolve and GitHub is a plain link; Tab order ${order.join(" > ")}, then the footer; ` +
+        `#data-saved lands under the nav; no sideways scroll at ${widths.join(", ")}; the same without JavaScript; ` +
+        [mustFail("a question without its id", () => expectFaqStructure({ ...r, ids: r.ids.slice(1) }, lang)),
+         mustFail("an H3 straight under the H1", () => expectFaqStructure({ ...r, heads: [1, 3, ...r.heads.slice(1)] }, lang)),
+         mustFail("a link to the other language", () => expectFaqStructure({ ...r, links: faqLinks(lang === "es" ? "en" : "es").map((href) => ({ href, target: null })) }, lang)),
+         mustFail("a collapsed answer", () => expectFaqStructure({ ...r, hidden: 1 }, lang))].join("; ");
+    },
+  },
+];
+
 const CASES = [
   {
     name: "spark-md5",
@@ -4285,6 +4381,7 @@ const CASES = [
   ...FOOTER_SWITCH_CASES,
   ...FOOTER_BAR_CASES,
   ...CONTACT_CASES,
+  ...FAQ_CASES,
   {
     name: "PDF.js + jsPDF (PDF color filters)",
     page: "/pdf-color-filters/",
