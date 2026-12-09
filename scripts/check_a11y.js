@@ -218,6 +218,22 @@ const TOOL_STATES = {
   }])),
 };
 
+// Runs in the page before every axe scan: waits until the CSS animations and transitions running on the page have
+// finished, so axe reads final colors and not a fade. A scan during the Contact form's email-row fade-in (contactReveal,
+// opacity 0 to 1 over 0.2 s) read the field as half transparent and failed color-contrast (run 48389628046). Infinite
+// animations are skipped, and the wait stops after maxMs whatever happens, so nothing can hang the run.
+async function settleAnimations(maxMs) {
+  const finite = document.getAnimations().filter((a) => a.playState !== "finished" && a.playState !== "idle"
+    && a.effect && a.effect.getComputedTiming().endTime !== Infinity);
+  if (!finite.length) return 0;
+  await Promise.race([
+    Promise.allSettled(finite.map((a) => a.finished)),
+    new Promise((r) => setTimeout(r, maxMs)),
+  ]);
+  return finite.length;
+}
+const SETTLE_MAX_MS = 2000;
+
 function sitemapPaths() {
   const xml = readFileSync(join(REPO_ROOT, "sitemap.xml"), "utf-8");
   const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
@@ -243,23 +259,27 @@ async function scanPath(context, item) {
       const panel = { menu: "#navMenu", search: "#navSearch", flyout: "#menuFlyout-pdf" }[item.open];
       if (await page.locator(panel).isHidden()) throw new Error(`the ${item.open} did not open`);
     }
-    const run = (theme) =>
-      page.evaluate(
+    const run = async (theme) => {
+      if (theme === "light") {
+        await page.evaluate(async () => {
+          // Same switch the nav's theme toggle makes. Transitions are turned off
+          // first so axe reads the final light colors, not a mid-fade blend.
+          const s = document.createElement("style");
+          s.textContent = "*,*::before,*::after{transition:none!important}";
+          document.head.appendChild(s);
+          document.documentElement.setAttribute("data-theme", "light");
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        });
+      }
+      await page.evaluate(settleAnimations, SETTLE_MAX_MS);
+      return page.evaluate(
         async ({ tags, theme }) => {
-          if (theme === "light") {
-            // Same switch the nav's theme toggle makes. Transitions are turned off
-            // first so axe reads the final light colors, not a mid-fade blend.
-            const s = document.createElement("style");
-            s.textContent = "*,*::before,*::after{transition:none!important}";
-            document.head.appendChild(s);
-            document.documentElement.setAttribute("data-theme", "light");
-            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          }
           const res = await window.axe.run(document, { runOnly: { type: "tag", values: tags } });
           return res.violations.map((v) => ({ ...v, theme }));
         },
         { tags: AXE_TAGS, theme }
       );
+    };
     // Every page is scanned in both themes: dark (the default) and light.
     const violations = [...(await run("dark")), ...(await run("light"))];
     // axe doesn't notice an upload a keyboard can't reach: a file input hidden
