@@ -29,7 +29,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXCLUDE_TOP_LEVEL = {".git", ".github", ".claude", "assets", "docs", "scripts", "node_modules", "prototypes", "audit", "claude"}
-NOT_TOOLS = {"about", "privacy", "support", "tools", "blog"}
+NOT_TOOLS = {"about", "privacy", "support", "tools", "blog", "site-map"}
 DOMAIN = "https://orisod.com"
 MAX_POST_LABEL = 40
 TEXT = {

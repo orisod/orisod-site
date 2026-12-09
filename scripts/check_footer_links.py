@@ -25,7 +25,6 @@ from sync_footer import REPO_ROOT, Source, pages  # noqa: E402
 # THIS LIST MUST BE EMPTY BEFORE orisod-2 IS MERGED INTO main: every page here has to exist by then.
 ALLOWLIST = (
     "/faq/", "/es/faq/",
-    "/site-map/", "/es/site-map/",
     "/contact/", "/es/contact/",
 )
 
