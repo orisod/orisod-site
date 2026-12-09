@@ -579,9 +579,6 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
     emailRow.classList.toggle('contact-reveal', on && animate);
     if (!on) clearField(email);
   }
-  setReplyRow(false);
-  reply.addEventListener('change', function(){ setReplyRow(true); });
-
   var fields = [
     { el: type, err: 'contactTypeError', check: function(){ return type.value ? '' : T.typeMissing; } },
     { el: message, err: 'contactMessageError', check: function(){ return message.value.trim() ? '' : T.messageMissing; } },
@@ -614,6 +611,8 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
     f.el.addEventListener('blur', function(){ f.touched = true; show(f); });
     f.el.addEventListener(f.el === type ? 'change' : 'input', function(){ if (f.touched) show(f); });
   });
+  setReplyRow(false);
+  reply.addEventListener('change', function(){ setReplyRow(true); });
 
   function say(kind, text) {
     error.textContent = kind === 'error' ? text : '';
