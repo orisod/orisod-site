@@ -3365,7 +3365,7 @@ const CONTACT_CASES = [
         const p = noJs.page;
         const r = await p.evaluate(() => {
           const e = document.getElementById("contactEmail"), row = document.getElementById("contactEmailRow"), f = document.getElementById("contactForm");
-          return { shown: !row.hidden && row.getClientRects().length > 0, enabled: !e.disabled, required: e.required, note: document.getElementById("contactEmailNote").textContent,
+          return { shown: !row.hidden && row.getClientRects().length > 0, enabled: !e.disabled, required: e.required, note: document.getElementById("contactEmailNoJs").textContent,
             noJs: !document.getElementById("contactEmailNoJs").hidden, action: f.getAttribute("action"), method: f.method,
             needed: ["contactType", "contactMessage"].every((id) => document.getElementById(id).required) };
         });

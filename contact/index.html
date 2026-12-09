@@ -15,7 +15,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Contact – Orisod</title>
-<meta name="description" content="Send Orisod a message: report a problem, suggest a tool or ask a question. A reply is optional, and we only need your email if you want one.">
+<meta name="description" content="Send Orisod a message to report a problem, suggest a tool or ask a question. Leave your email if you'd like a reply.">
 <link rel="canonical" href="https://orisod.com/contact/">
 <link rel="alternate" hreflang="en" href="https://orisod.com/contact/">
 <link rel="alternate" hreflang="es" href="https://orisod.com/es/contact/">
@@ -31,7 +31,7 @@
 <meta property="og:site_name" content="Orisod">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Contact – Orisod">
-<meta property="og:description" content="Send Orisod a message: report a problem, suggest a tool or ask a question. A reply is optional, and we only need your email if you want one.">
+<meta property="og:description" content="Send Orisod a message to report a problem, suggest a tool or ask a question. Leave your email if you&#x27;d like a reply.">
 <meta property="og:url" content="https://orisod.com/contact/">
 <meta property="og:image" content="https://orisod.com/assets/og-image.jpg">
 <meta property="og:image:width" content="1200">
@@ -489,7 +489,7 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
 <div class="container">
 
 <h1>Contact</h1>
-<p class="subtitle">Report a problem, suggest a tool or ask us anything. We read every message, though we can't always reply.</p>
+<p class="subtitle">Report a problem, suggest a tool or ask us a question. We can't always reply.</p>
 
 <form class="contact-form" id="contactForm" action="https://formspree.io/f/xjyrgvgr" method="post">
 <div class="contact-field">
@@ -498,7 +498,7 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
 <option value="">Choose a topic</option>
 <option value="Report a problem">Report a problem</option>
 <option value="Suggest a tool">Suggest a tool</option>
-<option value="For my organisation">For my organisation</option>
+<option value="For my organization">For my organization</option>
 <option value="Other">Other</option>
 </select>
 <p class="field-error" id="contactTypeError" role="alert" hidden></p>
@@ -518,8 +518,8 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
 </div>
 <div class="contact-field" id="contactEmailRow">
 <label for="contactEmail">Your email</label>
-<input type="email" id="contactEmail" name="email" maxlength="254" autocomplete="email" aria-describedby="contactEmailNote contactEmailError">
-<p class="contact-note" id="contactEmailNote"><span id="contactEmailNoJs">Leave it empty if you don't need a reply. </span>We use it only to answer this message.</p>
+<input type="email" id="contactEmail" name="email" maxlength="254" autocomplete="email" aria-describedby="contactEmailError">
+<p class="contact-note" id="contactEmailNoJs">If you'd like a reply, check "I want a reply" and enter your email.</p>
 <p class="field-error" id="contactEmailError" role="alert" hidden></p>
 </div>
 <div class="contact-hp" aria-hidden="true">
@@ -527,7 +527,7 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
 <input type="text" id="contactGotcha" name="_gotcha" tabindex="-1" autocomplete="off">
 </div>
 <input type="hidden" name="subject" value="Orisod contact">
-<p class="contact-privacy">Your message reaches Orisod through Formspree, a form service. See the <a class="inline" href="/privacy/#contact-form">privacy policy</a>.</p>
+<p class="contact-privacy">This form sends your message to Formspree. See the <a class="inline" href="/privacy/#contact-form">privacy policy</a>.</p>
 <button type="submit" class="contact-send" id="contactSend">Send message</button>
 <p class="contact-status" id="contactStatus" role="status"></p>
 <p class="error" id="contactError" role="alert"></p>
@@ -541,16 +541,16 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
     "sending": "Sending your message…",
     "sendingButton": "Sending…",
     "retry": "Try again",
-    "sent": "Thanks, your message was sent. We read every message, though we can't always reply.",
-    "sentReply": "Thanks, your message was sent. We read every message, though we can't always reply. If we do, we'll write to the email you gave.",
-    "invalid": "Some fields need attention. Check the marked fields and try again.",
-    "tooFast": "Take a moment to check your message, then send it again.",
-    "service": "The message couldn't be sent because of a problem with the sending service. Your text is still here, so you can try again in a moment.",
-    "network": "The message couldn't be sent. Check your internet connection, then try again. Your text is still here.",
-    "typeMissing": "Choose what your message is about.",
+    "sent": "Thanks, your message was sent.",
+    "sentReply": "Thanks, your message was sent. If we're able to reply, we'll write to the email you gave.",
+    "invalid": "Check the marked fields and try again.",
+    "tooFast": "Wait a moment and try sending your message again.",
+    "service": "The form service didn't accept your message. Your text is still here if you want to try again.",
+    "network": "We couldn't confirm that your message was sent. Check your internet connection and try again. Your text is still here.",
+    "typeMissing": "Choose a topic for your message.",
     "messageMissing": "Write your message.",
-    "emailMissing": "Enter your email, or untick “I want a reply”.",
-    "emailInvalid": "Enter a full email address, with an @ and a domain."
+    "emailMissing": "Enter your email or uncheck “I want a reply.”",
+    "emailInvalid": "Enter a full email address, such as name@example.com."
   };
   var MIN_FILL_MS = 3000;
   var TIMEOUT_MS = 30000;

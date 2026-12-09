@@ -15,7 +15,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Contacto – Orisod</title>
-<meta name="description" content="Envía un mensaje a Orisod: informa de un problema, sugiere una herramienta o haz una pregunta. La respuesta es opcional, y solo necesitamos tu correo si quieres una.">
+<meta name="description" content="Escribe a Orisod para reportar un problema, sugerir una herramienta o hacer una pregunta. Deja tu correo si quieres recibir una respuesta.">
 <link rel="canonical" href="https://orisod.com/es/contact/">
 <link rel="alternate" hreflang="en" href="https://orisod.com/contact/">
 <link rel="alternate" hreflang="es" href="https://orisod.com/es/contact/">
@@ -31,7 +31,7 @@
 <meta property="og:site_name" content="Orisod">
 <meta property="og:locale" content="es_ES">
 <meta property="og:title" content="Contacto – Orisod">
-<meta property="og:description" content="Envía un mensaje a Orisod: informa de un problema, sugiere una herramienta o haz una pregunta. La respuesta es opcional, y solo necesitamos tu correo si quieres una.">
+<meta property="og:description" content="Escribe a Orisod para reportar un problema, sugerir una herramienta o hacer una pregunta. Deja tu correo si quieres recibir una respuesta.">
 <meta property="og:url" content="https://orisod.com/es/contact/">
 <meta property="og:image" content="https://orisod.com/assets/og-image-es.jpg">
 <meta property="og:image:width" content="1200">
@@ -489,16 +489,16 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
 <div class="container">
 
 <h1>Contacto</h1>
-<p class="subtitle">Informa de un problema, sugiere una herramienta o pregúntanos lo que quieras. Leemos todos los mensajes, aunque no siempre podemos responder.</p>
+<p class="subtitle">Reporta un problema, sugiere una herramienta o haznos una pregunta. Puede que no podamos responderte.</p>
 
 <form class="contact-form" id="contactForm" action="https://formspree.io/f/xjyrgvgr" method="post">
 <div class="contact-field">
-<label for="contactType">¿Sobre qué es tu mensaje?</label>
+<label for="contactType">¿De qué trata tu mensaje?</label>
 <select id="contactType" name="message_type" required aria-describedby="contactTypeError">
 <option value="">Elige un tema</option>
-<option value="Report a problem">Informar de un problema</option>
+<option value="Report a problem">Reportar un problema</option>
 <option value="Suggest a tool">Sugerir una herramienta</option>
-<option value="For my organisation">Para mi organización</option>
+<option value="For my organization">Para mi organización</option>
 <option value="Other">Otro</option>
 </select>
 <p class="field-error" id="contactTypeError" role="alert" hidden></p>
@@ -518,8 +518,8 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
 </div>
 <div class="contact-field" id="contactEmailRow">
 <label for="contactEmail">Tu correo electrónico</label>
-<input type="email" id="contactEmail" name="email" maxlength="254" autocomplete="email" aria-describedby="contactEmailNote contactEmailError">
-<p class="contact-note" id="contactEmailNote"><span id="contactEmailNoJs">Déjalo vacío si no necesitas respuesta. </span>Solo lo usamos para responder a este mensaje.</p>
+<input type="email" id="contactEmail" name="email" maxlength="254" autocomplete="email" aria-describedby="contactEmailError">
+<p class="contact-note" id="contactEmailNoJs">Si quieres recibir una respuesta, marca «Quiero una respuesta» y escribe tu correo.</p>
 <p class="field-error" id="contactEmailError" role="alert" hidden></p>
 </div>
 <div class="contact-hp" aria-hidden="true">
@@ -527,7 +527,7 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
 <input type="text" id="contactGotcha" name="_gotcha" tabindex="-1" autocomplete="off">
 </div>
 <input type="hidden" name="subject" value="Orisod contact (Spanish)">
-<p class="contact-privacy">Tu mensaje llega a Orisod a través de Formspree, un servicio de formularios. Consulta la <a class="inline" href="/es/privacy/#contact-form">política de privacidad</a>.</p>
+<p class="contact-privacy">Este formulario envía tu mensaje a Formspree. Consulta la <a class="inline" href="/es/privacy/#contact-form">política de privacidad</a>.</p>
 <button type="submit" class="contact-send" id="contactSend">Enviar mensaje</button>
 <p class="contact-status" id="contactStatus" role="status"></p>
 <p class="error" id="contactError" role="alert"></p>
@@ -541,16 +541,16 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
     "sending": "Enviando tu mensaje…",
     "sendingButton": "Enviando…",
     "retry": "Volver a intentarlo",
-    "sent": "Gracias, tu mensaje se envió. Leemos todos los mensajes, aunque no siempre podemos responder.",
-    "sentReply": "Gracias, tu mensaje se envió. Leemos todos los mensajes, aunque no siempre podemos responder. Si lo hacemos, te escribiremos al correo que indicaste.",
-    "invalid": "Algunos campos necesitan tu atención. Revisa los campos marcados y vuelve a intentarlo.",
-    "tooFast": "Tómate un momento para revisar tu mensaje y vuelve a enviarlo.",
-    "service": "No se pudo enviar el mensaje por un problema en el servicio de envío. Tu texto sigue aquí, así que puedes volver a intentarlo en un momento.",
-    "network": "No se pudo enviar el mensaje. Revisa tu conexión a internet y vuelve a intentarlo. Tu texto sigue aquí.",
-    "typeMissing": "Elige sobre qué es tu mensaje.",
+    "sent": "Gracias, tu mensaje se envió.",
+    "sentReply": "Gracias, tu mensaje se envió. Si podemos responderte, te escribiremos al correo que indicaste.",
+    "invalid": "Revisa los campos marcados y vuelve a intentarlo.",
+    "tooFast": "Espera un momento y vuelve a intentar enviarlo.",
+    "service": "El servicio de formularios no aceptó tu mensaje. Tu texto sigue aquí si quieres volver a intentarlo.",
+    "network": "No pudimos confirmar el envío de tu mensaje. Revisa tu conexión a internet y vuelve a intentarlo. Tu texto sigue aquí.",
+    "typeMissing": "Elige un tema para tu mensaje.",
     "messageMissing": "Escribe tu mensaje.",
     "emailMissing": "Escribe tu correo o desmarca «Quiero una respuesta».",
-    "emailInvalid": "Escribe un correo completo, con @ y un dominio."
+    "emailInvalid": "Escribe una dirección de correo completa, como nombre@example.com."
   };
   var MIN_FILL_MS = 3000;
   var TIMEOUT_MS = 30000;
