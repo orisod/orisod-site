@@ -3117,6 +3117,269 @@ const FOOTER_BAR_CASES = [
   run: (page, lang) => footerBarCheck(page, lang, path),
 }));
 
+// Contact form (/contact/, /es/contact/). The form posts to the owner's Formspree endpoint, which these cases never
+// reach: each one answers that address itself (page.route, which comes before the case's context route), so nothing is
+// sent and nobody is emailed. The page's messages are read from its own script (var T = {...}), so a reworded message
+// can't drift from the test, and the cases check that each situation shows its own message.
+const CONTACT_ENDPOINT = "https://formspree.io/f/xjyrgvgr";
+const CONTACT_MIN_FILL_MS = 3000;
+const contactStrings = {};
+async function contactT(lang) {
+  if (!contactStrings[lang]) {
+    const html = await readFile(REPO_ROOT + (lang === "es" ? "es/" : "") + "contact/index.html", "utf-8");
+    const m = html.replace(/\r\n/g, "\n").match(/var T = (\{[\s\S]*?\});\n/);
+    expect(m, "the Contact page script has no var T = {...}; with its messages");
+    contactStrings[lang] = JSON.parse(m[1]);
+  }
+  return contactStrings[lang];
+}
+// The faked endpoint: mode "ok" (200 and Formspree's JSON), "service" (500), "network" (the request fails) or "hold"
+// (waits for release(), then answers by the mode set meanwhile). Every request is recorded with its form fields.
+function contactFields(buf, type) {
+  const boundary = /boundary=(.+)$/.exec(type || "")?.[1];
+  const out = {};
+  if (!boundary || !buf) return out;
+  for (const part of buf.toString("utf-8").split("--" + boundary)) {
+    const m = /name="([^"]+)"\r\n\r\n([\s\S]*)\r\n$/.exec(part);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+async function contactRoute(page) {
+  const ctl = { mode: "ok", posts: [], release: null };
+  const cors = { "Access-Control-Allow-Origin": SITE };
+  await page.route(CONTACT_ENDPOINT, async (route) => {
+    const req = route.request();
+    const headers = req.headers();
+    ctl.posts.push({ url: req.url(), method: req.method(), accept: headers.accept, fields: contactFields(req.postDataBuffer(), headers["content-type"]) });
+    if (ctl.mode === "hold") await new Promise((resolve) => { ctl.release = resolve; });
+    if (ctl.mode === "network") return route.abort("failed");
+    if (ctl.mode === "service") return route.fulfill({ status: 500, headers: cors, contentType: "application/json", body: JSON.stringify({ error: "test failure" }) });
+    return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify({ next: "https://formspree.io/thanks", ok: true }) });
+  });
+  return ctl;
+}
+const contactRead = () => {
+  const $ = (id) => document.getElementById(id);
+  return {
+    status: $("contactStatus").textContent, error: $("contactError").textContent, button: $("contactSend").textContent, disabled: $("contactSend").disabled,
+    rowHidden: $("contactEmailRow").hidden, emailDisabled: $("contactEmail").disabled, emailRequired: $("contactEmail").required,
+    type: $("contactType").value, tool: $("contactTool").value, message: $("contactMessage").value, reply: $("contactReply").checked, email: $("contactEmail").value,
+    invalid: [...document.querySelectorAll('#contactForm [aria-invalid="true"]')].map((e) => e.id),
+    errors: [...document.querySelectorAll("#contactForm .field-error:not([hidden])")].map((e) => e.id + ": " + e.textContent),
+    focus: document.activeElement?.id || "", sent: $("contactStatus").classList.contains("is-sent"),
+    anim: getComputedStyle($("contactEmailRow")).animationName,
+  };
+};
+const CONTACT_FILLED = { type: "Suggest a tool", tool: "Merge PDF", message: "A smoke test message." };
+async function contactFill(page, { reply = false, email = "" } = {}) {
+  await page.selectOption("#contactType", CONTACT_FILLED.type);
+  await page.fill("#contactTool", CONTACT_FILLED.tool);
+  await page.fill("#contactMessage", CONTACT_FILLED.message);
+  if (reply) {
+    await page.check("#contactReply");
+    await page.fill("#contactEmail", email);
+  }
+}
+const contactWait = (page, id, text) => page.waitForFunction(([i, t]) => document.getElementById(i).textContent === t, [id, text], { timeout: 10000 });
+function expectKept(s, what) {
+  expect(s.type === CONTACT_FILLED.type && s.tool === CONTACT_FILLED.tool && s.message === CONTACT_FILLED.message, `${what}: the form content wasn't kept (${JSON.stringify(s)})`);
+}
+function expectFailure(s, T, text, what) {
+  expect(s.error === text && !s.status && !s.sent, `${what}: error line "${s.error}", status "${s.status}"`);
+  expect(s.button === T.retry && !s.disabled, `${what}: the button reads "${s.button}" (disabled ${s.disabled}), expected "${T.retry}"`);
+  expectKept(s, what);
+}
+function expectPost(p, want, what) {
+  expect(p.url === CONTACT_ENDPOINT && p.method === "POST" && p.accept === "application/json", `${what}: ${p.method} ${p.url} (Accept ${p.accept})`);
+  const names = Object.keys(p.fields).sort().join(",");
+  expect(names === Object.keys(want).sort().join(","), `${what}: sent the fields ${names}, expected ${Object.keys(want).sort().join(",")}`);
+  for (const [k, v] of Object.entries(want)) expect(p.fields[k] === v, `${what}: ${k} was "${p.fields[k]}", expected "${v}"`);
+}
+const CONTACT_CASES = [
+  {
+    name: "Contact form (sending and answers)",
+    page: "/contact/",
+    vendor: [],
+    // Chromium logs the faked 500 and the failed request; nothing else may reach the console.
+    allowConsole: (text, url) => url === CONTACT_ENDPOINT && /^Failed to load resource: (the server responded with a status of 500|net::ERR_FAILED)/.test(text),
+    async run(page, lang) {
+      const T = await contactT(lang);
+      const ctl = await contactRoute(page);
+      // Reload so the page's own clock (its minimum fill time) starts now, then send at once: too fast, nothing posted.
+      await page.reload({ waitUntil: "load" });
+      const loaded = Date.now();
+      await contactFill(page);
+      await page.click("#contactSend");
+      let s = await page.evaluate(contactRead);
+      const quick = Date.now() - loaded;
+      expect(quick < CONTACT_MIN_FILL_MS, `the too-fast send took ${quick} ms, not under ${CONTACT_MIN_FILL_MS}`);
+      expect(s.error === T.tooFast && !ctl.posts.length, `too fast (${quick} ms): error "${s.error}", ${ctl.posts.length} posts`);
+      expectKept(s, "too fast");
+      // On load, and an empty send: the email row hidden and disabled, the roles, no address anywhere; errors, focus, nothing posted.
+      const page0 = await page.evaluate(() => ({
+        status: document.getElementById("contactStatus").getAttribute("role"), error: document.getElementById("contactError").getAttribute("role"),
+        noJs: document.getElementById("contactEmailNoJs").hidden, action: document.getElementById("contactForm").getAttribute("action"),
+        method: document.getElementById("contactForm").method, mail: /mailto:|@gmail|orisod\.lab/i.test(document.documentElement.outerHTML),
+      }));
+      expect(page0.status === "status" && page0.error === "alert", `the status line has role "${page0.status}" and the error line "${page0.error}"`);
+      expect(page0.noJs, "the no-JavaScript note shows with JavaScript on");
+      expect(page0.action === CONTACT_ENDPOINT && page0.method === "post", `the form posts ${page0.method} to ${page0.action}`);
+      expect(!page0.mail, "the Contact page holds an email address or a mailto");
+      expect(s.rowHidden && s.emailDisabled && !s.emailRequired, `the email row on load: hidden ${s.rowHidden}, disabled ${s.emailDisabled}, required ${s.emailRequired}`);
+      await page.reload({ waitUntil: "load" });
+      const start = Date.now();
+      await page.click("#contactSend");
+      s = await page.evaluate(contactRead);
+      expect(s.error === T.invalid && s.focus === "contactType" && s.invalid.join() === "contactType,contactMessage" && s.errors.length === 2 && !ctl.posts.length,
+        `an empty send: ${JSON.stringify(s)}, ${ctl.posts.length} posts`);
+      await contactFill(page);
+      s = await page.evaluate(contactRead);
+      expect(!s.invalid.length && !s.errors.length, `errors left after the fields were filled: ${s.errors.join("; ")}`);
+      await page.waitForTimeout(Math.max(0, CONTACT_MIN_FILL_MS + 300 - (Date.now() - start)));
+      // The sending service fails: its own message, a retry, the content kept.
+      ctl.mode = "service";
+      await page.click("#contactSend");
+      await contactWait(page, "contactError", T.service);
+      expectFailure(await page.evaluate(contactRead), T, T.service, "service failure");
+      // The network fails: another message, a retry, the content kept.
+      ctl.mode = "network";
+      await page.click("#contactSend");
+      await contactWait(page, "contactError", T.network);
+      expectFailure(await page.evaluate(contactRead), T, T.network, "network failure");
+      expect(T.network !== T.service, "the network and service failures say the same thing");
+      // Sent, no reply asked: while it waits the button is disabled with the status line; then the thanks, the form emptied.
+      ctl.mode = "hold";
+      await page.click("#contactSend");
+      await page.waitForFunction(() => document.getElementById("contactSend").disabled, null, { timeout: 5000 });
+      const during = await page.evaluate(contactRead);
+      expect(during.button === T.sendingButton && during.status === T.sending && !during.error, `while sending: button "${during.button}", status "${during.status}", error "${during.error}"`);
+      for (let i = 0; i < 50 && !ctl.release; i++) await page.waitForTimeout(50);
+      ctl.mode = "ok";
+      ctl.release();
+      await contactWait(page, "contactStatus", T.sent);
+      s = await page.evaluate(contactRead);
+      expect(s.sent && !s.error && !s.disabled && s.button !== T.retry && !s.type && !s.message && s.rowHidden, `after sending: ${JSON.stringify(s)}`);
+      expectPost(ctl.posts.at(-1), { message_type: CONTACT_FILLED.type, tool: CONTACT_FILLED.tool, message: CONTACT_FILLED.message,
+        subject: lang === "es" ? "Orisod contact (Spanish)" : "Orisod contact", _gotcha: "" }, "sent without a reply");
+      // Sent, reply asked: the email and the box sent, the other thanks.
+      await contactFill(page, { reply: true, email: "reader@example.org" });
+      await page.click("#contactSend");
+      await contactWait(page, "contactStatus", T.sentReply);
+      expect(T.sent !== T.sentReply, "the thanks is the same with and without a reply");
+      expectPost(ctl.posts.at(-1), { message_type: CONTACT_FILLED.type, tool: CONTACT_FILLED.tool, message: CONTACT_FILLED.message,
+        subject: lang === "es" ? "Orisod contact (Spanish)" : "Orisod contact", _gotcha: "", wants_reply: "yes", email: "reader@example.org" }, "sent with a reply");
+      s = await page.evaluate(contactRead);
+      expect(s.rowHidden && s.emailDisabled && !s.reply && !s.email, `after a reply-asked send the email row: ${JSON.stringify(s)}`);
+      const kept = await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length, cookie: document.cookie }));
+      expect(!kept.local && !kept.session && !kept.cookie, `the page stored something: ${JSON.stringify(kept)}`);
+      expect(ctl.posts.length === 4, `${ctl.posts.length} posts, expected 4 (service, network, sent, sent with reply)`);
+      const ok = await page.evaluate(contactRead);
+      return `too fast (${quick} ms): "${T.tooFast}", nothing posted; empty send marks the topic and message, focus on the topic; ` +
+        `service failure and network failure each with its own message, "${T.retry}", content kept; while sending the button disabled and "${T.sending}"; ` +
+        `sent without and with a reply, each its own thanks, the fields sent (email and wants_reply only when asked), Accept: application/json; nothing stored; ` +
+        [mustFail("content lost on failure", () => expectKept({ ...ok, message: "" }, "test")),
+         mustFail("an email sent without a reply asked", () => expectPost(ctl.posts[2], { ...ctl.posts[2].fields, email: "x@example.org" }, "test")),
+         mustFail("a failure with the send button", () => expectFailure({ ...ok, ...CONTACT_FILLED, error: T.service, status: "", button: T.sendingButton }, T, T.service, "test"))].join("; ");
+    },
+  },
+  {
+    name: "Contact form (honeypot, keyboard, motion, narrow)",
+    page: "/contact/",
+    vendor: [],
+    async run(page, lang) {
+      const T = await contactT(lang);
+      const ctl = await contactRoute(page);
+      const start = Date.now();
+      // Tab order: topic, tool, message, the box, the privacy link, Send (the hidden email row and the honeypot skipped).
+      await page.focus("#contactType");
+      const order = ["contactType"];
+      for (let i = 0; i < 5; i++) {
+        await page.keyboard.press("Tab");
+        order.push(await page.evaluate(() => document.activeElement.id || document.activeElement.getAttribute("href")));
+      }
+      const privacy = (lang === "es" ? "/es" : "") + "/privacy/#contact-form";
+      const wantOrder = ["contactType", "contactTool", "contactMessage", "contactReply", privacy, "contactSend"];
+      expect(order.join() === wantOrder.join(), `Tab order ${order.join(" > ")}, expected ${wantOrder.join(" > ")}`);
+      // Space on the box shows the email row (enabled, required, animated) and puts it next in the Tab order.
+      await page.focus("#contactReply");
+      await page.keyboard.press("Space");
+      let s = await page.evaluate(contactRead);
+      expect(s.reply && !s.rowHidden && !s.emailDisabled && s.emailRequired && s.anim === "contactReveal", `after Space: ${JSON.stringify(s)}`);
+      await page.keyboard.press("Tab");
+      s = await page.evaluate(contactRead);
+      expect(s.focus === "contactEmail", `Tab after the box went to ${s.focus}`);
+      // An email field is checked only once left (blur), then as it's typed in.
+      // (Tabbing past the empty topic and message above marked them, as leaving a field does; only the email row is read here.)
+      const emailErr = (x) => x.errors.filter((e) => e.startsWith("contactEmailError"));
+      await page.keyboard.type("reader");
+      s = await page.evaluate(contactRead);
+      expect(!emailErr(s).length, `an error before the field was left: ${emailErr(s).join("; ")}`);
+      await page.keyboard.press("Shift+Tab");
+      s = await page.evaluate(contactRead);
+      expect(emailErr(s).join() === "contactEmailError: " + T.emailInvalid && s.invalid.includes("contactEmail"), `after leaving "reader": ${s.errors.join("; ")}`);
+      await page.focus("#contactEmail");
+      await page.keyboard.type("@example.org");
+      s = await page.evaluate(contactRead);
+      expect(!emailErr(s).length && !s.invalid.includes("contactEmail"), `after typing a full address: ${s.errors.join("; ")}`);
+      // Space again hides and disables it, its value cleared; under reduced motion it shows without the animation.
+      await page.focus("#contactReply");
+      await page.keyboard.press("Space");
+      s = await page.evaluate(contactRead);
+      expect(!s.reply && s.rowHidden && s.emailDisabled && !s.emailRequired, `after the second Space: ${JSON.stringify(s)}`);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.keyboard.press("Space");
+      s = await page.evaluate(contactRead);
+      expect(!s.rowHidden && s.anim === "none", `under reduced motion the row shows with animation ${s.anim}`);
+      // No sideways scroll at 320 px with the row shown.
+      await page.setViewportSize({ width: 320, height: 800 });
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(over <= 0, `${over}px of sideways scroll at 320 px`);
+      await page.keyboard.press("Space");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      // The honeypot: out of the Tab order and the accessibility tree; filled, the page says "sent" and posts nothing.
+      const hp = await page.evaluate(() => {
+        const g = document.getElementById("contactGotcha");
+        return { name: g.name, tab: g.tabIndex, auto: g.getAttribute("autocomplete"), hidden: !!g.closest('[aria-hidden="true"]'), label: !!document.querySelector('label[for="contactGotcha"]') };
+      });
+      expect(hp.name === "_gotcha" && hp.tab === -1 && hp.auto === "off" && hp.hidden && hp.label, `the honeypot: ${JSON.stringify(hp)}`);
+      await contactFill(page);
+      await page.evaluate(() => { document.getElementById("contactGotcha").value = "bot"; });
+      await page.waitForTimeout(Math.max(0, CONTACT_MIN_FILL_MS + 300 - (Date.now() - start)));
+      await page.click("#contactSend");
+      await contactWait(page, "contactStatus", T.sent);
+      s = await page.evaluate(contactRead);
+      expect(s.sent && !s.error && !ctl.posts.length, `honeypot filled: status "${s.status}", error "${s.error}", ${ctl.posts.length} posts`);
+      return `Tab order ${order.join(" > ")}; Space shows the email row (enabled, required, animated) and hides it again (disabled, emptied); ` +
+        `the email checked only once left, then as typed; no animation under reduced motion; no sideways scroll at 320 px; ` +
+        `honeypot out of the Tab order and the accessibility tree, and when filled the same thanks with nothing posted`;
+    },
+  },
+  {
+    name: "Contact form (no JavaScript)",
+    page: "/contact/",
+    vendor: [],
+    async run(page, lang) {
+      const noJs = await footerContext(page.context().browser(), lang, "/contact/", { javaScriptEnabled: false });
+      try {
+        const p = noJs.page;
+        const r = await p.evaluate(() => {
+          const e = document.getElementById("contactEmail"), row = document.getElementById("contactEmailRow"), f = document.getElementById("contactForm");
+          return { shown: !row.hidden && row.getClientRects().length > 0, enabled: !e.disabled, required: e.required, note: document.getElementById("contactEmailNoJs").textContent,
+            noJs: !document.getElementById("contactEmailNoJs").hidden, action: f.getAttribute("action"), method: f.method,
+            needed: ["contactType", "contactMessage"].every((id) => document.getElementById(id).required) };
+        });
+        expect(r.shown && r.enabled && !r.required && r.noJs, `without JavaScript the email field: ${JSON.stringify(r)}`);
+        expect(r.action === CONTACT_ENDPOINT && r.method === "post" && r.needed, `without JavaScript the form: ${JSON.stringify(r)}`);
+        expect(!noJs.errors.length, `errors without JavaScript: ${noJs.errors.join("; ")}`);
+        return `email field shown, optional, with its note ("${r.note.trim()}"); the form posts to the endpoint; topic and message required by the browser`;
+      } finally {
+        await noJs.context.close();
+      }
+    },
+  },
+];
+
 const CASES = [
   {
     name: "spark-md5",
@@ -4021,6 +4284,7 @@ const CASES = [
   ...FILE_NAME_PR6_CASES,
   ...FOOTER_SWITCH_CASES,
   ...FOOTER_BAR_CASES,
+  ...CONTACT_CASES,
   {
     name: "PDF.js + jsPDF (PDF color filters)",
     page: "/pdf-color-filters/",
@@ -7113,6 +7377,8 @@ async function runCase(browser, c, lang) {
     // The browser's own line for the file a case answers with a 404 on purpose.
     if (c.broken && loc.url === SITE + c.broken(lang).path && /\b404\b/.test(m.text())) return;
     if (c.missing && loc.url === SITE + path && /\b404\b/.test(m.text())) return;
+    // The browser's own line for a failure a case makes on purpose (the Contact form's faked service and network failures).
+    if (c.allowConsole && c.allowConsole(m.text(), loc.url)) return;
     // A resource that failed to load is named, at the line of the page that asked for it.
     const named = !src && loc.url ? ` (${loc.url})` : "";
     seen.errors.push({ message: "console error: " + m.text() + named, src: named ? referenceIn(REPO_ROOT, SITE + path, loc.url) : src });

@@ -9,7 +9,7 @@ they can drift when a title, H1, FAQ or URL is edited. The design, per page type
 - Homepages (/ and /es/): the full Organization (@id ORG_ID) and WebSite (@id SITE_ID).
 - Tool pages: WebApplication + FAQPage (one @graph block) + BreadcrumbList.
 - Blog posts: BlogPosting + BreadcrumbList.
-- About: AboutPage. Privacy, Support: WebPage.
+- About: AboutPage. Privacy, Support, Contact: WebPage.
 - /tools, the blog indexes and 404: no JSON-LD at all.
 
 Rules checked on every page with an index.html (same set as check_sitemap.py) plus 404.html:
@@ -53,6 +53,7 @@ EXPECTED_TYPES = {
     "about": {"AboutPage"},
     "privacy": {"WebPage"},
     "support": {"WebPage"},
+    "contact": {"WebPage"},
     "index": set(),
     "site-map": set(),
     "404": set(),
@@ -94,7 +95,7 @@ def kind(rel):
         return "site-map", lang, None
     if len(p) == 2 and p[0] == "blog":
         return "post", lang, None
-    if p[0] in ("about", "privacy", "support"):
+    if p[0] in ("about", "privacy", "support", "contact"):
         return p[0], lang, None
     return "tool", lang, p[0]
 
