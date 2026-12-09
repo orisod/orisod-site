@@ -5,7 +5,8 @@ Builds a copy of the site in a temporary folder (the real /tools pages, the foot
 pages; every other page folder of the checkout as a stub), checks that it passes, then breaks it one way at a time
 and checks that each copy fails with the expected message. It also checks that sync_site_map.py --write rewrites
 only the region and keeps each page's line endings, that a second --write changes nothing, that --check fails on an
-out-of-date page and that a planned page (FAQ, Contact) is listed once it exists, in that language only.
+out-of-date page and that a planned page (FAQ) is listed once it exists, in that language only; Contact, built
+since 2026-12-09, must stay linked.
 
     python scripts/test_check_site_map.py
 """
@@ -86,7 +87,7 @@ CASES = [
      "doesn't link /privacy/"),
     ("FAQ built but not linked", lambda d: (d / "faq").mkdir() or (d / "faq/index.html").write_text(STUB, encoding="utf-8"),
      "doesn't link /faq/ (it exists now, so the site map must list it"),
-    ("Contact built but not linked", lambda d: (d / "es/contact").mkdir() or (d / "es/contact/index.html").write_text(STUB, encoding="utf-8"),
+    ("Contact (built) no longer linked", lambda d: edit(d, ES, li("/es/contact/", "Contacto") + "\n", ""),
      "doesn't link /es/contact/ (it exists now"),
     ("a new tool on /tools, the site map not synced", lambda d: edit(d, "tools/index.html", '  <a class="card tool-card" href="/crop-image/">',
                                                                     '  <a class="card tool-card" href="/zz-new-tool/">\n      <div class="name tool-card-title">ZZ New Tool</div>\n    </a>\n\n  <a class="card tool-card" href="/crop-image/">'),
