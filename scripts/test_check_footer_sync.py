@@ -62,9 +62,9 @@ def stub(rel, ids=""):
 
 
 SECTIONS = '<section id="image"></section><section id="pdf"></section><section id="utility"></section>'
-# The pages the footer links to (the planned one, FAQ, in check_footer_links.ALLOWLIST, is left out).
+# The pages the footer links to (all of them exist since FAQ was built; check_footer_links.ALLOWLIST is empty).
 LINKED = {f"{p}{k}/index.html": stub(f"{p}{k}/index.html", SECTIONS if k == "tools" else "")
-          for p in ("", "es/") for k in ("tools", "blog", "site-map", "about", "contact", "privacy", "support")}
+          for p in ("", "es/") for k in ("tools", "blog", "faq", "site-map", "about", "contact", "privacy", "support")}
 LINKED["es/calendar-generator/index.html"] = stub("es/calendar-generator/index.html")
 # A page without the generated footer (its old one): it fails --check, and every command leaves it byte for byte (CRLF).
 UNADOPTED = CRLF.join(["<!doctype html><html><head><title>t</title><style>", ".site-footer{margin:0;}", "</style></head><body>",
@@ -111,7 +111,7 @@ CAL = "calendar-generator/index.html"
 EN_REGION = region(HOME[EN])
 EN_CURRENT = '<span class="o-footer-lang-current" lang="en" aria-current="true"><span aria-hidden="true">EN</span><span class="o-footer-sr">English</span></span>'
 
-# (name, build kwargs, script, expected substring or None for a pass)
+# (name, build kwargs, script, expected substring or None for a pass[, extra arguments for the script])
 CASES = [
     ("the real homepages, 404 page and Calendar generator, and the linked pages", {}, CHECK, None),
     ("the links of the real footer", {}, LINKS, None),
@@ -214,12 +214,15 @@ CASES = [
     # links
     ("a footer link to a page that doesn't exist (not allowlisted)", {"pages": {"about/index.html": None}}, LINKS,
      "the footer links /about/, but about/index.html doesn't exist"),
-    ("an allowlisted page that exists now", {"pages": {"faq/index.html": stub("faq/index.html")}}, LINKS,
-     "ALLOWLIST has /faq/, which exists now"),
+    ("a footer link to FAQ once its page is gone (no longer allowlisted)", {"pages": {"es/faq/index.html": None}}, LINKS,
+     "the footer links /es/faq/, but es/faq/index.html doesn't exist"),
+    ("an allowlisted (--planned) page that exists now", {}, LINKS,
+     "ALLOWLIST has /faq/, which exists now", "--planned", "/faq/"),
     ("a footer link to a section that isn't on the page", {"pages": {"tools/index.html": stub("tools/index.html", '<section id="image"></section><section id="utility"></section>')}}, LINKS,
      "the footer links /tools/#pdf, but tools/index.html has no id=\"pdf\""),
-    ("an allowlisted page the footer no longer links", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace('        <li><a href="{{faq_url}}">{{resources_faq}}</a></li>' + SNL[sf.TEMPLATE], "")}}, LINKS,
-     "ALLOWLIST has /faq/, which the footer no longer links"),
+    ("an allowlisted (--planned) page the footer no longer links", {"pages": {"faq/index.html": None, "es/faq/index.html": None},
+     "sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace('        <li><a href="{{faq_url}}">{{resources_faq}}</a></li>' + SNL[sf.TEMPLATE], "")}}, LINKS,
+     "ALLOWLIST has /faq/, which the footer no longer links", "--planned", "/faq/", "/es/faq/"),
 ]
 
 
@@ -327,11 +330,11 @@ def main() -> int:
     failures = 0
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
-        for i, (name, kw, script, expect) in enumerate(CASES):
+        for i, (name, kw, script, expect, *args) in enumerate(CASES):
             root = tmp / f"case{i}"
             root.mkdir()
             build(root, **kw)
-            code, out = run(script, root)
+            code, out = run(script, root, *args)
             good = (code == 0) if expect is None else (code == 1 and expect in out)
             print(("  PASS  " if good else "  FAIL  ") + name + ("" if expect is None else f": {script.name} failed"))
             if not good:

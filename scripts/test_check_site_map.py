@@ -5,8 +5,8 @@ Builds a copy of the site in a temporary folder (the real /tools pages, the foot
 pages; every other page folder of the checkout as a stub), checks that it passes, then breaks it one way at a time
 and checks that each copy fails with the expected message. It also checks that sync_site_map.py --write rewrites
 only the region and keeps each page's line endings, that a second --write changes nothing, that --check fails on an
-out-of-date page and that a planned page (FAQ) is listed once it exists, in that language only; Contact, built
-since 2026-12-09, must stay linked.
+out-of-date page and that a planned page is listed once it exists, in that language only (shown with FAQ, its
+Spanish page taken out of the copy); FAQ and Contact, built since 2026-12-09, must stay linked.
 
     python scripts/test_check_site_map.py
 """
@@ -85,7 +85,7 @@ CASES = [
      "links /about/, a page in the other language"),
     ("a listed page missing from the site map", lambda d: edit(d, EN, li("/privacy/", "Privacy") + "\n", ""),
      "doesn't link /privacy/"),
-    ("FAQ built but not linked", lambda d: (d / "faq").mkdir() or (d / "faq/index.html").write_text(STUB, encoding="utf-8"),
+    ("FAQ (built) no longer linked", lambda d: edit(d, EN, li("/faq/", "FAQ") + "\n", ""),
      "doesn't link /faq/ (it exists now, so the site map must list it"),
     ("Contact (built) no longer linked", lambda d: edit(d, ES, li("/es/contact/", "Contacto") + "\n", ""),
      "doesn't link /es/contact/ (it exists now"),
@@ -180,11 +180,11 @@ def main():
         ok("--write keeps an LF page LF", lf_page.read_bytes().decode("utf-8") == lf_before)
 
         outside = before.split(ssm.REGION_START)[0]
-        (d / "faq").mkdir()
-        (d / "faq/index.html").write_text(STUB, encoding="utf-8")
+        # FAQ in English only (the copy's Spanish FAQ taken out): listed on the English site map, not the Spanish one
+        shutil.rmtree(d / "es/faq")
         code = quiet(ssm.main, ["--write", "--root", str(d)])
         en, es = (d / EN).read_text(encoding="utf-8"), (d / ES).read_text(encoding="utf-8")
-        ok("FAQ built in English: --write links it under Resources on the English site map only",
+        ok("FAQ in English only: --write links it under Resources on the English site map only",
            code == 0 and li("/faq/", "FAQ") in en.replace("\r\n", "\n")
            and "/faq/" not in es.split(ssm.REGION_START)[1].split(ssm.REGION_END)[0])
         ok("--write leaves everything outside the region as it was",
