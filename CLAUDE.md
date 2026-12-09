@@ -12,7 +12,7 @@ Orisod (orisod.com) is a free, browser-based toolkit for images and PDFs — thi
 
 **Core brand promise:** everything runs 100% client-side in the browser. Files are never uploaded to any server. This is the main differentiator and is mentioned explicitly on the home page and in every tool's FAQ section.
 
-**Contact:** orisod.lab@gmail.com (JS-obfuscated on the site to avoid scraper bots — never hardcode it as plain `mailto:` text in HTML)
+**Contact:** on `orisod-2`, visitors write through the form on `/contact/` (`/es/contact/`), which posts to Formspree; that page shows no address and no mailto (see `.claude/docs/contact.md`). The address, orisod.lab@gmail.com, stays JS-obfuscated only where it already is (Privacy's Contact section, and About on `main`): never hardcode it as plain `mailto:` text in HTML, and don't add it to other pages.
 
 **Where things live:** the roadmap and status docs (`claude/roadmap-2026-08.md`, `claude/orisod-status-2026-11-17.md`) are in the Claude project, not in this repository; the repository's own `claude/` folder holds only `reference/` and is excluded from the published site (see **Published files**), and `docs/` is gitignored.
 
@@ -39,6 +39,7 @@ Most detail lives in topic files that are not loaded automatically. Before worki
 - Staying in this file: "Shipping a new tool or post" (the pre-merge content audit), "Editorial rule #1" (no em dashes) and the other rules of "Editorial & accessibility standards for new pages", the "Why Orisod" rule, "Working conventions for this repo" and the rest above and below.
 - `.claude/docs/orisod-2.md`: read this before working on the 2.0 redesign: `assets/css/orisod.css` and `scripts/sync_styles.py`, the `--o-` tokens, Inter, Lucide icons (`assets/vendor/lucide/`, `scripts/sync_icons.py`, `INLINE_GENERATORS`), the page frame (`o-frame`), the generated site menu ("Generated site menu": `assets/nav/`, `scripts/sync_nav.py`, `scripts/check_nav_sync.py`) or Merge PDF's lazy-loaded libraries. Holds "Orisod 2.0" (branch `orisod-2`, started 2026-11-11); its first paragraph (what was decided and must not be reopened) stays in this file.
 - `.claude/docs/site-map.md`: read this before editing `site-map/` or `es/site-map/`, `scripts/sync_site_map.py`, `scripts/check_site_map.py` or `scripts/test_check_site_map.py`, and before adding a tool, a top-level page or a new kind of page (the site map must list it or exclude it on purpose). Holds "Site map" (on `orisod-2`).
+- `.claude/docs/contact.md`: read this before editing `contact/` or `es/contact/` (the form, its strings, its script or its endpoint), `FORM_ENDPOINTS` in `scripts/check_vendor.py`, the "Contact form" smoke cases, the Privacy "Contact form" section, or any page's contact wording. Holds "Contact page and form" (on `orisod-2`).
 - `.claude/docs/footer.md`: read this before editing any page's footer, `assets/footer/`, `scripts/sync_footer.py`, `scripts/check_footer_sync.py`, `scripts/check_footer_links.py`, `scripts/test_check_footer_sync.py`, `scripts/tests/footer_strip.test.mjs` or the `orisod-footer-strip` key. Holds "Site footer (2.0)" and the **Footer on `main`** bullet of "Visual design system".
 
 ## Tech stack

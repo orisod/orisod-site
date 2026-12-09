@@ -10,7 +10,7 @@ Every page's structured data is inline `<script type="application/ld+json">` in 
 | Tool pages | One `@graph` block: `WebApplication` + `FAQPage`; plus the separate `BreadcrumbList` block right before `</head>` |
 | Blog posts | `BlogPosting` block; plus the separate `BreadcrumbList` block right before `</head>` |
 | About | `AboutPage` |
-| Privacy, Support | `WebPage` |
+| Privacy, Support, Contact (on `orisod-2`) | `WebPage` |
 | `/tools`, `/blog`, `/site-map/` (on `orisod-2`), their `/es/` twins, `404.html` | none |
 
 - **One Organization, referenced by `@id`.** The full object lives only on the two homepages: `@id` `https://orisod.com/#organization`, name "Orisod", alternateName "Orisod Labs", url `https://orisod.com/`, logo `assets/orisod-icon-detailed.png`, and `sameAs` with exactly the GitHub repo and the SaaSHub page. Add a `sameAs` profile only once it really exists. The `WebSite` is `@id` `https://orisod.com/#website`, url `https://orisod.com/`, inLanguage `["en","es"]`, with its search action pointing to `/tools/?q=`. Everywhere else (`publisher`, `author`, `about`, `isPartOf`) uses a small stub, `{"@type": "Organization", "@id": "https://orisod.com/#organization", "name": "Orisod"}` (or the `WebSite` equivalent with `#website`). It's a stub rather than a bare `@id` because Google doesn't follow `@id` links across pages, so a bare `@id` would leave the page with no publisher name.
