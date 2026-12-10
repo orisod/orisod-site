@@ -1,0 +1,22 @@
+name: Verify tool page frame
+
+on:
+  push:
+    branches: [main, orisod-2]
+  pull_request:
+    branches: [main, orisod-2]
+
+permissions:
+  contents: read
+
+jobs:
+  check-frame:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check every page in the page frame has its structure, the same in English and Spanish
+        run: python3 scripts/check_frame.py
+
+      - name: Check the page frame checks still fail when they should
+        run: python3 scripts/test_check_frame.py

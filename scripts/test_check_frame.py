@@ -1,0 +1,130 @@
+"""Prove that check_frame.py fails on every kind of problem it's meant to catch (CI: check-frame).
+
+Builds a copy of the site in a temporary folder (the two frame pilots, Merge PDF and the WhatsApp link generator,
+EN and ES, plus Compress Image EN and ES, which aren't in the frame and must be ignored, even though Compress
+Image is given the shared stylesheet's comment that mentions <body class="o-frame">), checks that it passes, then
+breaks it one way at a time and checks that each copy fails with the expected message.
+
+    python scripts/test_check_frame.py
+"""
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CHECK = ROOT / "scripts" / "check_frame.py"
+MERGE, MERGE_ES = "merge-pdf/index.html", "es/merge-pdf/index.html"
+WA, WA_ES = "whatsapp-link-generator/index.html", "es/whatsapp-link-generator/index.html"
+PLAIN, PLAIN_ES = "compress-image/index.html", "es/compress-image/index.html"
+PAGES = (MERGE, MERGE_ES, WA, WA_ES, PLAIN, PLAIN_ES)
+TILE = re.compile(r'\n[ \t]*<a class="o-tile" href="[^"]*">.*?</a>', re.S)
+HELP = re.compile(r'<details class="more o-help".*?</details>', re.S)
+
+
+def build(d):
+    for rel in PAGES:
+        (d / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, d / rel)
+    # A page that isn't in the frame but carries the stylesheet's comment naming <body class="o-frame">.
+    edit(d, PLAIN, lambda t: t.replace("<style>", '<style>\n/* A page opts in with <body class="o-frame">. */', 1))
+
+
+def edit(d, rel, change):
+    """Apply a text change to a copied page, keeping that page's own line endings (a CRLF or an LF checkout)."""
+    p = d / rel
+    t = p.read_bytes().decode("utf-8")
+    nl = "\r\n" if "\r\n" in t else "\n"
+    new = change(t.replace("\r\n", "\n")).replace("\n", nl)
+    assert new != t.replace("\r\n", "\n").replace("\n", nl), f"test setup: the change did nothing to {rel}"
+    p.write_bytes(new.encode("utf-8"))
+
+
+def drop_last_tile(t):
+    tiles = list(TILE.finditer(t))
+    last = tiles[-1]
+    return t[:last.start()] + t[last.end():]
+
+
+def add_fifth_tile(t):
+    first = TILE.search(t)
+    return t[:first.end()] + first.group(0) + t[first.end():]
+
+
+def help_before_row(t):
+    block = HELP.search(t).group(0)
+    t = t.replace(block, "", 1)
+    return t.replace('<div class="how-grid o-row">', block + '\n<div class="how-grid o-row">', 1)
+
+
+def related_before_how(t):
+    how = re.search(r'<section class="how o-panel".*?</section>', t, re.S).group(0)
+    aside = re.search(r'<aside class="related-aside o-panel".*?</aside>', t, re.S).group(0)
+    return t.replace(how, "@@HOW@@", 1).replace(aside, how, 1).replace("@@HOW@@", aside, 1)
+
+
+def tile_after_h1(t):
+    tile = TILE.search(t).group(0)
+    return re.sub(r"(</h1>)", lambda m: m.group(1) + tile, t, count=1)
+
+
+def drop_one_step(t):
+    return re.sub(r'(<ol class="o-steps">\s*<li>.*?</li>)\s*<li>.*?</li>', r"\1", t, count=1, flags=re.S)
+
+
+CASES = [
+    ("the real pages", None, None),
+    ("a missing tile (three in Related tools)", (MERGE, drop_last_tile), "3 a.o-tile in the Related tools block (want exactly 4)"),
+    ("a fifth tile", (WA_ES, add_fifth_tile), "5 a.o-tile in the Related tools block (want exactly 4)"),
+    ("Help and details before the row (wrong order)", (MERGE, help_before_row), "comes before"),
+    ("Related tools before How it works (wrong order)", (WA, related_before_how), "aside.related-aside comes before .how.o-panel"),
+    ("no .o-help", (MERGE_ES, lambda t: t.replace('class="more o-help"', 'class="more"', 1)), "0 details.more.o-help (want exactly 1)"),
+    ("no .o-frame-top", (WA, lambda t: t.replace('class="o-frame-top"', 'class="o-frame-x"', 1)), "0 .o-frame-top (want exactly 1)"),
+    ("no How it works panel", (MERGE, lambda t: t.replace('class="how o-panel"', 'class="how"', 1)), "0 .how.o-panel (want exactly 1)"),
+    ("How it works without its steps", (MERGE, lambda t: t.replace('<ol class="o-steps">', "<ol>", 1)), "has no .o-steps list"),
+    ("a tile outside Related tools", (WA, tile_after_h1), ".o-tile outside the Related tools block"),
+    ("Help and details inside the row", (MERGE, lambda t: help_inside_row(t)), "details.more.o-help is inside the .o-row"),
+    ("the Spanish twin not in the frame", (MERGE_ES, lambda t: re.sub(r'(?m)^<body class="o-frame">', "<body>", t, count=1)), "is in the page frame but es/merge-pdf/index.html isn't"),
+    ("the Spanish twin missing", (MERGE_ES, "delete"), "its other-language page es/merge-pdf/index.html doesn't exist"),
+    ("the Spanish twin linking another tool", (WA_ES, lambda t: t.replace('<a class="o-tile" href="/es/exif-remover/"', '<a class="o-tile" href="/es/resize-image/"', 1)), "differ in their Related tools tiles"),
+    ("the Spanish twin with a step less", (WA_ES, drop_one_step), "differ in their How it works steps"),
+    ("no <main> around the frame", (MERGE, lambda t: re.sub(r"(?m)^<main>", "<div>", t, count=1)), "0 <main> elements (want 1)"),
+]
+
+
+def help_inside_row(t):
+    block = HELP.search(t).group(0)
+    t = t.replace(block, "", 1)
+    return t.replace("</aside>", "</aside>\n" + block, 1)
+
+
+def run(d):
+    p = subprocess.run([sys.executable, str(CHECK), "--root", str(d)], capture_output=True, text=True, encoding="utf-8")
+    return p.returncode, p.stdout + p.stderr
+
+
+def main():
+    failed = 0
+    for label, change, want in CASES:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            build(d)
+            if change:
+                rel, fn = change
+                if fn == "delete":
+                    (d / rel).unlink()
+                else:
+                    edit(d, rel, fn)
+            code, out = run(d)
+        ok = (code == 0) if want is None else (code == 1 and want in out)
+        failed += not ok
+        print(f"  {'PASS' if ok else 'FAIL'}  {label}: check_frame {'passed' if code == 0 else 'failed'}"
+              + ("" if ok else f" (expected {'a pass' if want is None else repr(want)})\n{out}"))
+    print(f"{len(CASES) - failed} of {len(CASES)} check_frame tests passed." if not failed else f"{failed} test(s) failed.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
