@@ -5830,11 +5830,11 @@ const CASES = [
         const o = s.find((f) => f.cat === cat);
         if (o) expect(o.links > 0 && o.leftOfMenu, `${label}: the ${cat} panel lists ${o.links} tools, left of the menu: ${o.leftOfMenu}`);
       };
-      expectOnly(image, "image", "hovering Image Tools");
-      expectOnly(pdf, "pdf", "hovering PDF Tools");
+      expectOnly(image, "image", "hovering Image tools");
+      expectOnly(pdf, "pdf", "hovering PDF tools");
       expectOnly(inside, "pdf", "moving into the PDF panel");
       expectOnly(away, null, "moving away");
-      return `hovering Image Tools opens its panel (${image[0].links} tools, left of the menu${image[0].twoCol ? ", two columns" : ""}), PDF Tools switches to its own, the panel stays open while the pointer is in it and closes after it leaves; ` +
+      return `hovering Image tools opens its panel (${image[0].links} tools, left of the menu${image[0].twoCol ? ", two columns" : ""}), PDF tools switches to its own, the panel stays open while the pointer is in it and closes after it leaves; ` +
         mustFail("a panel that didn't open", () => expectOnly(image.map((f) => ({ ...f, open: false })), "image", "test"));
     },
   },
@@ -5890,13 +5890,13 @@ const CASES = [
       const expectSteps = (st) => {
         const [opened, toImage, intoPanel, esc1, esc2] = st.map((x) => x[1]);
         expect(opened.menuOpen && !opened.flyout && !opened.open.length, `opening the menu: ${JSON.stringify(opened)}`);
-        expect(toImage.flyout === "menuFlyout-image" && toImage.open.join() === "menuFlyout-image", `Tab to Image Tools: ${JSON.stringify(toImage)}`);
+        expect(toImage.flyout === "menuFlyout-image" && toImage.open.join() === "menuFlyout-image", `Tab to Image tools: ${JSON.stringify(toImage)}`);
         expect(intoPanel.inFlyout === "menuFlyout-image" && intoPanel.text, `Tab into the panel: ${JSON.stringify(intoPanel)}`);
         expect(esc1.flyout === "menuFlyout-image" && !esc1.open.length && esc1.menuOpen, `first Escape: ${JSON.stringify(esc1)}`);
         expect(esc2.id === "navMenuBtn" && !esc2.menuOpen, `second Escape: ${JSON.stringify(esc2)}`);
       };
       expectSteps(steps);
-      return `on a blog post, Tab from All Tools opens the Image Tools panel, the next Tab reaches its first link (${steps[2][1].text}), Escape closes the panel back to its category and a second Escape closes the menu; ` +
+      return `on a blog post, Tab from All tools opens the Image tools panel, the next Tab reaches its first link (${steps[2][1].text}), Escape closes the panel back to its category and a second Escape closes the menu; ` +
         mustFail("Tab skipping the panel", () => expectSteps(steps.map(([k, s], i) => [k, i === 2 ? { ...s, inFlyout: null } : s])));
     },
   },
@@ -5957,8 +5957,8 @@ const CASES = [
     vendor: [],
     async run(page, lang) {
       const pre = lang === "es" ? "/es" : "";
-      const t = lang === "es" ? { label: "Menú del sitio", image: "Herramientas de imagen", pdf: "Herramientas PDF" }
-        : { label: "Site menu", image: "Image Tools", pdf: "PDF Tools" };
+      const t = lang === "es" ? { label: "Menú del sitio", image: "Herramientas de imagen", pdf: "Herramientas de PDF" }
+        : { label: "Site menu", image: "Image tools", pdf: "PDF tools" };
       const read = () => page.evaluate(() => {
         const menu = document.getElementById("navMenu"), mr = menu.getBoundingClientRect();
         return {
@@ -5981,7 +5981,7 @@ const CASES = [
           menuOpen: !document.getElementById("navMenu").hidden };
       });
 
-      // Desktop, mouse: hover Image Tools, then PDF Tools.
+      // Desktop, mouse: hover Image tools, then PDF tools.
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.click("#navMenuBtn");
       const closed = await read();
