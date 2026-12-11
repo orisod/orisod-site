@@ -3,9 +3,10 @@
 // <body>); edit it here, never in a page. Only whole-line // comments are stripped, so keep comments on their own line.
 //
 // The switch shows or hides the trust strip at the top of the footer. Without JavaScript the strip is always shown and
-// the switch stays hidden (the template renders it with the hidden attribute). The tiny script right after the
-// footer (the @prepaint section of assets/footer/site-footer.html) runs first: it reads the saved choice, collapses the
-// strip before the first paint and shows the switch. This script then binds the switch and syncs it again, which on
+// the switch stays hidden (the template renders it with the hidden attribute). The tiny script in <head> (the @head
+// section of assets/footer/site-footer.html) runs first: it reads the saved choice and collapses the strip before the
+// first frame. The tiny script right after the footer (the @prepaint section) then syncs the switch and shows it.
+// This script then binds the switch and syncs it again, which on
 // the 404 page also covers the Spanish footer its own script swaps in from a <template> before this script runs.
 //
 // State: the collapsed look comes from data-o-footer-strip="hidden" on <html> (so a footer swapped in later is already

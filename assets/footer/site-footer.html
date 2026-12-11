@@ -7,8 +7,11 @@
      icons; an icon not vendored yet needs vendoring first. Each section starts at its "@name" line.
      The "Highlights" switch is always written with the hidden attribute, so without JavaScript the strip is shown and
      the switch isn't; the @prepaint script (written once, after the footer and after the 404's <template>) shows it,
-     and collapses the strip before the first paint when the visitor hid it. assets/footer/site-footer.js does the rest.
-     The strip's content sits in .o-footer-strip-in, the row the collapse animates (grid rows 1fr to 0fr). -->
+     and syncs it with the strip when the visitor hid it. assets/footer/site-footer.js does the rest.
+     The strip's content sits in .o-footer-strip-in, the row the collapse animates (grid rows 1fr to 0fr).
+     The @head script goes into the page's <head> instead (the site-footer.head region, right after the theme script):
+     it sets data-o-footer-strip="hidden" on <html> when the visitor hid the strip, so the strip is collapsed from the
+     very first frame, even one drawn before the browser has reached the @prepaint script after the footer. -->
 <!-- @footer -->
 <!-- Icons: Lucide {{lucide_version}} (ISC; the icons from Feather also MIT): /assets/vendor/lucide/{{lucide_version}}/LICENSE -->
 <footer class="o-footer" aria-label="{{footer_label}}">
@@ -76,3 +79,5 @@
 <a href="{{other_url}}" lang="en" hreflang="en"><span aria-hidden="true">EN</span><span class="o-footer-sr">{{lang_en_name}}</span></a><span class="o-footer-lang-current" lang="es" aria-current="true"><span aria-hidden="true">ES</span><span class="o-footer-sr">{{lang_es_name}}</span></span>
 <!-- @prepaint -->
 <script>(function(){var f=document.querySelector("footer.o-footer"),s=f&&f.querySelector(".o-footer-switch"),i=f&&f.querySelector(".o-footer-strip-in"),h=false;if(!s||!i)return;try{h=localStorage.getItem("{{strip_key}}")==="hidden";}catch(e){}if(h){document.documentElement.setAttribute("data-o-footer-strip","hidden");s.setAttribute("aria-checked","false");i.hidden=true;}s.hidden=false;})();</script>
+<!-- @head -->
+<script>try{if(localStorage.getItem("{{strip_key}}")==="hidden")document.documentElement.setAttribute("data-o-footer-strip","hidden");}catch(e){}</script>

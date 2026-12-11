@@ -2,16 +2,17 @@
 """Fail if any page's generated footer differs from its source, is missing, or breaks a footer rule.
 
 Orisod 2.0 generates the site footer from one source, assets/footer/ (template, CSS, strings) plus the vendored
-Lucide icons and the switch's script (assets/footer/site-footer.js), and copies it into three marked regions of every
+Lucide icons and the switch's script (assets/footer/site-footer.js), and copies it into four marked regions of every
 page (see scripts/sync_footer.py for the markers).
 This check (CI: check-footer-sync) fails on:
 
 - a region that isn't what sync_footer.py would write (line endings aside): a source changed without
   `python scripts/sync_footer.py --write`, or a page's copy edited by hand
-- broken regions: a marker missing or repeated, the end before the start, a page without all three regions, the
-  CSS region outside a single <style>, the footer or script region inside a <style> or <script>, the script region
-  not right after the site-nav.js region (on the 404 page, the script that swaps the Spanish footer in must come
-  before it)
+- broken regions: a marker missing or repeated, the end before the start, a page without all four regions, the
+  CSS region outside a single <style>, the head, footer or script region inside a <style> or <script>, the script
+  region not right after the site-nav.js region (on the 404 page, the script that swaps the Spanish footer in must
+  come before it), the head region not in <head> right after the theme script; a page without the head region (the
+  script that collapses the strip before the first frame) is out of date
 - a page without the generated footer (every page carries it; a new page needs it too)
 - a page that still has an old footer (class site-footer or footer-*) or a second <footer>, its footer inside
   <main> or not right after it, .site-footer / .footer-* selectors in its CSS, or anything visible after the footer

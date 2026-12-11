@@ -6,8 +6,9 @@ and the vendored Lucide icons, the two homepages, the 404 page and Calendar gene
 and the pages the footer links to (tiny stand-ins, each carrying the generated footer, since every page must). It
 checks that both checks pass on it, then breaks it one way per rule and checks that each fails with the expected
 message. Then it checks that sync_footer.py --write repairs stale regions without touching a byte outside them (CRLF
-kept, text after the end markers included) and leaves a page without the footer alone; that SWITCH_ENABLED True
-writes the switch's two scripts (the @prepaint one and the site-footer.js region) and False neither, with the switch
+kept, text after the end markers included), puts a missing head region back right after the theme script, and leaves
+a page without the footer alone; that SWITCH_ENABLED True writes the switch's three scripts (the @head one, the
+@prepaint one and the site-footer.js region) and False none, with the switch
 hidden in the HTML both ways; and that --add, given the homepages turned back into their old footer
 (scripts/fixtures/footer-old.*), gives back exactly the homepages in this checkout, and refuses an old footer, a
 tagline or old CSS that isn't a known copy, and an old footer outside <main>. Run after changing any of these scripts:
@@ -47,17 +48,20 @@ FIXTURES = HERE / "fixtures"
 
 
 SOURCE = sf.Source(REPO)
+# The theme script every page starts its <head> with; the head region goes right after it.
+THEME = "<script>try{if(localStorage.getItem('orisod-theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}</script>" + NL
 
 
 def stub(rel, ids=""):
-    """A tiny page carrying the generated footer (its three regions filled from the real sources, the script region right
-    after a site-nav.js end marker) and its hreflang links."""
+    """A tiny page carrying the generated footer (its four regions filled from the real sources, the head region right
+    after a theme script, the script region right after a site-nav.js end marker) and its hreflang links."""
     key, lang = sf.page_key(rel), sf.lang_of(rel)
     alt = "".join(f'<link rel="alternate" hreflang="{x}" href="https://orisod.com{sf.url_of(key, x)}">' for x in ("en", "es"))
     css = sf.CSS_START + NL + SOURCE.region("css", rel) + sf.CSS_END
     html = sf.HTML_START + NL + SOURCE.region("html", rel) + sf.HTML_END
     js = sf.NAV_JS_END + NL + sf.JS_START + NL + SOURCE.region("js", rel) + sf.JS_END
-    return (f'<!doctype html><html lang="{lang}"><head><title>s</title>{alt}<style>{NL}{css}{NL}</style></head><body>'
+    head = THEME + sf.HEAD_START + NL + SOURCE.region("head", rel) + sf.HEAD_END + NL
+    return (f'<!doctype html><html lang="{lang}"><head>{NL}{head}<title>s</title>{alt}<style>{NL}{css}{NL}</style></head><body>'
             f'<main>{ids}</main>{NL}{html}{NL}{js}{NL}</body></html>{NL}')
 
 
@@ -102,7 +106,8 @@ def run(script, root, *args):
 
 
 def region(text, kind="html"):
-    start, end = {"html": (sf.HTML_START, sf.HTML_END), "css": (sf.CSS_START, sf.CSS_END), "js": (sf.JS_START, sf.JS_END)}[kind]
+    start, end = {"html": (sf.HTML_START, sf.HTML_END), "css": (sf.CSS_START, sf.CSS_END), "js": (sf.JS_START, sf.JS_END),
+                  "head": (sf.HEAD_START, sf.HEAD_END)}[kind]
     return text[text.index(start):text.index(end) + len(end)]
 
 
@@ -126,14 +131,14 @@ CASES = [
     ("a page with its footer end marker missing", {"pages": {EN: edit(sf.HTML_END, "")}}, CHECK,
      "has 1 site-footer html start marker(s) and 0 end marker(s)"),
     ("a page with only the CSS region", {"pages": {EN: edit(EN_REGION, "")}}, CHECK,
-     "has only the css, js site-footer region(s)"),
+     "has only the css, head, js site-footer region(s)"),
     ("a CSS region outside the <style>", {"pages": {EN: lambda t: t.replace(region(t, "css"), "").replace("</head>", region(t, "css") + PNL + "</head>")}}, CHECK,
      "has its site-footer.css region outside a single <style> element"),
     ("a footer region inside a <script>", {"pages": {EN: edit(EN_REGION, "<script>" + EN_REGION + "</script>")}}, CHECK,
      "has its site-footer region inside a <script> element"),
     # the script region
     ("a page without its script region", {"pages": {EN: lambda t: t.replace(region(t, "js") + PNL, "")}}, CHECK,
-     "has only the css, html site-footer region(s); a page needs all three (css, html, js)"),
+     "has only the css, head, html site-footer region(s); a page needs all four (css, head, html, js)"),
     ("a script region that isn't right after the site-nav.js region", {"pages": {EN: edit(sf.NAV_JS_END + PNL + sf.JS_START, sf.NAV_JS_END + PNL + "<script>var x;</script>" + PNL + sf.JS_START)}}, CHECK,
      "doesn't have its site-footer.js region right after the site-nav.js region"),
     ("a script region inside a <script>", {"pages": {EN: lambda t: t.replace(region(t, "js"), "<script>" + region(t, "js") + "</script>")}}, CHECK,
@@ -152,10 +157,29 @@ CASES = [
      "doesn't use the storage key \"orisod-footer-strip\""),
     ("a template without its prepaint section", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace("<!-- @prepaint -->", "<!-- @pre-paint -->")}}, CHECK,
      "has no @prepaint section"),
+    # the head region: the strip collapsed from the first frame
+    ("a page without its head region (markers and script gone)", {"pages": {EN: lambda t: t.replace(region(t, "head") + PNL, "")}}, CHECK,
+     "out of date: index.html"),
+    ("the head script removed by hand, its markers kept", {"pages": {EN: lambda t: t.replace(region(t, "head"), sf.HEAD_START + PNL + sf.HEAD_END)}}, CHECK,
+     "out of date: index.html"),
+    ("the head script edited by hand", {"pages": {EN: edit('setAttribute("data-o-footer-strip","hidden");}catch(e){}</script>', 'setAttribute("data-o-footer-strip","shown");}catch(e){}</script>')}}, CHECK,
+     "out of date: index.html"),
+    ("the 404 page without its head region", {"pages": {"404.html": lambda t: t.replace(region(t, "head") + PNL, "")}}, CHECK,
+     "out of date: 404.html"),
+    ("a head region moved into <body>", {"pages": {EN: lambda t: t.replace(region(t, "head") + PNL, "").replace("<main", region(t, "head") + PNL + "<main", 1)}}, CHECK,
+     "doesn't have its site-footer.head region in <head> right after the theme script"),
+    ("a head region after the GoatCounter snippet instead of right after the theme script", {"pages": {EN: lambda t: t.replace(region(t, "head") + PNL, "").replace('<meta charset="UTF-8">', region(t, "head") + PNL + '<meta charset="UTF-8">', 1)}}, CHECK,
+     "doesn't have its site-footer.head region in <head> right after the theme script"),
+    ("a head region inside a <script>", {"pages": {EN: lambda t: t.replace(region(t, "head"), "<script>" + region(t, "head") + "</script>")}}, CHECK,
+     "has its site-footer.head region inside a <script> element"),
+    ("a page without its head region or a theme script to put it after", {"pages": {EN: lambda t: t.replace(region(t, "head") + PNL, "").replace("'orisod-theme'", "'orisod-colours'", 1)}}, CHECK,
+     "has no theme script at the start of <head>, so there is nowhere to put the site-footer.head region"),
+    ("a template without its head section", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace("<!-- @head -->", "<!-- @in-head -->")}}, CHECK,
+     "has no @head section"),
     # every page carries it
     ("a page with its old footer and no generated one", {"pages": {"a-tool/index.html": UNADOPTED}}, CHECK,
      "a-tool/index.html: has no generated footer; every page carries it"),
-    ("a homepage with all three regions removed", {"pages": {EN: lambda t: t.replace(region(t, "css") + PNL, "").replace(EN_REGION + PNL, "").replace(region(t, "js") + PNL, "")}}, CHECK,
+    ("a homepage with all four regions removed", {"pages": {EN: lambda t: t.replace(region(t, "css") + PNL, "").replace(EN_REGION + PNL, "").replace(region(t, "js") + PNL, "").replace(region(t, "head") + PNL, "")}}, CHECK,
      "index.html: has no generated footer; every page carries it"),
     # one footer, outside <main>, last
     ("an old footer still inside <main>", {"pages": {EN: edit("</main>" + PNL + sf.HTML_START, '<footer class="site-footer">old</footer>' + PNL + "</main>" + PNL + sf.HTML_START)}}, CHECK,
@@ -250,6 +274,12 @@ def write_mode_checks(tmp):
     code, out = run(SYNC, root, "--write")
     n = len(HOME) + len(LINKED)
     ok(code == 0 and f"{n} in sync, 0 rewritten" in out, "a second --write changes nothing")
+    build(root, pages={EN: home.replace(region(home, "head") + CRLF, "")})
+    code, out = run(SYNC, root, "--write")
+    ok(code == 0 and (root / EN).read_bytes().decode("utf-8") == home,
+       "--write puts a missing head region back right after the theme script, byte for byte (CRLF kept)")
+    code, out = run(SYNC, root, "--write")
+    ok(code == 0 and f"{n} in sync, 0 rewritten" in out, "a --write after that changes nothing")
     root_u = tmp / "write-unadopted"
     root_u.mkdir()
     build(root_u, pages={"a-tool/index.html": UNADOPTED})
@@ -265,8 +295,12 @@ def write_mode_checks(tmp):
     ok('localStorage.getItem("orisod-footer-strip")' in on.region("html", EN) and on.region("js", EN).startswith("<script>")
        and "stripRemember" in on.region("js", EN),
        "SWITCH_ENABLED True writes the @prepaint script after the footer and site-footer.js in the script region")
-    ok("<script" not in off.region("html", EN) and off.region("js", EN) == "",
-       "SWITCH_ENABLED False writes neither script (an empty script region), so the switch stays hidden")
+    ok("<script" not in off.region("html", EN) and off.region("js", EN) == "" and off.region("head", EN) == "",
+       "SWITCH_ENABLED False writes none of the scripts (empty script and head regions), so the switch stays hidden")
+    ok(on.region("head", EN) == '<script>try{if(localStorage.getItem("orisod-footer-strip")==="hidden")'
+       'document.documentElement.setAttribute("data-o-footer-strip","hidden");}catch(e){}</script>' + NL
+       and on.region("head", "404.html") == on.region("head", EN),
+       "SWITCH_ENABLED True writes the head script: only the saved choice read (in try/catch), only the marker on <html> set")
     on_404 = on.region("html", "404.html")
     ok(on_404.count("localStorage.getItem") == 1 and on_404.index("</template>") < on_404.index("localStorage.getItem"),
        "the 404 page gets one @prepaint script, after its Spanish <template>")
@@ -286,6 +320,7 @@ def write_mode_checks(tmp):
         t = sf.lf(HOME[rel])
         t = t.replace(sf.lf(region(HOME[rel], "css")) + NL, "")
         t = t.replace(sf.lf(region(HOME[rel], "js")) + NL, "")
+        t = t.replace(sf.lf(region(HOME[rel], "head")) + NL, "")
         t = t.replace("</main>" + NL + sf.lf(region(HOME[rel])) + NL, old_footer + "</main>" + NL)
         anchor = ".tool-card-desc{font-size:13px;color:var(--muted-text);line-height:1.45;}" + NL
         assert t.count(anchor) == 1
