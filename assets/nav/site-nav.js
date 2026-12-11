@@ -254,3 +254,23 @@
   if(desktop.addEventListener) desktop.addEventListener('change', onModeChange); else desktop.addListener(onModeChange);
   syncAria();
 })();
+// The theme button's label names what a click does: "Switch to light theme" in
+// dark theme, "Switch to dark theme" in light (approved 2026-11-20). The two
+// labels come from data attributes, so the same script works in every language;
+// the button's title is the same text, and there is no aria-pressed. The page's
+// own theme script switches data-theme on <html>; watching that attribute keeps
+// the label right however the theme changes. Without JavaScript the button keeps
+// the generic label written in the HTML.
+(function(){
+  var btn = document.getElementById('themeToggle');
+  var root = document.documentElement;
+  if(!btn) return;
+  function syncLabel(){
+    var label = btn.getAttribute(root.getAttribute('data-theme') === 'light' ? 'data-label-dark' : 'data-label-light');
+    if(!label) return;
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  }
+  syncLabel();
+  new MutationObserver(syncLabel).observe(root, {attributes: true, attributeFilter: ['data-theme']});
+})();

@@ -1696,8 +1696,13 @@ function expectOneDiagram(svgs, snapImgs, width, prefix = "wa-flow") {
 // Orisod 2.0 step 3: the nav's Lucide icons and the theme button. The button holds a moon and a sun, and CSS shows
 // the moon in dark theme and the sun in light (as the emoji did); clicking switches the theme and saves it in
 // localStorage. Reads the state, clicks twice with a reload in between, and checks the sizes and icon contrast.
-async function themeToggleCheck(page, lang) {
+// The button's label names what a click does (approved 2026-11-20): "Switch to light theme" in dark theme and
+// "Switch to dark theme" in light, in aria-label and title, with no aria-pressed; without JavaScript it keeps the
+// generic label of the HTML (checked when noJs is set: the 404 case serves its page from a missing URL instead).
+async function themeToggleCheck(page, lang, { noJs = false } = {}) {
   const label = lang === "es" ? "Cambiar entre tema claro y oscuro" : "Toggle light/dark theme";
+  const toLight = lang === "es" ? "Cambiar al tema claro" : "Switch to light theme";
+  const toDark = lang === "es" ? "Cambiar al tema oscuro" : "Switch to dark theme";
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => { try { localStorage.removeItem("orisod-theme"); } catch (e) {} });
   await page.reload({ waitUntil: "load" });
@@ -1718,7 +1723,7 @@ async function themeToggleCheck(page, lang) {
         contrast: Math.round(ratio(over(parse(getComputedStyle(s).color), bg), bg) * 100) / 100, lucide: s.getAttribute("aria-hidden") === "true" && s.getAttribute("viewBox") === "0 0 24 24" };
     });
     return { theme: document.documentElement.getAttribute("data-theme") || "dark", saved, moon: shown(".theme-icon-moon"), sun: shown(".theme-icon-sun"),
-      text: btn.textContent.trim(), label: btn.getAttribute("aria-label"), icons, navHeight: Math.round(document.querySelector(".site-nav").getBoundingClientRect().height) };
+      text: btn.textContent.trim(), label: btn.getAttribute("aria-label"), title: btn.getAttribute("title"), pressed: btn.hasAttribute("aria-pressed"), icons, navHeight: Math.round(document.querySelector(".site-nav").getBoundingClientRect().height) };
   });
   const start = await read();
   await page.click("#themeToggle");
@@ -1741,7 +1746,9 @@ async function themeToggleCheck(page, lang) {
     expect(reloaded.theme === "light" && reloaded.sun && reloaded.moon === false, `light theme kept after a reload: ${JSON.stringify(reloaded)}`);
     expect(dark.theme === "dark" && dark.saved === "dark" && dark.moon && dark.sun === false, `a second click goes back to dark: ${JSON.stringify(dark)}`);
     for (const st of [start, light, reloaded, dark]) {
-      expect(st.label === label, `the theme button's aria-label is "${st.label}"`);
+      const want = st.theme === "light" ? toDark : toLight;
+      expect(st.label === want && st.title === want, `in ${st.theme} theme the theme button's aria-label is "${st.label}" and title "${st.title}" (want "${want}")`);
+      expect(!st.pressed, `the theme button has aria-pressed in ${st.theme} theme`);
       expect(st.text === "", `the theme button has text "${st.text}" (an emoji?)`);
       expect([st.moon, st.sun].some((x) => x && x[0] === 18 && x[1] === 18), `the theme icon isn't 18x18 px: ${JSON.stringify([st.moon, st.sun])}`);
       for (const i of st.icons) {
@@ -1755,12 +1762,30 @@ async function themeToggleCheck(page, lang) {
   };
   const s = { start, light, reloaded, dark, menuIcons };
   expectTheme(s);
+  let plain = "";
+  if (noJs) {
+    // Without JavaScript nothing changes the label: the HTML's generic one, and no title.
+    const ctx = await page.context().browser().newContext({ javaScriptEnabled: false });
+    await ctx.route("**/*", async (route) => {
+      const url = route.request().url();
+      return url.startsWith(SITE + "/") ? route.fulfill(await localFile(url)) : route.abort();
+    });
+    const p = await ctx.newPage();
+    await p.goto(page.url(), { waitUntil: "load" });
+    const off = await p.evaluate(() => { const b = document.getElementById("themeToggle"); return { label: b.getAttribute("aria-label"), title: b.getAttribute("title") }; });
+    await ctx.close();
+    expect(off.label === label && off.title === null, `without JavaScript the theme button's aria-label is "${off.label}" and title ${JSON.stringify(off.title)} (want "${label}", no title)`);
+    plain = `without JavaScript the generic "${label}" and no title; `;
+  }
   const lo = Math.min(...[start, light].flatMap((x) => x.icons.map((i) => i.contrast)));
-  return `dark shows the moon, a click gives light with the sun (saved, kept after a reload), a second click dark again; aria-label "${label}" throughout, no emoji; ` +
+  return `dark shows the moon, a click gives light with the sun (saved, kept after a reload), a second click dark again; aria-label and title "${toLight}" in dark and "${toDark}" in light, no aria-pressed, no emoji; ${plain}` +
     `the 4 nav icons are Lucide, 18 px in 36 px buttons, contrast ${lo}:1 or more in both themes; the menu's 5 icons 16 px in their boxes; ` +
     [mustFail("both icons shown", () => expectTheme({ ...s, start: { ...start, sun: [18, 18] } })),
       mustFail("the theme not kept", () => expectTheme({ ...s, reloaded: { ...reloaded, theme: "dark" } })),
       mustFail("an emoji back in the button", () => expectTheme({ ...s, dark: { ...dark, text: "\u{1F319}" } })),
+      mustFail("a label that doesn't follow the theme", () => expectTheme({ ...s, light: { ...light, label: toLight, title: toLight } })),
+      mustFail("a title that differs from the label", () => expectTheme({ ...s, start: { ...start, title: label } })),
+      mustFail("aria-pressed on the button", () => expectTheme({ ...s, dark: { ...dark, pressed: true } })),
       mustFail("a bigger icon", () => expectTheme({ ...s, light: { ...light, icons: light.icons.map((i, n) => (n ? i : { ...i, size: [24, 24] })) } })),
       mustFail("a faint icon", () => expectTheme({ ...s, light: { ...light, icons: light.icons.map((i, n) => (n ? i : { ...i, contrast: 2.1 })) } }))].join("; ");
 }
@@ -5909,7 +5934,7 @@ const CASES = [
     name: "Site menu icons and theme button (Lucide)",
     page: "/compress-image/",
     vendor: [],
-    run: (page, lang) => themeToggleCheck(page, lang),
+    run: (page, lang) => themeToggleCheck(page, lang, { noJs: true }),
   },
   {
     name: "Site menu icons and theme button on the 404 page (Lucide)",
