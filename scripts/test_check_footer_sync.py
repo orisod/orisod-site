@@ -61,7 +61,7 @@ def stub(rel, ids=""):
     html = sf.HTML_START + NL + SOURCE.region("html", rel) + sf.HTML_END
     js = sf.NAV_JS_END + NL + sf.JS_START + NL + SOURCE.region("js", rel) + sf.JS_END
     head = THEME + sf.HEAD_START + NL + SOURCE.region("head", rel) + sf.HEAD_END + NL
-    return (f'<!doctype html><html lang="{lang}"><head>{NL}{head}<title>s</title>{alt}<style>{NL}{css}{NL}</style></head><body>'
+    return (f'<!doctype html><html lang="{lang}"><head>{NL}{head}<meta charset="UTF-8"><title>s</title>{alt}<style>{NL}{css}{NL}</style></head><body>'
             f'<main>{ids}</main>{NL}{html}{NL}{js}{NL}</body></html>{NL}')
 
 
@@ -176,6 +176,15 @@ CASES = [
      "has no theme script at the start of <head>, so there is nowhere to put the site-footer.head region"),
     ("a template without its head section", {"sources": {sf.TEMPLATE: SRC[sf.TEMPLATE].replace("<!-- @head -->", "<!-- @in-head -->")}}, CHECK,
      "has no @head section"),
+    # <meta charset> within the first 1024 bytes (browsers look no further)
+    ("a <meta charset> pushed past the first 1024 bytes", {"pages": {EN: edit('<meta charset="UTF-8">', "<!-- " + "x" * 400 + ' -->' + PNL + '<meta charset="UTF-8">')}}, CHECK,
+     'index.html: has its <meta charset="utf-8"> ending'),
+    ("a page without <meta charset>", {"pages": {EN: edit('<meta charset="UTF-8">', "")}}, CHECK,
+     'index.html: has no <meta charset="utf-8"> in <head>'),
+    ("a <meta charset> only in <body>", {"pages": {EN: lambda t: t.replace('<meta charset="UTF-8">', "", 1).replace("<main", '<meta charset="UTF-8">' + PNL + "<main", 1)}}, CHECK,
+     'index.html: has no <meta charset="utf-8"> in <head>'),
+    ("the 404 page with its <meta charset> pushed past the first 1024 bytes", {"pages": {"404.html": edit('<meta charset="UTF-8">', "<!-- " + "x" * 400 + ' -->' + PNL + '<meta charset="UTF-8">')}}, CHECK,
+     '404.html: has its <meta charset="utf-8"> ending'),
     # every page carries it
     ("a page with its old footer and no generated one", {"pages": {"a-tool/index.html": UNADOPTED}}, CHECK,
      "a-tool/index.html: has no generated footer; every page carries it"),
@@ -357,6 +366,23 @@ def write_mode_checks(tmp):
             code, out = run(SYNC, root2, "--write", "--add", rel)
             ok(code == 1 and "has its old footer outside <main>" in out and (root2 / rel).read_bytes().decode("utf-8") == outside,
                "--add refuses an old footer outside <main>, and writes nothing")
+    # charset_margin: the whole tag must end within 1024 bytes, counted as published (LF, UTF-8 bytes)
+    tag = '<meta charset="utf-8">'
+    head = lambda pad: "<html><head>" + pad + tag + "</head><body></body></html>"  # noqa: E731
+    exact = "x" * (sf.CHARSET_LIMIT - len("<html><head>") - len(tag))
+    ok(sf.charset_margin(head(exact)) == 0 and sf.charset_margin(head(exact + "x")) == -1,
+       "a <meta charset> ending exactly at byte 1024 passes (margin 0); one byte later fails (margin -1)")
+    crlf = "<html><head>" + (CRLF * 10) + tag + "</head></html>"
+    ok(sf.charset_margin(crlf) == sf.CHARSET_LIMIT - len("<html><head>") - 10 - len(tag),
+       "line endings count as LF, as GitHub Pages serves the page")
+    ok(sf.charset_margin("<html><head>" + "é" * 10 + tag + "</head></html>") == sf.CHARSET_LIMIT - len("<html><head>") - 20 - len(tag),
+       "a non-ASCII character counts as its UTF-8 bytes")
+    ok(sf.charset_margin('<html><head><META CHARSET="UTF-8"></head></html>') is not None
+       and sf.charset_margin("<html><head></head><body>" + tag + "</body></html>") is None,
+       "the tag is matched in any case, and only inside <head>")
+    code, out = sf.run(REPO, check=True)
+    ok(code == 0 and "<meta charset> ends within the first 1024 bytes, smallest margin" in out[-1],
+       "the check prints the smallest margin on the real site")
     return failures, count
 
 
