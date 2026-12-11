@@ -112,6 +112,9 @@ NOT_ADOPTABLE = {"index.html", "tools/index.html"}
 # Older wordings of a string that --add accepts in a page's old header and replaces with the current one
 # (strings.json). The theme button's Spanish label was settled on 2026-11-11.
 OLD_STRINGS = {"es": {"theme": ["Cambiar tema claro/oscuro"]}}
+# The theme button's two labels (approved 2026-11-20: "Switch to light theme" / "Switch to dark theme"), which
+# site-nav.js puts in its aria-label and title from the current theme. The hand-copied nav --add replaces has neither.
+THEME_LABEL_ATTRS = ' data-label-light="{{theme_to_light}}" data-label-dark="{{theme_to_dark}}"'
 
 # The icons of the hand-copied nav --add replaces (before Lucide, 2026-11-11): each template placeholder and the
 # markup the old header had in its place.
@@ -281,8 +284,8 @@ class Source:
             return values[m.group(1)]
         section = self.sections[name]
         if legacy:
-            # the hand-copied nav --add replaces: its old icons, no Lucide notice
-            section = "\n".join(x for x in section.split("\n") if not x.startswith(ICONS_NOTICE))
+            # the hand-copied nav --add replaces: its old icons, no Lucide notice, no theme label attributes
+            section = "\n".join(x for x in section.split("\n") if not x.startswith(ICONS_NOTICE)).replace(THEME_LABEL_ATTRS, "")
             section = ICON.sub(lambda m: LEGACY_ICONS[m.group(0)], section.replace(
                 "{{icon:moon theme-icon-moon}}{{icon:sun theme-icon-sun}}", LEGACY_ICONS["{{icon:moon theme-icon-moon}}{{icon:sun theme-icon-sun}}"]))
         else:

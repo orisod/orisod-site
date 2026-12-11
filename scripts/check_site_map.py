@@ -169,7 +169,7 @@ def main(argv=None):
             print(f"  - {p}")
         return 1
     print("OK: /site-map/ and /es/site-map/ list every /tools card under its category in /tools order, and Home, "
-          "All tools, Blog, About, Privacy and Support (FAQ and Contact once they exist), nothing else; "
+          "All tools and every Resources and Orisod page that exists, nothing else; "
           "no number in their text, no <nav> in <main>, no JSON-LD or breadcrumb; every page folder is listed or excluded.")
     return 0
 
