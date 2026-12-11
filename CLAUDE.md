@@ -14,7 +14,7 @@ Orisod (orisod.com) is a free, browser-based toolkit for images and PDFs — thi
 
 **Contact:** on `orisod-2`, visitors write through the form on `/contact/` (`/es/contact/`), which posts to Formspree; that page shows no address and no mailto (see `.claude/docs/contact.md`). The address, orisod.lab@gmail.com, stays JS-obfuscated only where it already is (Privacy's Contact section, and About on `main`): never hardcode it as plain `mailto:` text in HTML, and don't add it to other pages.
 
-**Where things live:** the roadmap and status docs (`claude/roadmap-2026-08.md`, `claude/orisod-status-2026-11-17.md`) are in the Claude project, not in this repository; the repository's own `claude/` folder holds only `reference/` and is excluded from the published site (see **Published files**), and `docs/` is gitignored.
+**Where things live:** the roadmap and status docs (`claude/roadmap-2026-08.md`, `claude/orisod-status-2026-11-17.md`) are in the Claude project, not in this repository; the repository's own `claude/` folder holds `reference/` and the four Orisod 2.0 design documents (`claude/orisod-2-*.md`), and is excluded from the published site (see **Published files**), and `docs/` is gitignored.
 
 ## Topic files (`.claude/docs/`)
 
