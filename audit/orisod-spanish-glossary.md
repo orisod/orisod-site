@@ -17,10 +17,10 @@ Este documento define la voz y la terminología recomendadas para todo el conten
 
 | Inglés | Forma oficial en español | Evitar |
 |---|---|---|
-| All Tools | Todas las herramientas | Todas las Herramientas |
-| Image Tools | Herramientas de imagen | Herramientas de Imagen |
-| PDF Tools | Herramientas PDF | PDFs, Herramientas de PDF |
-| Utility Tools | Utilidades | Herramientas de Utilidad |
+| All tools | Todas las herramientas | Todas las Herramientas |
+| Image tools | Herramientas de imagen | Herramientas de Imagen |
+| PDF tools | Herramientas de PDF | PDFs, Herramientas PDF |
+| Utilities | Utilidades | Herramientas de Utilidad |
 | Blog | Blog | — |
 | About | Acerca de / Acerca de Orisod | Sobre nosotros, cuando no corresponda |
 | Privacy Policy | Política de privacidad | Política de Privacidad |
@@ -31,7 +31,7 @@ Los contadores del catálogo son funcionales y se mantienen: “Todas (44)”, �
 
 | Concepto | Forma recomendada | Nota de uso |
 |---|---|---|
-| tool | herramienta | “Utilidad” solo para la categoría Utility Tools. |
+| tool | herramienta | “Utilidad” solo para la categoría Utilities. |
 | toolkit | kit de herramientas | Comunica amplitud sin anunciar una cifra fija. |
 | converter | convertidor | Forma oficial en nombres de herramientas. “Conversor” se admite en prosa si resulta más fluido. |
 | convert | convertir | — |
