@@ -13,7 +13,7 @@ page's theme).
   (wired into the site) and the 18 Phase 10 planned tools (stored ahead of time, not
   wired into any page yet since those pages don't exist).
 - `assets/icons/actions/*.svg` — 11 reusable generic icons for any tool that isn't
-  one of the 62 above, plus one (`wrench.svg`) used as the Utility Tools category-header
+  one of the 62 above, plus one (`wrench.svg`) used as the Utilities category-header
   glyph on the homepage and `/tools` catalog. Not tied to a specific tool.
 
 ## How the color/theme wiring works
