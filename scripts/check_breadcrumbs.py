@@ -8,7 +8,7 @@ every copy correct, in both languages:
 - Tool pages:  Home / <Category> / <the page's H1>, where the category link is
   /tools/#image|pdf|utility and must match the tool's section on /tools.
   The one exception is the Hebrew calendar generator, which is deliberately
-  not in the /tools catalog: Home / Utility Tools / <Calendar generator's H1> /
+  not in the /tools catalog: Home / Utilities / <Calendar generator's H1> /
   <its H1>, with Calendar generator as a link.
 - Blog posts:  Home / Blog / <a short label>, written by hand (at most
   MAX_POST_LABEL characters), not the full post title.
@@ -33,8 +33,8 @@ NOT_TOOLS = {"about", "privacy", "support", "contact", "faq", "tools", "blog", "
 DOMAIN = "https://orisod.com"
 MAX_POST_LABEL = 40
 TEXT = {
-    "en": {"home": "Home", "blog": "Blog", "cats": {"image": "Image Tools", "pdf": "PDF Tools", "utility": "Utility Tools"}},
-    "es": {"home": "Inicio", "blog": "Blog", "cats": {"image": "Herramientas de imagen", "pdf": "Herramientas PDF", "utility": "Utilidades"}},
+    "en": {"home": "Home", "blog": "Blog", "cats": {"image": "Image tools", "pdf": "PDF tools", "utility": "Utilities"}},
+    "es": {"home": "Inicio", "blog": "Blog", "cats": {"image": "Herramientas de imagen", "pdf": "Herramientas de PDF", "utility": "Utilidades"}},
 }
 PREFIX = {"en": "/", "es": "/es/"}
 # Tools that are deliberately left out of the /tools catalog, with their parent tool.

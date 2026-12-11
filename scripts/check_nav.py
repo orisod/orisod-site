@@ -18,7 +18,7 @@ This check is the guardrail that keeps every copy consistent:
    language.
 4. Current page: marked with aria-current="page" in the menu, never with a
    capsule. Only the blog index marks "Blog", and only /tools marks a tools
-   link (statically "All Tools"; its filter pills move the mark). Every other
+   link (statically "All tools"; its filter pills move the mark). Every other
    page marks nothing.
 5. Search icon: on the homepages it scrolls to the hero search, on /tools it
    focuses that page's search box (data-search-target="toolSearch"); on both

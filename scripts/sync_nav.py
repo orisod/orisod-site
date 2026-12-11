@@ -27,7 +27,7 @@ regions are written with the page's own line endings.
 What the script works out per page:
   - language: a page under es/ is Spanish (strings, /es/ links, /es/tools/ cards)
   - the language switch: the same page in the other language (/x/ <-> /es/x/)
-  - the current item: aria-current="page" on "All Tools" on /tools and on "Blog" on
+  - the current item: aria-current="page" on "All tools" on /tools and on "Blog" on
     the blog index (PAGE_SETTINGS), nowhere else
   - the search icon: on the homepages and /tools it brings the page's own search box
     into view (data-search-target, plus data-search-watch on the homepages, whose
