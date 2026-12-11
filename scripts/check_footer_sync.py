@@ -14,6 +14,8 @@ This check (CI: check-footer-sync) fails on:
   come before it), the head region not in <head> right after the theme script; a page without the head region (the
   script that collapses the strip before the first frame) is out of date
 - a page without the generated footer (every page carries it; a new page needs it too)
+- a page whose <meta charset="utf-8"> is missing from <head> or ends past its first 1024 bytes (counted as
+  published: LF, UTF-8), where browsers stop looking for it; the OK line prints the smallest margin
 - a page that still has an old footer (class site-footer or footer-*) or a second <footer>, its footer inside
   <main> or not right after it, .site-footer / .footer-* selectors in its CSS, or anything visible after the footer
   (only scripts, comments and Calendar generator's hidden dialog may follow it)
