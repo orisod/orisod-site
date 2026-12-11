@@ -57,10 +57,10 @@
   --o-space-7:48px;
   --o-space-8:64px;
 
-  /* Motion: animate only opacity and transform (and the tool frame height). */
-  --o-duration-fast:120ms;
-  --o-duration-base:200ms;
-  --o-duration-slow:320ms;
+  /* Motion: animate only opacity and transform (and the tool frame height). Two durations only (owner, 2026-11-15):
+     fast for small changes (hover, focus, a switch), slow for large ones (the frame, panels), one curve. */
+  --o-duration-fast:150ms;
+  --o-duration-slow:300ms;
   --o-ease:cubic-bezier(.2,.8,.2,1);
 }
 
@@ -86,7 +86,6 @@
 @media (prefers-reduced-motion: reduce){
   :root{
     --o-duration-fast:0ms;
-    --o-duration-base:0ms;
     --o-duration-slow:0ms;
   }
 }
@@ -142,7 +141,7 @@
 /* Related tools tiles: always four, 2 x 2, the category icon on top and the tool's name below. The tint and the hover
    border take the category colour. The markup comes from scripts/sync_related_cards.py. */
 .o-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--o-space-3);}
-.o-tile{--o-cat:var(--o-accent);display:flex;flex-direction:column;align-items:flex-start;gap:var(--o-space-3);min-height:128px;padding:var(--o-space-4);background:var(--o-elevated);border:1px solid var(--o-border);border-radius:14px;color:var(--o-text);text-decoration:none;transition:transform var(--o-duration-base) var(--o-ease), border-color var(--o-duration-base) var(--o-ease);}
+.o-tile{--o-cat:var(--o-accent);display:flex;flex-direction:column;align-items:flex-start;gap:var(--o-space-3);min-height:128px;padding:var(--o-space-4);background:var(--o-elevated);border:1px solid var(--o-border);border-radius:14px;color:var(--o-text);text-decoration:none;transition:transform var(--o-duration-fast) var(--o-ease), border-color var(--o-duration-fast) var(--o-ease);}
 .o-tile:has(> .cat-pdf){--o-cat:var(--o-cat-pdf);}
 .o-tile:has(> .cat-image){--o-cat:var(--o-cat-image);}
 .o-tile:has(> .cat-utility){--o-cat:var(--o-cat-utility);}
@@ -154,7 +153,7 @@
 
 /* Buttons: 48px, radius 12. Primary (accent, white text), secondary (outlined), ghost; disabled; a visible focus
    ring; pressing scales to 0.97. */
-.o-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:var(--o-space-2);min-height:48px;margin:0;padding:0 20px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--o-text);font-family:inherit;font-size:15px;font-weight:600;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer;filter:none;opacity:1;transition:transform var(--o-duration-fast) var(--o-ease), background-color var(--o-duration-base) var(--o-ease), border-color var(--o-duration-base) var(--o-ease);}
+.o-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:var(--o-space-2);min-height:48px;margin:0;padding:0 20px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--o-text);font-family:inherit;font-size:15px;font-weight:600;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer;filter:none;opacity:1;transition:transform var(--o-duration-fast) var(--o-ease), background-color var(--o-duration-fast) var(--o-ease), border-color var(--o-duration-fast) var(--o-ease);}
 .o-btn .o-icon{width:18px;height:18px;}
 .o-btn-primary{background:var(--o-accent);border-color:var(--o-accent);color:#ffffff;}
 .o-btn-primary:hover:not(:disabled){background:var(--o-accent-hover);border-color:var(--o-accent-hover);}

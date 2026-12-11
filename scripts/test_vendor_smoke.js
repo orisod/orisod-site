@@ -1044,7 +1044,7 @@ function expectFaq(f) {
 function expectIndicator(closed, open) {
   expect(closed && open && closed !== open, `the open/closed indicator doesn't change (${closed} / ${open})`);
 }
-// The page frame (.o-frame-top) animates its height for 320 ms when its content grows or shrinks by 24 px or more, and
+// The page frame (.o-frame-top) animates its height for 300 ms when its content grows or shrinks by 24 px or more, and
 // while it does (class o-resizing) it has overflow hidden, which also clips anything inside it that is too wide. A
 // sideways-scroll reading taken then shows no overflow even when there is some. So wait until the frame has settled:
 // no o-resizing and the same height before and after 100 ms and an animation frame, read in the same tick as the
@@ -1727,12 +1727,12 @@ async function themeToggleCheck(page, lang, { noJs = false } = {}) {
   });
   const start = await read();
   await page.click("#themeToggle");
-  await page.waitForTimeout(400); // the nav's colour transitions (0.2 s) end before measuring
+  await page.waitForTimeout(400); // the nav's colour transitions (150 ms) end before measuring
   const light = await read();
   await page.reload({ waitUntil: "load" });
   const reloaded = await read();
   await page.click("#themeToggle");
-  await page.waitForTimeout(400); // the nav's colour transitions (0.2 s) end before measuring
+  await page.waitForTimeout(400); // the nav's colour transitions (150 ms) end before measuring
   const dark = await read();
   await page.click("#navMenuBtn");
   const menuIcons = await page.evaluate(() => [...document.querySelectorAll("#navMenu > a.menu-item .icon-box svg")].map((s) => {
@@ -2861,7 +2861,7 @@ function expectCollapse(samples, full) {
   expect(samples[0][1] >= full - 1 && !samples[0][2], `the strip jumped at the click (${JSON.stringify(samples[0])})`);
   expect(mid.length >= 3, `the strip didn't animate (${mid.length} frames between ${full}px and 0)`);
   expect(samples.every(([, h, hidden]) => !hidden || h <= 1), "the strip's content was hidden before it had collapsed");
-  expect(!!first && first[0] >= 250 && first[0] <= 550, `the content was hidden at ${first && first[0]} ms, not after the ~320 ms collapse`);
+  expect(!!first && first[0] >= 250 && first[0] <= 550, `the content was hidden at ${first && first[0]} ms, not after the ~300 ms collapse`);
   for (let i = 1; i < samples.length; i++) expect(samples[i][1] <= samples[i - 1][1] + 1, "the strip grew while collapsing");
 }
 // Tab stops through the footer from a probe at the end of <main>: what each stop is, in order.
@@ -5733,7 +5733,8 @@ const CASES = [
           loaded: [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Inter" && f.status === "loaded"),
           width: { inter: probe("var(--o-font-sans)"), arial: probe("Arial") },
           tokens: { bg: root.getPropertyValue("--o-bg").trim(), link: root.getPropertyValue("--o-link").trim(),
-            space: root.getPropertyValue("--o-space-5").trim(), base: root.getPropertyValue("--o-duration-base").trim(),
+            space: root.getPropertyValue("--o-space-5").trim(), fast: root.getPropertyValue("--o-duration-fast").trim(),
+            slow: root.getPropertyValue("--o-duration-slow").trim(), base: root.getPropertyValue("--o-duration-base").trim(),
             ease: root.getPropertyValue("--o-ease").trim() },
           // The page's own variables are still its own (the tokens are additive for now).
           own: { bg: root.getPropertyValue("--bg").trim(), card: root.getPropertyValue("--card-bg").trim() },
@@ -5754,8 +5755,9 @@ const CASES = [
       const expectTokens = (d, l, r) => {
         expect(d.tokens.bg === "#0b0f1a" && d.tokens.link === "#7aa7ff", `dark tokens are ${JSON.stringify(d.tokens)}`);
         expect(l.tokens.bg === "#f5f7fb" && l.tokens.link === "#1d4ed8", `light tokens are ${JSON.stringify(l.tokens)}`);
-        expect(d.tokens.space === "24px" && d.tokens.base === "200ms" && d.tokens.ease === "cubic-bezier(.2,.8,.2,1)", `spacing and motion tokens are ${JSON.stringify(d.tokens)}`);
-        expect(r.tokens.base === "0ms", `under reduced motion --o-duration-base is ${r.tokens.base}, not 0ms`);
+        // Two durations only (owner, 2026-11-15): 150 ms for small changes, 300 ms for large ones, one curve; no third token.
+        expect(d.tokens.space === "24px" && d.tokens.fast === "150ms" && d.tokens.slow === "300ms" && d.tokens.base === "" && d.tokens.ease === "cubic-bezier(.2,.8,.2,1)", `spacing and motion tokens are ${JSON.stringify(d.tokens)}`);
+        expect(r.tokens.fast === "0ms" && r.tokens.slow === "0ms", `under reduced motion --o-duration-fast is ${r.tokens.fast} and --o-duration-slow ${r.tokens.slow}, not 0ms`);
         expect(d.own.bg === "#0b0f1a" && d.own.card === "#111827", `the page's own --bg/--card-bg changed to ${JSON.stringify(d.own)}`);
       };
       expectInter(dark);
@@ -5766,7 +5768,9 @@ const CASES = [
         [mustFail("an Arial body", () => expectInter({ ...dark, fonts: { ...dark.fonts, body: "Arial, Helvetica, sans-serif" } })),
           mustFail("Inter never drawing", () => expectInter({ ...dark, width: { inter: 500, arial: 500 } })),
           mustFail("light theme left on dark tokens", () => expectTokens(dark, dark, reduced)),
-          mustFail("motion not instant under reduced motion", () => expectTokens(dark, light, dark))].join("; ");
+          mustFail("motion not instant under reduced motion", () => expectTokens(dark, light, dark)),
+          mustFail("a third duration token", () => expectTokens({ ...dark, tokens: { ...dark.tokens, base: "200ms" } }, light, reduced)),
+          mustFail("the old 320 ms slow token", () => expectTokens({ ...dark, tokens: { ...dark.tokens, slow: "320ms" } }, light, reduced))].join("; ");
     },
   },
   {
@@ -6083,7 +6087,7 @@ const CASES = [
       await page.keyboard.press("Enter");
       const afterEnter = await page.evaluate(() => ({ open: document.querySelector("details.more").open, arrow: getComputedStyle(document.querySelector("details.more > summary"), "::before").transform }));
       expect(afterEnter.open, "Enter on the summary didn't open the block");
-      // The arrow turns with a 0.2 s transition: read it once that's over.
+      // The arrow turns with a 300 ms transition: read it once that's over.
       await page.waitForTimeout(400);
       afterEnter.arrow = await page.evaluate(() => getComputedStyle(document.querySelector("details.more > summary"), "::before").transform);
       expectIndicator(closed.arrow, afterEnter.arrow);
@@ -6241,13 +6245,13 @@ const CASES = [
       await page.click("#shareMenu > summary");
       expect((await waShareState(page)).open, "a click on the summary didn't open the list again");
       await page.mouse.move(0, 0);
-      // The lit state: 320 ms (the page frame's motion token) normally, none under reduced motion.
+      // The lit state: 300 ms (the page frame's slow motion token) normally, none under reduced motion.
       const telegram = '#shareList a[data-share="telegram"]';
       const normalMotion = (await waShareColours(page, telegram)).transition;
       await page.emulateMedia({ reducedMotion: "reduce" });
       const reducedMotion = (await waShareColours(page, telegram)).transition;
       await page.emulateMedia({ reducedMotion: "no-preference" });
-      const expectMotion = (normal, reduced) => expect(/^0\.32s/.test(normal) && reduced.split(",").every((d) => parseFloat(d) === 0), `transition ${normal}, under reduced motion ${reduced}`);
+      const expectMotion = (normal, reduced) => expect(/^0\.3s/.test(normal) && reduced.split(",").every((d) => parseFloat(d) === 0), `transition ${normal}, under reduced motion ${reduced}`);
       expectMotion(normalMotion, reducedMotion);
       // Both themes, measured without the halo: plain, hovered (lit), focused (lit, with the unchanged solid ring).
       await page.addStyleTag({ content: "*{transition:none !important}" });
@@ -6361,7 +6365,7 @@ const CASES = [
           mustFail("a faint lit icon", () => expectShareColours({ ...litDark, icon: [150, 180, 250] }, "test", WA_SHARE_LIT)),
           mustFail("a lit circle too close to the page", () => expectShareColours({ ...litDark, page: [70, 110, 200] }, "test", WA_SHARE_LIT)),
           mustFail("a changed focus ring", () => expectShareRing({ ...litDark, ring: { ...WA_SHARE_RING, style: "dotted" } }, "test")),
-          mustFail("a transition under reduced motion", () => expectMotion(normalMotion, "0.32s, 0.32s")),
+          mustFail("a transition under reduced motion", () => expectMotion(normalMotion, "0.3s, 0.3s")),
           mustFail("a hover style under (hover: none)", () => expectNoHoverStyle({ ...noHover, fill: WA_SHARE_LIT }))].join("; ");
     },
   },
