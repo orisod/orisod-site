@@ -151,42 +151,43 @@
 .o-tiles .o-tile .icon-box svg{display:block;width:24px;height:24px;}
 .o-tile-name{font-size:15px;font-weight:600;line-height:1.35;}
 
-/* Tilt cards: the 3D tilt with gears (claude/orisod-2-motion-and-cards.md, "Card effect spec"), for every card that
-   offers a choice of tool; the Related tools tiles are the first. Markup: <div class="o-pr"><a class="o-cd ...">, the
-   card's content, then <span class="o-gears" aria-hidden="true"> holding the gears <svg> (source:
-   assets/cards/gears.svg, copied by the card's generator; for the tiles, scripts/sync_related_cards.py). The wrapper
-   holds the perspective and takes the hover, so the card doesn't flicker when its edge turns away from the pointer; the
-   card may overlap its neighbours (the turned one comes on top). The card stays flat inside (transform-style:flat):
-   with preserve-3d, Chrome drew its text and icon blurred once turned, so its content isn't lifted in Z. The gears, as
-   in the approved mockup: large, at 62% of the card's width, 8px past its right edge and 10px past its bottom, on a
-   flat layer clipped to the card and painted behind its content (they may pass behind the name; the icon and the name
-   stay on top); hidden at rest, 70% on hover or focus (300ms fade), turning only then. Cards are at least 150px tall.
-   Only where a pointer can hover and wider than 560px: on touch screens and phones the card is a plain tile.
-   Reduced motion: no tilt and no turning (the gears show still; the hover border stays). */
+/* Tilt cards: the 3D tilt with gears (claude/orisod-2-motion-and-cards.md, "Card effect spec"), as in the approved Home
+   mockup (prototypes/home-2.0/index.html), for every card that offers a choice of tool; the Related tools tiles are the
+   first. Markup: <div class="o-pr"><a class="o-cd ...">, the card's content, then <span class="o-gears"
+   aria-hidden="true"> holding the gears <svg> (source: assets/cards/gears.svg, copied by the card's generator; for the
+   tiles, scripts/sync_related_cards.py). The wrapper holds the perspective and takes the hover, so the card doesn't
+   flicker when its edge turns away from the pointer; the card may overlap its neighbours (the turned one comes on top).
+   The card keeps its 3D (preserve-3d) and its layers lift in Z: icon 34px, name 22px, description 14px (.o-cd-desc, for
+   cards that have one); the turned text is slightly soft, accepted for the depth. The gears: outline, at 62% of the
+   card's width, 8px past its right edge and 10px past its bottom, on a flat layer clipped to the card and behind its
+   content; hidden at rest, 70% on hover or focus (300ms fade), both turning once in 5s (the small one backwards), only
+   then. Cards are at least 150px tall. Only where a pointer can hover and wider than 560px: on touch screens and phones
+   the card is a plain tile. Reduced motion: no tilt, no lift and no turning (the gears show still; the border and
+   shadow stay). */
 .o-pr{position:relative;display:grid;perspective:900px;}
 .o-pr:hover, .o-pr:focus-within{z-index:3;}
-.o-cd{position:relative;transform-style:flat;}
+.o-cd{position:relative;transform-style:preserve-3d;}
 .o-cd > .icon-box, .o-cd > .o-tile-name{position:relative;z-index:1;}
 .o-gears{display:none;}
 @media (min-width:561px){.o-cd{min-height:150px;}}
 @media (hover:hover) and (min-width:561px){
-  .o-cd::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 18px 36px -14px rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity var(--o-duration-fast) var(--o-ease);}
-  :root[data-theme="light"] .o-cd::before{box-shadow:0 18px 36px -14px rgba(15,23,42,.28);}
-  .o-pr:hover .o-cd, .o-pr:focus-within .o-cd{border-color:var(--o-cat);}
-  .o-pr:hover .o-cd::before, .o-pr:focus-within .o-cd::before{opacity:1;}
+  .o-pr:hover .o-cd, .o-pr:focus-within .o-cd{transform:none;border-color:var(--o-cat);box-shadow:0 22px 34px -14px rgba(0,0,0,.6);}
   .o-gears{display:block;position:absolute;inset:0;z-index:0;overflow:hidden;border-radius:inherit;pointer-events:none;}
   .o-gears svg{position:absolute;right:-8px;bottom:-10px;display:block;width:62%;height:auto;aspect-ratio:200 / 140;color:var(--o-cat);opacity:0;transition:opacity var(--o-duration-slow) var(--o-ease);}
   .o-pr:hover .o-gears svg, .o-pr:focus-within .o-gears svg{opacity:.7;}
 }
 @media (hover:hover) and (min-width:561px) and (prefers-reduced-motion:no-preference){
-  .o-cd{transition:transform var(--o-duration-slow) var(--o-ease), border-color var(--o-duration-fast) var(--o-ease);}
+  .o-cd{transition:transform var(--o-duration-slow) var(--o-ease), border-color var(--o-duration-fast) var(--o-ease), box-shadow var(--o-duration-slow) var(--o-ease);}
   .o-pr:hover .o-cd, .o-pr:focus-within .o-cd{transform:rotate3d(.5,1,0,24deg);}
-  .o-gear-a, .o-gear-b{transform-box:fill-box;transform-origin:center;animation:o-gear-turn 5s linear infinite paused;}
-  .o-gear-b{animation-name:o-gear-turn-back;}
+  .o-cd > .icon-box, .o-cd > .o-tile-name, .o-cd > .o-cd-desc{transition:transform var(--o-duration-slow) var(--o-ease);}
+  .o-pr:hover .o-cd > .icon-box, .o-pr:focus-within .o-cd > .icon-box{transform:translateZ(34px);}
+  .o-pr:hover .o-cd > .o-tile-name, .o-pr:focus-within .o-cd > .o-tile-name{transform:translateZ(22px);}
+  .o-pr:hover .o-cd > .o-cd-desc, .o-pr:focus-within .o-cd > .o-cd-desc{transform:translateZ(14px);}
+  .o-gear-a, .o-gear-b{animation:o-gear-turn 5s linear infinite paused;}
+  .o-gear-b{animation-direction:reverse;}
   .o-pr:hover .o-gear-a, .o-pr:hover .o-gear-b, .o-pr:focus-within .o-gear-a, .o-pr:focus-within .o-gear-b{animation-play-state:running;}
 }
 @keyframes o-gear-turn{to{transform:rotate(360deg);}}
-@keyframes o-gear-turn-back{to{transform:rotate(-540deg);}}
 
 /* Buttons: 48px, radius 12. Primary (accent, white text), secondary (outlined), ghost; disabled; a visible focus
    ring; pressing scales to 0.97. */

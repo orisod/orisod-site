@@ -1944,9 +1944,10 @@ async function frameCommon(page, lang) {
 // ----- Tilt cards: the Related tools tiles of the frame pages (claude/orisod-2-motion-and-cards.md, "Card effect spec") -----
 const TILT = "rotate3d(.5,1,0,24deg)";
 // Every tile's state: how far its transform is from the spec's turn (and whether it turns at all), whether the card
-// stays flat inside (transform-style flat, its icon and name not lifted in Z: with preserve-3d Chrome drew them blurred),
-// its height, the wrapper's z-index, the border and category colours, the focus ring, and the gears (the layer's display,
-// the gears' opacity, set on the <svg> as in the mockup, and their animations).
+// keeps its 3D (transform-style preserve-3d, so its icon and name lift in Z), the lifts, its height, the wrapper's
+// z-index, the border and category colours, the shadow, the focus ring, and the gears (the layer's display, the gears'
+// opacity, set on the <svg> as in the mockup, their outline: fill and stroke width of every path and circle, and their
+// animations).
 const tiltState = (page) => page.evaluate((tilt) => {
   const want = new DOMMatrix(tilt);
   const matrix = (v) => new DOMMatrix(v === "none" ? "matrix(1,0,0,1,0,0)" : v);
@@ -1956,11 +1957,12 @@ const tiltState = (page) => page.evaluate((tilt) => {
     const anims = g.getAnimations({ subtree: true }).filter((a) => (a.animationName || "").startsWith("o-gear"));
     return { href: card.getAttribute("href"), name: card.querySelector(".o-tile-name").textContent.trim(),
       off: Math.max(...["m11", "m12", "m13", "m21", "m22", "m23", "m31", "m32", "m33"].map((k) => Math.abs(m[k] - want[k]))), turned: !m.is2D,
-      flat: cs.transformStyle === "flat", height: card.offsetHeight,
+      preserve: cs.transformStyle === "preserve-3d", height: card.offsetHeight, shadow: cs.boxShadow,
       iconZ: matrix(getComputedStyle(card.querySelector(".icon-box")).transform).m43, nameZ: matrix(getComputedStyle(card.querySelector(".o-tile-name")).transform).m43,
       zIndex: getComputedStyle(pr).zIndex, border: cs.borderTopColor, cat: getComputedStyle(card.querySelector(".icon-box")).color,
       ring: `${cs.outlineStyle} ${cs.outlineWidth}`, focused: document.activeElement === card,
-      gears: { display: gs.display, opacity: Number(getComputedStyle(g.querySelector("svg")).opacity), running: anims.filter((a) => a.playState === "running").length, anims: anims.length } };
+      gears: { display: gs.display, opacity: Number(getComputedStyle(g.querySelector("svg")).opacity), running: anims.filter((a) => a.playState === "running").length, anims: anims.length,
+        outline: [...g.querySelectorAll("path, circle")].map((e) => `${getComputedStyle(e).fill}/${getComputedStyle(e).strokeWidth}`).join(" ") } };
   });
 }, TILT);
 // One tile's boxes on screen, with its gears held at the start of their turn (a turning path's box is the box of its
@@ -1991,11 +1993,12 @@ const tiltBoxes = (page, i) => page.evaluate((i) => {
 }, i);
 const overlap = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
 function expectTurned(s, what) {
-  expect(s.off < 0.001 && s.turned && s.flat && Math.abs(s.iconZ) < 0.01 && Math.abs(s.nameZ) < 0.01 && s.zIndex === "3" && s.border === s.cat && s.height >= 150,
-    `${what}: tile ${s.href} is ${s.off} away from ${TILT} (turned ${s.turned}), flat ${s.flat}, icon at ${s.iconZ} px and name at ${s.nameZ} px in Z, ` +
-    `z-index ${s.zIndex}, border ${s.border} (category ${s.cat}), ${s.height} px tall`);
-  expect(s.gears.display === "block" && Math.abs(s.gears.opacity - 0.7) < 0.001 && s.gears.anims === 2 && s.gears.running === 2,
-    `${what}: tile ${s.href} gears ${JSON.stringify(s.gears)}, not shown at 70% with both turning`);
+  expect(s.off < 0.001 && s.turned && s.preserve && Math.abs(s.iconZ - 34) < 0.01 && Math.abs(s.nameZ - 22) < 0.01 && s.zIndex === "3" && s.border === s.cat &&
+    s.shadow === "rgba(0, 0, 0, 0.6) 0px 22px 34px -14px" && s.height >= 150,
+    `${what}: tile ${s.href} is ${s.off} away from ${TILT} (turned ${s.turned}), preserve-3d ${s.preserve}, icon lifted ${s.iconZ} px and name ${s.nameZ} px, ` +
+    `z-index ${s.zIndex}, border ${s.border} (category ${s.cat}), shadow ${s.shadow}, ${s.height} px tall`);
+  expect(s.gears.display === "block" && Math.abs(s.gears.opacity - 0.7) < 0.001 && s.gears.anims === 2 && s.gears.running === 2 && s.gears.outline === "none/2px none/2px none/2px none/2px",
+    `${what}: tile ${s.href} gears ${JSON.stringify(s.gears)}, not shown at 70% as outlines (fill none, stroke 2px) with both turning`);
 }
 function expectAtRest(s, what) {
   expect(!s.turned && s.zIndex !== "3" && s.gears.opacity === 0 && s.gears.running === 0, `${what}: tile ${s.href} at rest: turned ${s.turned}, z-index ${s.zIndex}, gears ${JSON.stringify(s.gears)}`);
@@ -2006,15 +2009,15 @@ function expectFlat(s, what, gearsShown) {
     `${what}: tile ${s.href} turned ${s.turned}, layers at ${s.iconZ}/${s.nameZ} px, ${s.gears.running} gears turning`);
   expect(gearsShown ? s.gears.display === "block" : s.gears.display === "none", `${what}: tile ${s.href} gears ${JSON.stringify(s.gears)}`);
 }
-// The mockup's gears: both large and almost whole in the lower right (the big one at least 60% shown, the small one 90%,
-// cut only by the card's edge), inside the card, never over the icon, and painted behind the content: the gears' layer
+// The mockup's gears: both in the lower right, cut only by the card's edge (the small one at least 90% shown, the big one
+// at least 50%: the mockup's fixed 8 px and 10 px overhang cuts more of it on the narrowest tiles, 110 px wide at 640 px), inside the card, never over the icon, and painted behind the content: the gears' layer
 // at z-index 0, the icon and the name positioned above it (the name may pass in front of the gears; that's intended).
 function expectGearsShown(b, what) {
   const inside = b.gears.every((g) => g.l >= b.card.l - 0.5 && g.r <= b.card.r + 0.5 && g.t >= b.card.t - 0.5 && g.b <= b.card.b + 0.5);
   const lowerRight = b.gears.every((g) => (g.l + g.r) / 2 > (b.card.l + b.card.r) / 2 && (g.t + g.b) / 2 > (b.card.t + b.card.b) / 2);
   const icon = b.gears.reduce((x, g) => x + overlap(g, b.icon), 0);
   const behind = b.order.gears === 0 && b.order.icon >= 1 && b.order.name >= 1;
-  expect(b.gears.length === 2 && b.gears[0].shown >= 0.6 && b.gears[1].shown >= 0.9 && b.gears[0].h >= 25 && inside && lowerRight && icon === 0 && behind,
+  expect(b.gears.length === 2 && b.gears[0].shown >= 0.5 && b.gears[1].shown >= 0.9 && b.gears[0].h >= 25 && inside && lowerRight && icon === 0 && behind,
     `${what}: gears shown ${b.gears.map((g) => g.shown.toFixed(2)).join("/")}, big ${b.gears[0]?.h.toFixed(1)} px, inside ${inside}, lower right ${lowerRight}, ` +
     `${icon.toFixed(1)} px² over the icon, paint order ${JSON.stringify(b.order)}`);
 }
@@ -2033,7 +2036,7 @@ async function tiltCards(page, lang, path) {
     expect(n === 1, `no link named exactly "${s.name}" in Related tools (${n})`);
   }
   out.push(`4 tiles at rest (flat, gears hidden and still), each a link named only "${rest.map((s) => s.name).join('", "')}"`);
-  // Hover: the card turns (flat inside), its wrapper comes on top, the gears show at 70% and turn; they move.
+  // Hover: the card turns (its icon and name lifted), its wrapper comes on top, the gears show at 70% and turn; they move.
   for (let i = 0; i < 4; i++) {
     await page.hover(`.related-aside .o-pr >> nth=${i}`);
     await page.waitForTimeout(450);
@@ -2048,7 +2051,7 @@ async function tiltCards(page, lang, path) {
   await page.mouse.move(0, 0);
   await page.waitForTimeout(450);
   (await tiltState(page)).forEach((s) => expectAtRest(s, "after the pointer leaves"));
-  out.push("hover turns each tile (rotate3d(.5,1,0,24deg), flat inside, 150 px or taller, z-index 3, category border), gears at 70% and turning; back at rest after");
+  out.push("hover turns each tile (rotate3d(.5,1,0,24deg), preserve-3d, icon 34 px and name 22 px up, 150 px or taller, z-index 3, category border, the mockup's shadow), outline gears at 70% and turning; back at rest after");
   // Keyboard: Tab from the guide link reaches the four tiles in order, each turned with its ring.
   await page.focus(".o-guide a");
   const order = [];
@@ -2082,7 +2085,7 @@ async function tiltCards(page, lang, path) {
     }
     await page.reload();
   }
-  out.push(`gears almost whole in the lower right of ${checked} turned tiles (big one ${big.toFixed(1)} px or more, at least ${(least * 100).toFixed(0)}% shown; small one whole), behind the icon and the name, never over the icon`);
+  out.push(`gears in the lower right of ${checked} turned tiles (big one ${big.toFixed(1)} px or more, at least ${(least * 100).toFixed(0)}% shown; small one whole), behind the icon and the name, never over the icon`);
   // Reduced motion: no tilt, the gears show still; the border stays.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -2131,7 +2134,8 @@ async function tiltCards(page, lang, path) {
   return out.join("; ") + "; " + [
     mustFail("a tile that doesn't turn on hover", () => expectTurned({ ...sample, off: 0.4, turned: false }, "test")),
     mustFail("gears still while hovered", () => expectTurned({ ...sample, gears: { ...sample.gears, running: 0 } }, "test")),
-    mustFail("a lifted layer (preserve-3d back)", () => expectTurned({ ...sample, flat: false, iconZ: 34 }, "test")),
+    mustFail("a card without its lift (flat inside)", () => expectTurned({ ...sample, preserve: false, iconZ: 0, nameZ: 0 }, "test")),
+    mustFail("filled gears", () => expectTurned({ ...sample, gears: { ...sample.gears, outline: sample.gears.outline.replace(/none/g, "rgb(251, 146, 60)") } }, "test")),
     mustFail("a tile under 150 px", () => expectTurned({ ...sample, height: 128 }, "test")),
     mustFail("gears shown at rest", () => expectAtRest({ ...sample, turned: false, zIndex: "auto", gears: { ...sample.gears, running: 0, opacity: 0.7 } }, "test")),
     mustFail("a tilt under reduced motion", () => expectFlat({ ...reduced, turned: true }, "test", true)),
