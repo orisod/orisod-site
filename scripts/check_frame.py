@@ -8,7 +8,10 @@ page, in English and in Spanish, must have, inside <main> and in this order:
     2. the frame: exactly one .o-frame-top holding one .o-frame-body (the tool);
     3. the bottom row: exactly one .o-row holding "How it works" (exactly one .how.o-panel, with its .o-steps list)
        and then Related tools (exactly one aside.related-aside.o-panel with exactly four a.o-tile, and no .o-tile
-       anywhere else on the page);
+       anywhere else on the page); each tile is a tilt card (the 3D tilt with gears, "Tilt cards" in
+       assets/css/orisod.css): an a.o-tile.o-cd that is the only child of a div.o-pr standing directly in the .o-tiles
+       grid, holding exactly one span.o-gears with aria-hidden="true" and its <svg> (no <title>); no .o-pr or
+       .o-gears anywhere else;
     4. Help and details: exactly one details.more.o-help, after the row.
 
 The page frame is copied by hand for now (only its CSS, tiles and icons are generated), so this check is what keeps
@@ -159,6 +162,32 @@ def structure(text):
     in_related = [t for t in tiles if related and t.inside(related)]
     if related and len(in_related) != 4:
         problems.append(f"{len(in_related)} a.o-tile in the Related tools block (want exactly 4)")
+
+    def children(parent):
+        return [e for e in els if e.parent is parent]
+
+    for tile in in_related:
+        name = tile.attrs.get("href", "?")
+        wrap = tile.parent
+        if not tile.has("o-cd"):
+            problems.append(f"tile {name} is not a tilt card (want a.o-tile.o-cd)")
+        if wrap is None or wrap.tag != "div" or not wrap.has("o-pr") or children(wrap) != [tile]:
+            problems.append(f"tile {name} is not the only child of a div.o-pr (the tilt card wrapper)")
+        elif not (wrap.parent is not None and wrap.parent.has("o-tiles")):
+            problems.append(f"the div.o-pr of tile {name} is not directly in the .o-tiles grid")
+        gears = [c for c in children(tile) if c.has("o-gears")]
+        if (len(gears) != 1 or gears[0].tag != "span" or gears[0].attrs.get("aria-hidden") != "true"
+                or not [c for c in children(gears[0]) if c.tag == "svg"]):
+            problems.append(f'tile {name} needs exactly one span.o-gears with aria-hidden="true" holding the gears <svg>')
+        elif [e for e in els if e.tag == "title" and e.inside(gears[0])]:
+            problems.append(f"the gears of tile {name} have a <title> (they are decorative)")
+    tile_set = set(map(id, in_related))
+    stray_wrap = find(lambda e: e.has("o-pr") and not [c for c in children(e) if id(c) in tile_set])
+    if stray_wrap:
+        problems.append(f"{len(stray_wrap)} .o-pr without a Related tools tile in it")
+    stray_gears = find(lambda e: e.has("o-gears") and not (e.parent is not None and id(e.parent) in tile_set))
+    if stray_gears:
+        problems.append(f"{len(stray_gears)} .o-gears outside a Related tools tile")
 
     order = [("the <h1>", h1), (".o-frame-top", top), (".how.o-panel", how), ("aside.related-aside", related),
              ("details.more.o-help", help_)]

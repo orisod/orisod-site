@@ -118,6 +118,10 @@ const OPEN_STATES = [
   // Merge PDF in the Orisod 2.0 page frame: two PDFs loaded (the file list with thumbnails, arrows and remove buttons,
   // the actions), and the "Help and details" block open.
   ...["/merge-pdf/", "/es/merge-pdf/"].flatMap((path) => ["merge files", "details"].map((open) => ({ path, open }))),
+  // The Related tools tiles of the frame pages are tilt cards: the first one hovered (turned, its gears showing) and the
+  // first one reached by Tab (turned, with its focus ring).
+  ...["/merge-pdf/", "/es/merge-pdf/", "/whatsapp-link-generator/", "/es/whatsapp-link-generator/"].flatMap((path) =>
+    ["tile hovered", "tile focused"].map((open) => ({ path, open }))),
   // The Contact form sent empty with "I want a reply" ticked: the email row shown and every field error and the error
   // line showing (nothing is posted: the fields are checked first).
   ...["/contact/", "/es/contact/"].map((path) => ({ path, open: "contact errors" })),
@@ -137,6 +141,18 @@ const TOOL_STATES = {
     return 'footer.o-footer .o-footer-switch[aria-checked="false"]';
   },
   details: async (page) => { await page.click("details.more > summary"); return "details.more[open]"; },
+  // A tilt card turned by the pointer (its gears at 70%) or by the keyboard (the guide link, then Tab to the first tile).
+  "tile hovered": async (page) => {
+    await page.hover(".related-aside .o-pr");
+    await page.waitForTimeout(400);
+    return ".related-aside .o-pr:hover .o-gears";
+  },
+  "tile focused": async (page) => {
+    await page.focus(".o-guide a");
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(400);
+    return ".related-aside .o-cd:focus-visible";
+  },
   "contact errors": async (page) => {
     await page.check("#contactReply");
     await page.click("#contactSend");
@@ -385,7 +401,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`OK: all ${results.length} pages passed axe-core in dark and light themes (${AXE_TAGS.join(", ")}), including ${OPEN_STATES.length} scans with the nav menu, search box or a category flyout open, or a tool state shown (the WhatsApp link generator's collapsed block, country list, filled form, emoji picker on each category, Share this tool list, tooltip and lit state, and generated QR code; Remove Blank Pages with pages checked, with nothing to save, its block and its share list; Merge PDF with files loaded and its block; the Contact form with its errors and email row shown; the footer's Highlights switch off on 10 pages); every error line is announced (role="alert").`);
+  console.log(`OK: all ${results.length} pages passed axe-core in dark and light themes (${AXE_TAGS.join(", ")}), including ${OPEN_STATES.length} scans with the nav menu, search box or a category flyout open, or a tool state shown (the WhatsApp link generator's collapsed block, country list, filled form, emoji picker on each category, Share this tool list, tooltip and lit state, and generated QR code; Remove Blank Pages with pages checked, with nothing to save, its block and its share list; Merge PDF with files loaded and its block; a Related tools tilt card hovered and focused on the four frame pages; the Contact form with its errors and email row shown; the footer's Highlights switch off on 10 pages); every error line is announced (role="alert").`);
   process.exit(0);
 }
 

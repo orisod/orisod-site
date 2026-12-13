@@ -20,7 +20,10 @@ MERGE, MERGE_ES = "merge-pdf/index.html", "es/merge-pdf/index.html"
 WA, WA_ES = "whatsapp-link-generator/index.html", "es/whatsapp-link-generator/index.html"
 PLAIN, PLAIN_ES = "compress-image/index.html", "es/compress-image/index.html"
 PAGES = (MERGE, MERGE_ES, WA, WA_ES, PLAIN, PLAIN_ES)
-TILE = re.compile(r'\n[ \t]*<a class="o-tile" href="[^"]*">.*?</a>', re.S)
+# A whole tile: the tilt card wrapper and the link inside it.
+TILE = re.compile(r'\n[ \t]*<div class="o-pr">\s*<a class="o-tile o-cd" href="[^"]*">.*?</a>\s*</div>', re.S)
+GEARS_OPEN = '<span class="o-gears" aria-hidden="true">'
+GEARS = re.compile(r'<span class="o-gears" aria-hidden="true">.*?</span>', re.S)
 HELP = re.compile(r'<details class="more o-help".*?</details>', re.S)
 
 
@@ -70,6 +73,39 @@ def tile_after_h1(t):
     return re.sub(r"(</h1>)", lambda m: m.group(1) + tile, t, count=1)
 
 
+def in_aside(change):
+    """Apply change to the Related tools <aside> only (the stylesheet's comment also names the tile markup)."""
+    def apply(t):
+        m = re.search(r'<aside class="related-aside o-panel".*?</aside>', t, re.S)
+        return t[:m.start()] + change(m.group(0)) + t[m.end():]
+    return apply
+
+
+def unwrap_tile(t):
+    tile = TILE.search(t)
+    link = re.search(r"<a .*?</a>", tile.group(0), re.S).group(0)
+    return t[:tile.start()] + "\n" + link + t[tile.end():]
+
+
+def wrap_wrapper(t):
+    tile = TILE.search(t)
+    return t[:tile.start()] + "\n<div>" + tile.group(0) + "</div>" + t[tile.end():]
+
+
+def drop_gears(t):
+    return GEARS.sub("", t, count=1)
+
+
+def gears_title(t):
+    i = t.index(GEARS_OPEN) + len(GEARS_OPEN)
+    j = t.index(">", i) + 1  # the end of the gears' <svg ...> tag
+    return t[:j] + "<title>Gears</title>" + t[j:]
+
+
+def after_h1(extra):
+    return lambda t: re.sub(r"(</h1>)", lambda m: m.group(1) + extra, t, count=1)
+
+
 def drop_one_step(t):
     return re.sub(r'(<ol class="o-steps">\s*<li>.*?</li>)\s*<li>.*?</li>', r"\1", t, count=1, flags=re.S)
 
@@ -88,7 +124,16 @@ CASES = [
     ("Help and details inside the row", (MERGE, lambda t: help_inside_row(t)), "details.more.o-help is inside the .o-row"),
     ("the Spanish twin not in the frame", (MERGE_ES, lambda t: re.sub(r'(?m)^<body class="o-frame">', "<body>", t, count=1)), "is in the page frame but es/merge-pdf/index.html isn't"),
     ("the Spanish twin missing", (MERGE_ES, "delete"), "its other-language page es/merge-pdf/index.html doesn't exist"),
-    ("the Spanish twin linking another tool", (WA_ES, lambda t: t.replace('<a class="o-tile" href="/es/exif-remover/"', '<a class="o-tile" href="/es/resize-image/"', 1)), "differ in their Related tools tiles"),
+    ("the Spanish twin linking another tool", (WA_ES, lambda t: t.replace('<a class="o-tile o-cd" href="/es/exif-remover/"', '<a class="o-tile o-cd" href="/es/resize-image/"', 1)), "differ in their Related tools tiles"),
+    ("a tile that isn't a tilt card (no .o-cd)", (MERGE, lambda t: t.replace('class="o-tile o-cd"', 'class="o-tile"', 1)), "is not a tilt card (want a.o-tile.o-cd)"),
+    ("a tile without its .o-pr wrapper", (WA, unwrap_tile), "is not the only child of a div.o-pr"),
+    ("a .o-pr wrapper holding something besides its tile", (MERGE_ES, in_aside(lambda t: t.replace('<div class="o-pr">', '<div class="o-pr"><span></span>', 1))), "is not the only child of a div.o-pr"),
+    ("a .o-pr wrapper not directly in the .o-tiles grid", (WA_ES, wrap_wrapper), "is not directly in the .o-tiles grid"),
+    ("a tile without its gears", (MERGE, in_aside(drop_gears)), 'needs exactly one span.o-gears with aria-hidden="true"'),
+    ("gears without aria-hidden", (WA, in_aside(lambda t: t.replace(GEARS_OPEN, '<span class="o-gears">', 1))), 'needs exactly one span.o-gears with aria-hidden="true"'),
+    ("gears with a <title>", (MERGE_ES, in_aside(gears_title)), "have a <title> (they are decorative)"),
+    ("gears outside a tile", (WA, after_h1(GEARS_OPEN + "<svg></svg></span>")), "1 .o-gears outside a Related tools tile"),
+    ("a .o-pr wrapper without a tile", (MERGE, after_h1('<div class="o-pr"></div>')), "1 .o-pr without a Related tools tile in it"),
     ("the Spanish twin with a step less", (WA_ES, drop_one_step), "differ in their How it works steps"),
     ("no <main> around the frame", (MERGE, lambda t: re.sub(r"(?m)^<main>", "<div>", t, count=1)), "0 <main> elements (want 1)"),
 ]

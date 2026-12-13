@@ -20,10 +20,17 @@ verify_new_content.py's card-sync check uses the same comparison.
 Pages with the Orisod 2.0 page frame (their <body> has the o-frame class) show
 Related tools as tiles instead: the icon-box and the tool's name, no
 description, always four. On those pages this script turns any related-card
-into a tile (<a class="o-tile">, the icon-box, <div class="o-tile-name">) and
-keeps each tile's icon and name equal to /tools; a frame page without exactly
-four is reported, and the script exits 1. Every other page is handled as
-before, byte for byte.
+into a tile and keeps each tile's icon and name equal to /tools; a frame page
+without exactly four is reported, and the script exits 1. Every other page is
+handled as before, byte for byte.
+
+A tile is a tilt card (the 3D tilt with gears, see "Tilt cards" in
+assets/css/orisod.css): <div class="o-pr"> around <a class="o-tile o-cd">,
+which holds the icon-box, <div class="o-tile-name"> and
+<span class="o-gears" aria-hidden="true"> with the gears <svg> copied from
+assets/cards/gears.svg (its comment left out). A tile in the older markup,
+without the wrapper and the gears, is rewritten whole, like a card; a tile
+whose gears differ from the source gets them back.
 """
 
 import argparse
@@ -42,10 +49,18 @@ RELATED_CARD = re.compile(r'<a class="related-card" href="([^"]+)">\s*(<div clas
 FIELDS = ("icon", "title", "desc")
 # Frame pages (Orisod 2.0): the opt-in marker, the tile markup and the number of tiles.
 FRAME_PAGE = re.compile(r'<body\b[^>]*\bclass="(?:[^"]*\s)?o-frame(?:\s[^"]*)?"')
-TILE = re.compile(r'<a class="o-tile" href="([^"]+)">\s*(<div class="icon-box[^"]*">.*?</div>)\s*'
-                  r'<div class="o-tile-name">(.*?)</div>\s*</a>', re.S)
+TILE = re.compile(r'<div class="o-pr">\s*<a class="o-tile o-cd" href="([^"]+)">\s*(<div class="icon-box[^"]*">.*?</div>)\s*'
+                  r'<div class="o-tile-name">(.*?)</div>\s*<span class="o-gears" aria-hidden="true">(.*?)</span>\s*</a>\s*</div>',
+                  re.S)
 WHOLE_CARD = re.compile(r'<a class="related-card" href="([^"]+)">.*?</a>', re.S)
+OLD_TILE = re.compile(r'<a class="o-tile" href="([^"]+)">.*?</a>', re.S)  # a tile from before the tilt cards
 TILES = 4
+GEARS_SOURCE = "assets/cards/gears.svg"
+
+
+def gears_svg():
+    """The gears <svg> from assets/cards/gears.svg, without its comment, on one line."""
+    return re.sub(r"<!--.*?-->", "", read(GEARS_SOURCE), flags=re.S).strip()
 
 
 def catalog(lang):
@@ -64,23 +79,26 @@ def is_frame_page(text):
 
 
 def tile_html(href, want, indent, nl):
-    return (f'<a class="o-tile" href="{href}">{nl}{indent}  {want["icon"]}{nl}'
-            f'{indent}  <div class="o-tile-name">{want["title"]}</div>{nl}{indent}</a>')
+    return (f'<div class="o-pr">{nl}{indent}  <a class="o-tile o-cd" href="{href}">{nl}{indent}    {want["icon"]}{nl}'
+            f'{indent}    <div class="o-tile-name">{want["title"]}</div>{nl}'
+            f'{indent}    <span class="o-gears" aria-hidden="true">{gears_svg()}</span>{nl}{indent}  </a>{nl}{indent}</div>')
 
 
 def frame_problems(text):
     """A frame page must show exactly four Related tools (tiles, or cards this script turns into tiles)."""
     if not is_frame_page(text):
         return []
-    n = len(TILE.findall(text)) + len(WHOLE_CARD.findall(text))
+    n = len(TILE.findall(text)) + len(OLD_TILE.findall(text)) + len(WHOLE_CARD.findall(text))
     return [] if n == TILES else [f"has {n} Related tools; a page with the page frame needs exactly {TILES}"]
 
 
 def frame_diffs(text, cards):
-    """card_diffs for a frame page: a card is replaced whole by its tile ("markup"); a tile's icon and name are synced."""
+    """card_diffs for a frame page: a card, or a tile in the older markup, is replaced whole by its tile ("markup");
+    a tile's icon, name and gears are synced."""
     out = []
     nl = "\r\n" if "\r\n" in text else "\n"
-    for m in WHOLE_CARD.finditer(text):
+    gears = gears_svg()
+    for m in (*WHOLE_CARD.finditer(text), *OLD_TILE.finditer(text)):
         want = cards.get(m.group(1))
         if want is None:
             out.append((m.start(), m.group(1), None))
@@ -94,13 +112,14 @@ def frame_diffs(text, cards):
             out.append((m.start(), m.group(1), None))
             continue
         diffs = {}
-        for i, field in ((2, "icon"), (3, "title")):
+        for i, field in ((2, "icon"), (3, "title"), (4, "gears")):
             live, s, e = m.group(i), m.start(i), m.end(i)
             if field == "title":  # compared and written without its surrounding whitespace
                 s, e = s + len(live) - len(live.lstrip()), e - (len(live) - len(live.rstrip()))
                 live = live.strip()
-            if live != want[field]:
-                diffs[field] = (s, e, live, want[field])
+            target = gears if field == "gears" else want[field]
+            if live != target:
+                diffs[field] = (s, e, live, target)
         out.append((m.start(), m.group(1), diffs))
     return [(href, d) for _, href, d in sorted(out, key=lambda x: x[0])]
 
@@ -140,7 +159,7 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
 
     cards = {lang: catalog(lang) for lang in TOOLS_PAGES}
-    counts = {"cards": 0, "in sync": 0, "unlisted": 0, "markup": 0, **{f: 0 for f in FIELDS}}
+    counts = {"cards": 0, "in sync": 0, "unlisted": 0, "markup": 0, "gears": 0, **{f: 0 for f in FIELDS}}
     changed_files, problems = 0, []
     for rel in args.files or pages():
         text = read(rel)
@@ -159,7 +178,9 @@ def main():
                 counts[field] += 1
                 edits.append((s, e, want))
                 if field == "markup":
-                    print(f"  tile  {rel} -> {href} (a card turned into a tile)")
+                    print(f"  tile  {rel} -> {href} (a card or an older tile turned into a tilt card tile)")
+                elif field == "gears":
+                    print(f"  gears {rel} -> {href} (copied from {GEARS_SOURCE})")
                 elif field != "icon":
                     print(f"  {field:<5} {rel} -> {href}\n        was: {live}\n        now: {want}")
                 else:
@@ -172,7 +193,7 @@ def main():
                 with open(REPO_ROOT / rel, "w", encoding="utf-8", newline="") as fh:
                     fh.write(text)
     print("{cards} cards: {in sync} in sync, {unlisted} not on /tools; out of sync: "
-          "{title} title(s), {desc} description(s), {icon} icon(s), {markup} card(s) to turn into tiles".format(**counts)
+          "{title} title(s), {desc} description(s), {icon} icon(s), {gears} tile gears, {markup} card(s) or older tiles to turn into tiles".format(**counts)
           + f", in {changed_files} file(s)")
     for p in problems:
         print(f"  - {p}")
