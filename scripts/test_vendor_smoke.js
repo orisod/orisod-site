@@ -860,7 +860,7 @@ const WA_TEXT = {
   en: { copied: "Copied", reason: "Enter a phone number to open the chat.", reasonMessage: "Write a message first. WhatsApp will ask you who to send it to.",
     add9: "Add the 9", mx1: "The 1 after +52 was removed", summary: "Help and details", qrFile: "whatsapp-qr-orisod.png" },
   es: { copied: "Copiado", reason: "Escribe un número de teléfono para abrir el chat.", reasonMessage: "Escribe un mensaje primero. WhatsApp te preguntará a quién enviarlo.",
-    add9: "Agregar el 9", mx1: "Se quitó el 1 después de +52", summary: "Ayuda y detalles", qrFile: "whatsapp-qr-orisod.png" },
+    add9: "Añadir el 9", mx1: "Se quitó el 1 después de +52", summary: "Ayuda y detalles", qrFile: "whatsapp-qr-orisod.png" },
 };
 const regionName = (page, code) => page.evaluate((c) => new Intl.DisplayNames([document.documentElement.lang], { type: "region" }).of(c), code);
 // Pick a country the way a visitor does: type its name in the combobox and press Enter.
@@ -7348,7 +7348,7 @@ const CASES = [
       const steps = s.steps;
       const saveLabel = (await page.textContent("#saveBtn")).trim();
       expect(saveLabel === RBP_TEXT[lang].save, `the save button says "${saveLabel}", not "${RBP_TEXT[lang].save}"`);
-      expect(lang === "en" ? steps[0] === "Add a PDF to preview its pages." : steps[0] === "Agrega un PDF para ver sus páginas.", `step 1 is "${steps[0]}"`);
+      expect(lang === "en" ? steps[0] === "Add a PDF to preview its pages." : steps[0] === "Añade un PDF para ver sus páginas.", `step 1 is "${steps[0]}"`);
       await rbpLoad(page);
       await rbpDone(page);
       // The focus ring surrounds the card when its checkbox has keyboard focus.
