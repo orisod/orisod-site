@@ -261,6 +261,44 @@
 .o-tiles .o-tile .icon-box svg{display:block;width:24px;height:24px;}
 .o-tile-name{font-size:15px;font-weight:600;line-height:1.35;}
 
+/* Tilt cards: the 3D tilt with gears (claude/orisod-2-motion-and-cards.md, "Card effect spec"), as in the approved Home
+   mockup (prototypes/home-2.0/index.html), for every card that offers a choice of tool; the Related tools tiles are the
+   first. Markup: <div class="o-pr"><a class="o-cd ...">, the card's content, then <span class="o-gears"
+   aria-hidden="true"> holding the gears <svg> (source: assets/cards/gears.svg, copied by the card's generator; for the
+   tiles, scripts/sync_related_cards.py). The wrapper holds the perspective and takes the hover, so the card doesn't
+   flicker when its edge turns away from the pointer; the card may overlap its neighbours (the turned one comes on top).
+   The card keeps its 3D (preserve-3d) and its layers lift in Z: icon 34px, name 22px, description 14px (.o-cd-desc, for
+   cards that have one); the turned text is slightly soft, accepted for the depth. The gears: outline, at 62% of the
+   card's width, 8px past its right edge and 10px past its bottom, on a flat layer clipped to the card and behind its
+   content; hidden at rest, 70% on hover or focus (300ms fade), both turning once in 5s (the small one backwards), only
+   then. Cards are at least 150px tall. Only where a pointer can hover and wider than 560px: on touch screens and phones
+   the card is a plain tile. Reduced motion: no tilt, no lift and no turning (the gears show still; the border and
+   shadow stay). */
+.o-pr{position:relative;display:grid;perspective:900px;}
+.o-pr:hover, .o-pr:focus-within{z-index:3;}
+.o-cd{position:relative;transform-style:preserve-3d;}
+.o-cd > .icon-box, .o-cd > .o-tile-name{position:relative;z-index:1;}
+.o-gears{display:none;}
+@media (min-width:561px){.o-cd{min-height:150px;}}
+@media (hover:hover) and (min-width:561px){
+  .o-pr:hover .o-cd, .o-pr:focus-within .o-cd{transform:none;border-color:var(--o-cat);box-shadow:0 22px 34px -14px rgba(0,0,0,.6);}
+  .o-gears{display:block;position:absolute;inset:0;z-index:0;overflow:hidden;border-radius:inherit;pointer-events:none;}
+  .o-gears svg{position:absolute;right:-8px;bottom:-10px;display:block;width:62%;height:auto;aspect-ratio:200 / 140;color:var(--o-cat);opacity:0;transition:opacity var(--o-duration-slow) var(--o-ease);}
+  .o-pr:hover .o-gears svg, .o-pr:focus-within .o-gears svg{opacity:.7;}
+}
+@media (hover:hover) and (min-width:561px) and (prefers-reduced-motion:no-preference){
+  .o-cd{transition:transform var(--o-duration-slow) var(--o-ease), border-color var(--o-duration-fast) var(--o-ease), box-shadow var(--o-duration-slow) var(--o-ease);}
+  .o-pr:hover .o-cd, .o-pr:focus-within .o-cd{transform:rotate3d(.5,1,0,24deg);}
+  .o-cd > .icon-box, .o-cd > .o-tile-name, .o-cd > .o-cd-desc{transition:transform var(--o-duration-slow) var(--o-ease);}
+  .o-pr:hover .o-cd > .icon-box, .o-pr:focus-within .o-cd > .icon-box{transform:translateZ(34px);}
+  .o-pr:hover .o-cd > .o-tile-name, .o-pr:focus-within .o-cd > .o-tile-name{transform:translateZ(22px);}
+  .o-pr:hover .o-cd > .o-cd-desc, .o-pr:focus-within .o-cd > .o-cd-desc{transform:translateZ(14px);}
+  .o-gear-a, .o-gear-b{animation:o-gear-turn 5s linear infinite paused;}
+  .o-gear-b{animation-direction:reverse;}
+  .o-pr:hover .o-gear-a, .o-pr:hover .o-gear-b, .o-pr:focus-within .o-gear-a, .o-pr:focus-within .o-gear-b{animation-play-state:running;}
+}
+@keyframes o-gear-turn{to{transform:rotate(360deg);}}
+
 /* Buttons: 48px, radius 12. Primary (accent, white text), secondary (outlined), ghost; disabled; a visible focus
    ring; pressing scales to 0.97. */
 .o-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:var(--o-space-2);min-height:48px;margin:0;padding:0 20px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--o-text);font-family:inherit;font-size:15px;font-weight:600;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer;filter:none;opacity:1;transition:transform var(--o-duration-fast) var(--o-ease), background-color var(--o-duration-fast) var(--o-ease), border-color var(--o-duration-fast) var(--o-ease);}
@@ -930,22 +968,34 @@ html{scroll-padding-top:calc(var(--site-nav-h, 60px) + 12px);}
     <aside class="related-aside o-panel" aria-labelledby="relatedTitle">
       <h2 id="relatedTitle">Related tools</h2>
       <div class="o-tiles">
-      <a class="o-tile" href="/qr-code-generator/">
-        <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/></svg></div>
-        <div class="o-tile-name">QR Code Generator</div>
-      </a>
-      <a class="o-tile" href="/word-character-counter/">
-        <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1.3"/><circle cx="4" cy="12" r="1.3"/><circle cx="4" cy="18" r="1.3"/></svg></div>
-        <div class="o-tile-name">Word & Character Counter</div>
-      </a>
-      <a class="o-tile" href="/case-converter/">
-        <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16l4-11 4 11M4.5 12h5"/><path d="M14 10a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM20 10v6"/></svg></div>
-        <div class="o-tile-name">Case Converter</div>
-      </a>
-      <a class="o-tile" href="/exif-remover/">
-        <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
-        <div class="o-tile-name">EXIF Remover</div>
-      </a>
+      <div class="o-pr">
+        <a class="o-tile o-cd" href="/qr-code-generator/">
+          <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/></svg></div>
+          <div class="o-tile-name">QR Code Generator</div>
+          <span class="o-gears" aria-hidden="true"><svg viewBox="0 0 200 140" aria-hidden="true"><g class="o-gear-a" style="transform-origin:150px 98px"><path d="M185 98 L194 103 L193 109 L183 111 L180 116 L186 124 L181 129 L172 125 L168 128 L168 138 L161 141 L156 133 L150 133 L145 142 L139 141 L137 131 L132 128 L124 134 L119 129 L123 120 L120 116 L110 116 L107 109 L115 104 L115 98 L106 93 L107 87 L117 85 L120 80 L114 72 L119 67 L128 71 L132 68 L132 58 L139 55 L144 63 L150 63 L155 54 L161 55 L163 65 L168 68 L176 62 L181 67 L177 76 L180 80 L190 80 L193 87 L185 92Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="150" cy="98" r="12" fill="none" stroke="currentColor" stroke-width="2"/></g><g class="o-gear-b" style="transform-origin:88px 60px"><path d="M109 60 L114 64 L112 70 L106 71 L103 75 L103 81 L98 84 L93 80 L88 81 L84 86 L78 84 L77 78 L73 75 L67 75 L64 70 L68 65 L67 60 L62 56 L64 50 L70 49 L73 45 L73 39 L78 36 L83 40 L88 39 L92 34 L98 36 L99 42 L103 45 L109 45 L112 50 L108 55Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="88" cy="60" r="7" fill="none" stroke="currentColor" stroke-width="2"/></g></svg></span>
+        </a>
+      </div>
+      <div class="o-pr">
+        <a class="o-tile o-cd" href="/word-character-counter/">
+          <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1.3"/><circle cx="4" cy="12" r="1.3"/><circle cx="4" cy="18" r="1.3"/></svg></div>
+          <div class="o-tile-name">Word & Character Counter</div>
+          <span class="o-gears" aria-hidden="true"><svg viewBox="0 0 200 140" aria-hidden="true"><g class="o-gear-a" style="transform-origin:150px 98px"><path d="M185 98 L194 103 L193 109 L183 111 L180 116 L186 124 L181 129 L172 125 L168 128 L168 138 L161 141 L156 133 L150 133 L145 142 L139 141 L137 131 L132 128 L124 134 L119 129 L123 120 L120 116 L110 116 L107 109 L115 104 L115 98 L106 93 L107 87 L117 85 L120 80 L114 72 L119 67 L128 71 L132 68 L132 58 L139 55 L144 63 L150 63 L155 54 L161 55 L163 65 L168 68 L176 62 L181 67 L177 76 L180 80 L190 80 L193 87 L185 92Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="150" cy="98" r="12" fill="none" stroke="currentColor" stroke-width="2"/></g><g class="o-gear-b" style="transform-origin:88px 60px"><path d="M109 60 L114 64 L112 70 L106 71 L103 75 L103 81 L98 84 L93 80 L88 81 L84 86 L78 84 L77 78 L73 75 L67 75 L64 70 L68 65 L67 60 L62 56 L64 50 L70 49 L73 45 L73 39 L78 36 L83 40 L88 39 L92 34 L98 36 L99 42 L103 45 L109 45 L112 50 L108 55Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="88" cy="60" r="7" fill="none" stroke="currentColor" stroke-width="2"/></g></svg></span>
+        </a>
+      </div>
+      <div class="o-pr">
+        <a class="o-tile o-cd" href="/case-converter/">
+          <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16l4-11 4 11M4.5 12h5"/><path d="M14 10a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM20 10v6"/></svg></div>
+          <div class="o-tile-name">Case Converter</div>
+          <span class="o-gears" aria-hidden="true"><svg viewBox="0 0 200 140" aria-hidden="true"><g class="o-gear-a" style="transform-origin:150px 98px"><path d="M185 98 L194 103 L193 109 L183 111 L180 116 L186 124 L181 129 L172 125 L168 128 L168 138 L161 141 L156 133 L150 133 L145 142 L139 141 L137 131 L132 128 L124 134 L119 129 L123 120 L120 116 L110 116 L107 109 L115 104 L115 98 L106 93 L107 87 L117 85 L120 80 L114 72 L119 67 L128 71 L132 68 L132 58 L139 55 L144 63 L150 63 L155 54 L161 55 L163 65 L168 68 L176 62 L181 67 L177 76 L180 80 L190 80 L193 87 L185 92Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="150" cy="98" r="12" fill="none" stroke="currentColor" stroke-width="2"/></g><g class="o-gear-b" style="transform-origin:88px 60px"><path d="M109 60 L114 64 L112 70 L106 71 L103 75 L103 81 L98 84 L93 80 L88 81 L84 86 L78 84 L77 78 L73 75 L67 75 L64 70 L68 65 L67 60 L62 56 L64 50 L70 49 L73 45 L73 39 L78 36 L83 40 L88 39 L92 34 L98 36 L99 42 L103 45 L109 45 L112 50 L108 55Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="88" cy="60" r="7" fill="none" stroke="currentColor" stroke-width="2"/></g></svg></span>
+        </a>
+      </div>
+      <div class="o-pr">
+        <a class="o-tile o-cd" href="/exif-remover/">
+          <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+          <div class="o-tile-name">EXIF Remover</div>
+          <span class="o-gears" aria-hidden="true"><svg viewBox="0 0 200 140" aria-hidden="true"><g class="o-gear-a" style="transform-origin:150px 98px"><path d="M185 98 L194 103 L193 109 L183 111 L180 116 L186 124 L181 129 L172 125 L168 128 L168 138 L161 141 L156 133 L150 133 L145 142 L139 141 L137 131 L132 128 L124 134 L119 129 L123 120 L120 116 L110 116 L107 109 L115 104 L115 98 L106 93 L107 87 L117 85 L120 80 L114 72 L119 67 L128 71 L132 68 L132 58 L139 55 L144 63 L150 63 L155 54 L161 55 L163 65 L168 68 L176 62 L181 67 L177 76 L180 80 L190 80 L193 87 L185 92Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="150" cy="98" r="12" fill="none" stroke="currentColor" stroke-width="2"/></g><g class="o-gear-b" style="transform-origin:88px 60px"><path d="M109 60 L114 64 L112 70 L106 71 L103 75 L103 81 L98 84 L93 80 L88 81 L84 86 L78 84 L77 78 L73 75 L67 75 L64 70 L68 65 L67 60 L62 56 L64 50 L70 49 L73 45 L73 39 L78 36 L83 40 L88 39 L92 34 L98 36 L99 42 L103 45 L109 45 L112 50 L108 55Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="88" cy="60" r="7" fill="none" stroke="currentColor" stroke-width="2"/></g></svg></span>
+        </a>
+      </div>
       </div>
     </aside>
   </div>

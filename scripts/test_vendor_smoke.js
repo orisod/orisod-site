@@ -1918,12 +1918,13 @@ async function frameCommon(page, lang) {
   const tiles = await frameTiles(page);
   expectTiles(tiles, lang, "tiles");
   out.push(`4 tiles (${tiles.map((t) => t.name).join(", ")})`);
-  // hover: the tile rises 3 px and its border takes the category colour
+  // hover: on a desktop the tile turns (a tilt card, see "Tilt cards (...)") and its border takes the category colour
   await page.hover(".o-tile");
   await page.waitForTimeout(400);
-  const hover = await page.evaluate(() => { const t = document.querySelector(".o-tile"); const s = getComputedStyle(t);
-    return { y: new DOMMatrix(s.transform).m42, border: s.borderTopColor, cat: getComputedStyle(t.querySelector(".icon-box")).color }; });
-  expect(Math.abs(hover.y + 3) < 0.01 && hover.border === hover.cat, `tile hover: moved ${hover.y} px, border ${hover.border}, category colour ${hover.cat}`);
+  const hover = await page.evaluate((tilt) => { const t = document.querySelector(".o-tile"); const s = getComputedStyle(t);
+    const w = new DOMMatrix(tilt), m = new DOMMatrix(s.transform === "none" ? "matrix(1,0,0,1,0,0)" : s.transform);
+    return { off: Math.max(...["m11", "m12", "m13", "m21", "m22", "m23", "m31", "m32", "m33"].map((k) => Math.abs(m[k] - w[k]))), border: s.borderTopColor, cat: getComputedStyle(t.querySelector(".icon-box")).color }; }, TILT);
+  expect(hover.off < 0.001 && hover.border === hover.cat, `tile hover: ${hover.off} away from ${TILT}, border ${hover.border}, category colour ${hover.cat}`);
   await page.mouse.move(0, 0);
   const still = await page.addStyleTag({ content: "*{transition:none !important;animation:none !important}" });
   const dark = expectFrameContrast(await frameColours(page), "dark");
@@ -1939,6 +1940,211 @@ async function frameCommon(page, lang) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.waitForTimeout(400); // the frame doesn't animate a change that comes with a window resize
   return out;
+}
+// ----- Tilt cards: the Related tools tiles of the frame pages (claude/orisod-2-motion-and-cards.md, "Card effect spec") -----
+const TILT = "rotate3d(.5,1,0,24deg)";
+// Every tile's state: how far its transform is from the spec's turn (and whether it turns at all), whether the card
+// keeps its 3D (transform-style preserve-3d, so its icon and name lift in Z), the lifts, its height, the wrapper's
+// z-index, the border and category colours, the shadow, the focus ring, and the gears (the layer's display, the gears'
+// opacity, set on the <svg> as in the mockup, their outline: fill and stroke width of every path and circle, and their
+// animations).
+const tiltState = (page) => page.evaluate((tilt) => {
+  const want = new DOMMatrix(tilt);
+  const matrix = (v) => new DOMMatrix(v === "none" ? "matrix(1,0,0,1,0,0)" : v);
+  return [...document.querySelectorAll(".related-aside .o-pr")].map((pr) => {
+    const card = pr.querySelector(".o-cd"), g = pr.querySelector(".o-gears"), cs = getComputedStyle(card), gs = getComputedStyle(g);
+    const m = matrix(cs.transform);
+    const anims = g.getAnimations({ subtree: true }).filter((a) => (a.animationName || "").startsWith("o-gear"));
+    return { href: card.getAttribute("href"), name: card.querySelector(".o-tile-name").textContent.trim(),
+      off: Math.max(...["m11", "m12", "m13", "m21", "m22", "m23", "m31", "m32", "m33"].map((k) => Math.abs(m[k] - want[k]))), turned: !m.is2D,
+      preserve: cs.transformStyle === "preserve-3d", height: card.offsetHeight, shadow: cs.boxShadow,
+      iconZ: matrix(getComputedStyle(card.querySelector(".icon-box")).transform).m43, nameZ: matrix(getComputedStyle(card.querySelector(".o-tile-name")).transform).m43,
+      zIndex: getComputedStyle(pr).zIndex, border: cs.borderTopColor, cat: getComputedStyle(card.querySelector(".icon-box")).color,
+      ring: `${cs.outlineStyle} ${cs.outlineWidth}`, focused: document.activeElement === card,
+      gears: { display: gs.display, opacity: Number(getComputedStyle(g.querySelector("svg")).opacity), running: anims.filter((a) => a.playState === "running").length, anims: anims.length,
+        outline: [...g.querySelectorAll("path, circle")].map((e) => `${getComputedStyle(e).fill}/${getComputedStyle(e).strokeWidth}`).join(" ") } };
+  });
+}, TILT);
+// One tile's boxes on screen, with its gears held at the start of their turn (a turning path's box is the box of its
+// turned bounding square, larger than the gear itself): each gear's whole box and the part the card's clip shows, the
+// name and the icon, the card, the paint order (the gears' layer and the content's z-index), and how far the focus
+// ring (2 px, 2 px out) is clipped by any ancestor.
+const tiltBoxes = (page, i) => page.evaluate((i) => {
+  const pr = document.querySelectorAll(".related-aside .o-pr")[i], card = pr.querySelector(".o-cd"), g = pr.querySelector(".o-gears");
+  for (const a of g.getAnimations({ subtree: true })) { a.pause(); a.currentTime = 0; }
+  const box = (r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+  const cut = (a, b) => ({ l: Math.max(a.l, b.l), t: Math.max(a.t, b.t), r: Math.min(a.r, b.r), b: Math.min(a.b, b.b) });
+  const area = (r) => Math.max(0, r.r - r.l) * Math.max(0, r.b - r.t);
+  const clip = box(g.getBoundingClientRect());
+  const gears = [...g.querySelectorAll("path")].map((p) => { const w = box(p.getBoundingClientRect()); const c = cut(w, clip);
+    return { ...c, whole: w, shown: area(c) / area(w), h: w.b - w.t }; });
+  const ring = box(card.getBoundingClientRect());
+  const out = { l: ring.l - 4, t: ring.t - 4, r: ring.r + 4, b: ring.b + 4 };
+  let clipped = 0;
+  for (let el = pr.parentElement; el; el = el.parentElement) {
+    const s = getComputedStyle(el);
+    if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+    const c = box(el.getBoundingClientRect());
+    clipped = Math.max(clipped, c.l - out.l, c.t - out.t, out.r - c.r, out.b - c.b);
+  }
+  const z = (el) => { const s = getComputedStyle(el); return s.position === "static" ? null : (s.zIndex === "auto" ? 0 : Number(s.zIndex)); };
+  return { gears, name: box(card.querySelector(".o-tile-name").getBoundingClientRect()), icon: box(card.querySelector(".icon-box").getBoundingClientRect()),
+    card: ring, clip, clipped, order: { gears: z(g), icon: z(card.querySelector(".icon-box")), name: z(card.querySelector(".o-tile-name")) } };
+}, i);
+const overlap = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+function expectTurned(s, what) {
+  expect(s.off < 0.001 && s.turned && s.preserve && Math.abs(s.iconZ - 34) < 0.01 && Math.abs(s.nameZ - 22) < 0.01 && s.zIndex === "3" && s.border === s.cat &&
+    s.shadow === "rgba(0, 0, 0, 0.6) 0px 22px 34px -14px" && s.height >= 150,
+    `${what}: tile ${s.href} is ${s.off} away from ${TILT} (turned ${s.turned}), preserve-3d ${s.preserve}, icon lifted ${s.iconZ} px and name ${s.nameZ} px, ` +
+    `z-index ${s.zIndex}, border ${s.border} (category ${s.cat}), shadow ${s.shadow}, ${s.height} px tall`);
+  expect(s.gears.display === "block" && Math.abs(s.gears.opacity - 0.7) < 0.001 && s.gears.anims === 2 && s.gears.running === 2 && s.gears.outline === "none/2px none/2px none/2px none/2px",
+    `${what}: tile ${s.href} gears ${JSON.stringify(s.gears)}, not shown at 70% as outlines (fill none, stroke 2px) with both turning`);
+}
+function expectAtRest(s, what) {
+  expect(!s.turned && s.zIndex !== "3" && s.gears.opacity === 0 && s.gears.running === 0, `${what}: tile ${s.href} at rest: turned ${s.turned}, z-index ${s.zIndex}, gears ${JSON.stringify(s.gears)}`);
+}
+// No tilt and no turning gears (reduced motion, a touch screen, a phone); the hover/focus border stays.
+function expectFlat(s, what, gearsShown) {
+  expect(!s.turned && Math.abs(s.iconZ) < 0.01 && Math.abs(s.nameZ) < 0.01 && s.gears.running === 0,
+    `${what}: tile ${s.href} turned ${s.turned}, layers at ${s.iconZ}/${s.nameZ} px, ${s.gears.running} gears turning`);
+  expect(gearsShown ? s.gears.display === "block" : s.gears.display === "none", `${what}: tile ${s.href} gears ${JSON.stringify(s.gears)}`);
+}
+// The mockup's gears: both in the lower right, cut only by the card's edge (the small one at least 90% shown, the big one
+// at least 50%: the mockup's fixed 8 px and 10 px overhang cuts more of it on the narrowest tiles, 110 px wide at 640 px), inside the card, never over the icon, and painted behind the content: the gears' layer
+// at z-index 0, the icon and the name positioned above it (the name may pass in front of the gears; that's intended).
+function expectGearsShown(b, what) {
+  const inside = b.gears.every((g) => g.l >= b.card.l - 0.5 && g.r <= b.card.r + 0.5 && g.t >= b.card.t - 0.5 && g.b <= b.card.b + 0.5);
+  const lowerRight = b.gears.every((g) => (g.l + g.r) / 2 > (b.card.l + b.card.r) / 2 && (g.t + g.b) / 2 > (b.card.t + b.card.b) / 2);
+  const icon = b.gears.reduce((x, g) => x + overlap(g, b.icon), 0);
+  const behind = b.order.gears === 0 && b.order.icon >= 1 && b.order.name >= 1;
+  expect(b.gears.length === 2 && b.gears[0].shown >= 0.5 && b.gears[1].shown >= 0.9 && b.gears[0].h >= 25 && inside && lowerRight && icon === 0 && behind,
+    `${what}: gears shown ${b.gears.map((g) => g.shown.toFixed(2)).join("/")}, big ${b.gears[0]?.h.toFixed(1)} px, inside ${inside}, lower right ${lowerRight}, ` +
+    `${icon.toFixed(1)} px² over the icon, paint order ${JSON.stringify(b.order)}`);
+}
+const sideways = (page) => frameSettled(page, () => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+async function tiltCards(page, lang, path) {
+  const out = [];
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(400);
+  const rest = await tiltState(page);
+  expect(rest.length === 4, `${rest.length} tilt cards in Related tools, not 4`);
+  rest.forEach((s) => expectAtRest(s, "1280 px at rest"));
+  // Names: each tile is a link named by its tool name alone (the gears add nothing).
+  for (const s of rest) {
+    const n = await page.locator(".related-aside").getByRole("link", { name: s.name, exact: true }).count();
+    expect(n === 1, `no link named exactly "${s.name}" in Related tools (${n})`);
+  }
+  out.push(`4 tiles at rest (flat, gears hidden and still), each a link named only "${rest.map((s) => s.name).join('", "')}"`);
+  // Hover: the card turns (its icon and name lifted), its wrapper comes on top, the gears show at 70% and turn; they move.
+  for (let i = 0; i < 4; i++) {
+    await page.hover(`.related-aside .o-pr >> nth=${i}`);
+    await page.waitForTimeout(450);
+    const s = (await tiltState(page))[i];
+    expectTurned(s, "hover");
+    const turn = () => page.evaluate((i) => getComputedStyle(document.querySelectorAll(".related-aside .o-gear-a")[i]).transform, i);
+    const a = await turn();
+    await page.waitForTimeout(250);
+    expect(a !== (await turn()), `hover: tile ${s.href}'s gears don't turn`);
+    expect(i !== 0 || (await sideways(page)) <= 0, "1280 px with a tile turned: the page scrolls sideways");
+  }
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(450);
+  (await tiltState(page)).forEach((s) => expectAtRest(s, "after the pointer leaves"));
+  out.push("hover turns each tile (rotate3d(.5,1,0,24deg), preserve-3d, icon 34 px and name 22 px up, 150 px or taller, z-index 3, category border, the mockup's shadow), outline gears at 70% and turning; back at rest after");
+  // Keyboard: Tab from the guide link reaches the four tiles in order, each turned with its ring.
+  await page.focus(".o-guide a");
+  const order = [];
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(450);
+    const s = (await tiltState(page))[i];
+    order.push(s.focused ? s.href : "(elsewhere)");
+    expect(s.focused && s.ring === "solid 2px", `Tab ${i + 1}: tile ${s.href} focused ${s.focused}, ring ${s.ring}`);
+    expectTurned(s, "keyboard focus");
+    const b = await tiltBoxes(page, i);
+    expect(b.clipped <= 0, `keyboard focus: tile ${s.href}'s focus ring is clipped by ${b.clipped} px`);
+    expectGearsShown(b, `keyboard focus, tile ${i + 1}`);
+  }
+  expect(order.join() === rest.map((s) => s.href).join(), `Tab order ${order.join(", ")}`);
+  out.push("Tab from the guide link reaches the 4 tiles in order, each turned with its 2 px ring, not clipped, its gears shown");
+  // The gears, large and almost whole, behind the content, on every tile turned at 1280, 640 and 561 px.
+  await page.keyboard.press("Escape");
+  await page.reload();
+  let checked = 0, least = Infinity, big = Infinity;
+  for (const width of [1280, 640, 561]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (let i = 0; i < 4; i++) {
+      await page.hover(`.related-aside .o-pr >> nth=${i}`);
+      await page.waitForTimeout(450);
+      const b = await tiltBoxes(page, i);
+      expectGearsShown(b, `${width} px, tile ${i + 1} turned`);
+      least = Math.min(least, b.gears[0].shown);
+      big = Math.min(big, b.gears[0].h);
+      checked++;
+    }
+    await page.reload();
+  }
+  out.push(`gears in the lower right of ${checked} turned tiles (big one ${big.toFixed(1)} px or more, at least ${(least * 100).toFixed(0)}% shown; small one whole), behind the icon and the name, never over the icon`);
+  // Reduced motion: no tilt, the gears show still; the border stays.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.hover(".related-aside .o-pr");
+  await page.waitForTimeout(200);
+  const reduced = (await tiltState(page))[0];
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expectFlat(reduced, "reduced motion", true);
+  expect(reduced.border === reduced.cat, `reduced motion: the hover border is ${reduced.border}, not the category colour`);
+  out.push("reduced motion: no tilt, the gears shown still, the category border kept");
+  // Up to 560 px (and at phone widths): no tilt, no gears.
+  const flats = [];
+  for (const width of [560, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.hover(".related-aside .o-pr");
+    await page.waitForTimeout(400);
+    const s = (await tiltState(page))[0];
+    expectFlat(s, `${width} px`, false);
+    const over = await sideways(page);
+    expect(width === 560 || over <= 0, `${width} px: the page scrolls sideways by ${over} px`);
+    flats.push(width);
+  }
+  out.push(`at ${flats.join(", ")} px no tilt and no gears; no sideways scroll at 390 and 320 px`);
+  // A touch screen (hover: none) at desktop width: no tilt, no gears, by tap or by keyboard.
+  const touch = await waShareContext(page.context().browser(), lang, { hasTouch: true, viewport: { width: 1280, height: 900 } }, null, path);
+  try {
+    const none = await touch.page.evaluate(() => matchMedia("(hover: none)").matches);
+    await touch.page.hover(".related-aside .o-pr");
+    await touch.page.focus(".o-guide a");
+    await touch.page.keyboard.press("Tab");
+    await touch.page.waitForTimeout(400);
+    const s = (await tiltState(touch.page))[0];
+    expect(none, "the touch context doesn't match (hover: none)");
+    expectFlat(s, "(hover: none)", false);
+    expect(s.focused && s.ring === "solid 2px", `(hover: none): the first tile focused ${s.focused}, ring ${s.ring}`);
+    expect(!touch.errors.length, `(hover: none): page errors ${touch.errors.join(" | ")}`);
+  } finally {
+    await touch.context.close();
+  }
+  out.push("(hover: none) at 1280 px: no tilt and no gears, the tile still focusable with its ring");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.hover(".related-aside .o-pr");
+  await page.waitForTimeout(450);
+  const sample = (await tiltState(page))[0];
+  const boxes = await tiltBoxes(page, 0);
+  return out.join("; ") + "; " + [
+    mustFail("a tile that doesn't turn on hover", () => expectTurned({ ...sample, off: 0.4, turned: false }, "test")),
+    mustFail("gears still while hovered", () => expectTurned({ ...sample, gears: { ...sample.gears, running: 0 } }, "test")),
+    mustFail("a card without its lift (flat inside)", () => expectTurned({ ...sample, preserve: false, iconZ: 0, nameZ: 0 }, "test")),
+    mustFail("filled gears", () => expectTurned({ ...sample, gears: { ...sample.gears, outline: sample.gears.outline.replace(/none/g, "rgb(251, 146, 60)") } }, "test")),
+    mustFail("a tile under 150 px", () => expectTurned({ ...sample, height: 128 }, "test")),
+    mustFail("gears shown at rest", () => expectAtRest({ ...sample, turned: false, zIndex: "auto", gears: { ...sample.gears, running: 0, opacity: 0.7 } }, "test")),
+    mustFail("a tilt under reduced motion", () => expectFlat({ ...reduced, turned: true }, "test", true)),
+    mustFail("gears turning under reduced motion", () => expectFlat({ ...reduced, gears: { ...reduced.gears, running: 2 } }, "test", true)),
+    mustFail("gears on a touch screen", () => expectFlat({ ...sample, turned: false, gears: { display: "block", opacity: 0, anims: 0, running: 0 } }, "test", false)),
+    mustFail("a gear mostly cut off", () => expectGearsShown({ ...boxes, gears: [{ ...boxes.gears[0], shown: 0.3 }, boxes.gears[1]] }, "test")),
+    mustFail("gears painted above the label", () => expectGearsShown({ ...boxes, order: { gears: 2, icon: 1, name: 1 } }, "test")),
+    mustFail("gears over the icon", () => expectGearsShown({ ...boxes, gears: [{ ...boxes.gears[0], ...boxes.icon }, boxes.gears[1]] }, "test")),
+  ].join("; ");
 }
 async function frameGuideLink(page) {
   const link = page.locator(".o-guide a");
@@ -7432,6 +7638,18 @@ const CASES = [
         mustFail("a list shown before the fade", () => expectFrameMotion({ ...animated, mid: { ...animated.mid, opacity: 1 } }, "test")),
       ].join("; ");
     },
+  },
+  {
+    name: "Tilt cards (Merge PDF Related tools)",
+    page: "/merge-pdf/",
+    vendor: [INTER_LATIN],
+    async run(page, lang) { return tiltCards(page, lang, "/merge-pdf/"); },
+  },
+  {
+    name: "Tilt cards (WhatsApp link generator Related tools)",
+    page: WA,
+    vendor: [LIBPHONE, QRJS, INTER_LATIN],
+    async run(page, lang) { return tiltCards(page, lang, WA); },
   },
   {
     name: "Pages without the page frame (cards, Arial)",

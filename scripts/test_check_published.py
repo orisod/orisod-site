@@ -13,7 +13,8 @@ from pathlib import Path
 CHECKER = Path(__file__).resolve().parent / "check_published.py"
 CONFIG = "exclude:\n" + "".join(f"  - {p}\n" for p in [
     "CLAUDE.md", "README.md", "LICENSE", "package.json", "package-lock.json",
-    "audit", "scripts", "claude", "assets/js", "assets/icons/README.md", "assets/nav", "assets/footer", "assets/css/orisod.css"])
+    "audit", "scripts", "claude", "assets/js", "assets/icons/README.md", "assets/nav", "assets/footer", "assets/css/orisod.css",
+    "assets/cards"])
 TRACKED = {
     "_config.yml": CONFIG,
     "index.html": "<!doctype html><title>Home</title>",
@@ -25,6 +26,7 @@ TRACKED = {
     "assets/js/source.js": "// source of an inline block\n",
     "assets/nav/site-nav.html": "<header>{{name}}</header>\n",
     "assets/footer/site-footer.html": "<footer>{{name}}</footer>\n",
+    "assets/cards/gears.svg": "<svg></svg>\n",
     "CLAUDE.md": "internal\n",
     "scripts/check.py": "print('x')\n",
     "audit/notes.md": "internal\n",
@@ -78,6 +80,7 @@ def main():
             ("nav template published", lambda s: write(s, "assets/nav/site-nav.html", "<header>{{name}}</header>\n"), 1, "published although excluded: assets/nav/site-nav.html"),
             ("footer template published", lambda s: write(s, "assets/footer/site-footer.html", "<footer>{{name}}</footer>\n"), 1, "published although excluded: assets/footer/site-footer.html"),
             ("footer strings published", lambda s: write(s, "assets/footer/strings.json", "{}\n"), 1, "published although excluded: assets/footer/strings.json"),
+            ("card gears source published", lambda s: write(s, "assets/cards/gears.svg", "<svg></svg>\n"), 1, "published although excluded: assets/cards/gears.svg"),
             ("new file at the root", lambda s: write(s, "NOTES.txt", "x\n"), 1, "unexpected file at the site root: NOTES.txt"),
             ("internal file type in a folder", lambda s: write(s, "tool/plan.md", "x\n"), 1, "internal file type published: tool/plan.md"),
             ("untracked file in a folder", lambda s: write(s, "tool/extra.js", "x\n"), 1, "built file that isn't tracked or expected: tool/extra.js"),

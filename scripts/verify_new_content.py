@@ -237,7 +237,9 @@ def check_page(rel, base, res, names, new_pages, catalogs):
     for href, diffs in card_diffs(text, catalogs["sync"][info["lang"]]):
         for field, (_, _, live, want) in (diffs or {}).items():
             shown = "" if field in ("icon", "markup") else f": \"{live}\", /tools has \"{want}\""
-            what = "is a card where this page frame shows a tile" if field == "markup" else f"{field} differs from /tools{shown}"
+            what = ("is a card, or a tile in the older markup, where this page frame shows a tilt card tile" if field == "markup"
+                    else "has gears that differ from assets/cards/gears.svg" if field == "gears"
+                    else f"{field} differs from /tools{shown}")
             res.fail("card-sync", rel, f"related card {href} {what} "
                                        "(fix: python scripts/sync_related_cards.py --write)")
     for problem in frame_problems(text):
