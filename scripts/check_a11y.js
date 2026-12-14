@@ -118,6 +118,9 @@ const OPEN_STATES = [
   // Merge PDF in the Orisod 2.0 page frame: two PDFs loaded (the file list with thumbnails, arrows and remove buttons,
   // the actions), and the "Help and details" block open.
   ...["/merge-pdf/", "/es/merge-pdf/"].flatMap((path) => ["merge files", "details"].map((open) => ({ path, open }))),
+  // The "Share this tool" list opened on the other pages that carry the generated button (assets/share/pages.json):
+  // Merge PDF in both languages and the Hebrew calendar generator, an older layout, in English.
+  ...["/merge-pdf/", "/es/merge-pdf/", "/hebrew-calendar-generator/"].map((path) => ({ path, open: "share list" })),
   // The Related tools tiles of the frame pages are tilt cards: the first one hovered (turned, its gears showing) and the
   // first one reached by Tab (turned, with its focus ring).
   ...["/merge-pdf/", "/es/merge-pdf/", "/whatsapp-link-generator/", "/es/whatsapp-link-generator/"].flatMap((path) =>
@@ -401,7 +404,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`OK: all ${results.length} pages passed axe-core in dark and light themes (${AXE_TAGS.join(", ")}), including ${OPEN_STATES.length} scans with the nav menu, search box or a category flyout open, or a tool state shown (the WhatsApp link generator's collapsed block, country list, filled form, emoji picker on each category, Share this tool list, tooltip and lit state, and generated QR code; Remove Blank Pages with pages checked, with nothing to save, its block and its share list; Merge PDF with files loaded and its block; a Related tools tilt card hovered and focused on the four frame pages; the Contact form with its errors and email row shown; the footer's Highlights switch off on 10 pages); every error line is announced (role="alert").`);
+  console.log(`OK: all ${results.length} pages passed axe-core in dark and light themes (${AXE_TAGS.join(", ")}), including ${OPEN_STATES.length} scans with the nav menu, search box or a category flyout open, or a tool state shown (the WhatsApp link generator's collapsed block, country list, filled form, emoji picker on each category, Share this tool list, tooltip and lit state, and generated QR code; Remove Blank Pages with pages checked, with nothing to save, its block and its share list; Merge PDF with files loaded, its block and its share list; the Hebrew calendar generator's share list; a Related tools tilt card hovered and focused on the four frame pages; the Contact form with its errors and email row shown; the footer's Highlights switch off on 10 pages); every error line is announced (role="alert").`);
   process.exit(0);
 }
 

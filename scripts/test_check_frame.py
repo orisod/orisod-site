@@ -24,6 +24,7 @@ PAGES = (MERGE, MERGE_ES, WA, WA_ES, PLAIN, PLAIN_ES)
 TILE = re.compile(r'\n[ \t]*<div class="o-pr">\s*<a class="o-tile o-cd" href="[^"]*">.*?</a>\s*</div>', re.S)
 GEARS_OPEN = '<span class="o-gears" aria-hidden="true">'
 GEARS = re.compile(r'<span class="o-gears" aria-hidden="true">.*?</span>', re.S)
+SHARE = re.compile(r"<!-- share-tool: start\..*?<!-- share-tool: end -->\n", re.S)
 HELP = re.compile(r'<details class="more o-help".*?</details>', re.S)
 
 
@@ -110,6 +111,13 @@ def drop_one_step(t):
     return re.sub(r'(<ol class="o-steps">\s*<li>.*?</li>)\s*<li>.*?</li>', r"\1", t, count=1, flags=re.S)
 
 
+
+def share_after_help(t):
+    block = SHARE.search(t).group(0)
+    t = t.replace(block, "", 1)
+    return t.replace("</main>", block + "</main>", 1)
+
+
 CASES = [
     ("the real pages", None, None),
     ("a missing tile (three in Related tools)", (MERGE, drop_last_tile), "3 a.o-tile in the Related tools block (want exactly 4)"),
@@ -136,6 +144,12 @@ CASES = [
     ("a .o-pr wrapper without a tile", (MERGE, after_h1('<div class="o-pr"></div>')), "1 .o-pr without a Related tools tile in it"),
     ("the Spanish twin with a step less", (WA_ES, drop_one_step), "differ in their How it works steps"),
     ("no <main> around the frame", (MERGE, lambda t: re.sub(r"(?m)^<main>", "<div>", t, count=1)), "0 <main> elements (want 1)"),
+    # The share button: exactly one, generated, after the row and before Help and details.
+    ("no share button", (MERGE, lambda t: SHARE.sub("", t, count=1)), "0 div.share-tool (the share button) (want exactly 1)"),
+    ("two share buttons", (WA, lambda t: t.replace(SHARE.search(t).group(0), SHARE.search(t).group(0) * 2, 1)), "2 div.share-tool (the share button) (want exactly 1)"),
+    ("a hand-made share button (not the generated region)", (MERGE_ES, lambda t: t.replace("<!-- share-tool: start. Generated", "<!-- share tool, copied by hand", 1)), "0 generated share-tool regions (want exactly 1"),
+    ("the share button inside the row", (WA_ES, lambda t: (lambda b: t.replace(b, "", 1).replace("</aside>", "</aside>\n" + b, 1))(SHARE.search(t).group(0))), "the share button (div.share-tool) is inside the .o-row"),
+    ("the share button after Help and details", (MERGE, share_after_help), "details.more.o-help comes before div.share-tool"),
 ]
 
 
