@@ -2259,12 +2259,13 @@
       "name": "lucide",
       "version": "1.72.0",
       "license": "ISC AND MIT",
-      "license_note": "Lucide icons as published in the npm package lucide-static 1.72.0 (the jsDelivr files, identical to the package's; tarball checked against npm's sha512 integrity). Lucide is ISC; the icons derived from Feather (of these: moon, search, x) are also under Feather's MIT license, and the package's LICENSE, vendored unchanged, holds both notices. Only the icons the site uses are vendored. scripts/sync_nav.py writes them inline into the site menu of every page, scripts/sync_icons.py into the pages that use them in their content (the Orisod 2.0 pilot), and scripts/sync_footer.py into the generated footer, so no page loads these files.",
+      "license_note": "Lucide icons as published in the npm package lucide-static 1.72.0 (the jsDelivr files, identical to the package's; tarball checked against npm's sha512 integrity). Lucide is ISC; the icons derived from Feather (of these: moon, search, upload, x) are also under Feather's MIT license, and the package's LICENSE, vendored unchanged, holds both notices. Only the icons the site uses are vendored. scripts/sync_nav.py writes them inline into the site menu of every page, scripts/sync_icons.py into the pages that use them in their content (the Orisod 2.0 pilot), scripts/sync_footer.py into the generated footer, and scripts/sync_frame.py into the page frame (the guide line's icon; upload is the idle icon of upload zones without an animated verb, named in assets/frame/frame.json for the frame rollout), so no page loads these files.",
       "used_by": [],
       "inlined_by": [
         "scripts/sync_nav.py",
         "scripts/sync_icons.py",
-        "scripts/sync_footer.py"
+        "scripts/sync_footer.py",
+        "scripts/sync_frame.py"
       ],
       "files": [
         {
@@ -2368,6 +2369,12 @@
           "source": "https://cdn.jsdelivr.net/npm/lucide-static@1.72.0/icons/sun.svg",
           "sha256": "a63cdb7b46fb68d9fa2b37c971f44b0b4137df8044284c8cc1522f9b67cbbf6d",
           "bytes": 559
+        },
+        {
+          "path": "assets/vendor/lucide/1.72.0/icons/upload.svg",
+          "source": "https://cdn.jsdelivr.net/npm/lucide-static@1.72.0/icons/upload.svg",
+          "sha256": "c9ce2cbf88784907ee5e852d5dc104144a42e8dcc33a3e40b96ecd44c4d3b0d9",
+          "bytes": 395
         },
         {
           "path": "assets/vendor/lucide/1.72.0/icons/user-round-x.svg",

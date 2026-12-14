@@ -239,7 +239,7 @@ def write_mode_checks():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO / rel, root / rel)
         real = {}
-        for rel in ("compress-image/index.html", "es/json-formatter/index.html", "404.html"):
+        for rel in ("about/index.html", "es/json-formatter/index.html", "404.html"):
             current = (REPO / rel).read_bytes().decode("utf-8")
             real[rel] = current
             t = sn.lf(current)
@@ -275,7 +275,7 @@ def write_mode_checks():
         if tpl_at < 0 or 'href="/es/' not in tpl_part or 'href="/es/' in menu_part.split('<nav class="nav-menu"')[1].split('class="menu-lang"')[0]:
             bad.append("the 404 page's menu should list English tools, and Spanish ones only in its <template>")
         # A page whose header isn't the standard copy is refused, and left alone.
-        odd = sn.lf((root / "compress-image/index.html").read_bytes().decode("utf-8"))
+        odd = sn.lf((root / "about/index.html").read_bytes().decode("utf-8"))
         a, b = odd.index(sn.HTML_START), odd.index(sn.HTML_END) + len(sn.HTML_END)
         odd = odd[:a] + source.header("odd/index.html", flyouts=False).replace('aria-label="Toggle light/dark theme"', 'aria-label="Switch theme"').rstrip(NL) + odd[b:]
         a, b = odd.index(sn.CSS_START), odd.index(sn.CSS_END) + len(sn.CSS_END) + 1
@@ -288,7 +288,7 @@ def write_mode_checks():
         if r.returncode == 0 or "differs from the generated one" not in r.stdout or (root / "odd/index.html").read_bytes().decode("utf-8") != odd:
             bad.append("--add adopted (or changed) a page whose header isn't the standard copy")
         # A page whose theme script isn't the standard copy (one updateIcon() call missing) is refused too.
-        odd2 = sn.lf((root / "compress-image/index.html").read_bytes().decode("utf-8"))
+        odd2 = sn.lf((root / "about/index.html").read_bytes().decode("utf-8"))
         legacy_page = with_theme_emoji(odd2).replace(sn.THEME_ICON_LINES[4] + NL, "", 1)
         for (kind, start, end), old in zip(sn.REGIONS, (legacy_css, source.header("odd2/index.html", flyouts=False), legacy_js)):
             a, b = legacy_page.index(start), legacy_page.index(end) + len(end) + 1

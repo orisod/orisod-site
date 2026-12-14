@@ -80,6 +80,8 @@ NAV_TEMPLATE = """<!-- Template. {{icon:name}} is an icon. -->
 """
 ICON_PAGE = """<!doctype html><html><head><title>i</title></head><body><main><svg class="o-icon" data-lucide="beta"></svg></main></body></html>
 """
+# The frame's settings (sync_frame.py), written only by the cases that use them.
+FRAME_SETTINGS = '{"guide_icon": "beta", "idle_upload_icon": "beta"}'
 # The footer template (sync_footer.py), written only by the cases that use it; the same shape as the nav's.
 FOOTER_TEMPLATE = """<!-- Template. {{icon:name}} is an icon. -->
 <!-- @footer -->
@@ -188,7 +190,7 @@ SITE_CSS = "@font-face{font-family:Demo;src:url(/assets/vendor/demo-font/1.0/Dem
 
 def build(root, manifest=MANIFEST, page=PAGE, site_js=None, wa_page=WA_PAGE, rbp_page=RBP_PAGE, site_css=SITE_CSS, lazy_page=LAZY_PAGE, lazy_es=None,
           pdflib_js=PDFLIB_JS, block_page=BLOCK_PAGE, block_es=None, loader_js=LOADER_JS, more_pages=None,
-          nav_template=NAV_TEMPLATE, icon_page=ICON_PAGE, footer_template=None, contact_page=CONTACT_PAGE, contact_es=None):
+          nav_template=NAV_TEMPLATE, icon_page=ICON_PAGE, footer_template=None, frame_settings=None, contact_page=CONTACT_PAGE, contact_es=None):
     for folder, html in (("contact", contact_page), ("es/contact", CONTACT_PAGE if contact_es is None else contact_es)):
         (root / folder).mkdir(parents=True)
         (root / folder / "index.html").write_text(html, encoding="utf-8")
@@ -219,6 +221,9 @@ def build(root, manifest=MANIFEST, page=PAGE, site_js=None, wa_page=WA_PAGE, rbp
     if footer_template is not None:
         (root / "assets/footer").mkdir(parents=True)
         (root / "assets/footer/site-footer.html").write_text(footer_template, encoding="utf-8")
+    if frame_settings is not None:
+        (root / "assets/frame").mkdir(parents=True)
+        (root / "assets/frame/frame.json").write_text(frame_settings, encoding="utf-8")
     (root / "icons-demo").mkdir()
     (root / "icons-demo/index.html").write_text(icon_page, encoding="utf-8")
     for folder, html in (("merge-pdf", lazy_page), ("es/merge-pdf", LAZY_PAGE if lazy_es is None else lazy_es)):
@@ -359,6 +364,22 @@ CASES = [
     ("inlined: an icon only the footer inlines, with the footer in inlined_by",
      {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_footer.py"), lib=ICON_LIB),
       "icon_page": ICON_PAGE.replace("beta", "alpha"), "footer_template": FOOTER_TEMPLATE}, None),
+    # The frame generator (sync_frame.py) names its icons in assets/frame/frame.json: the guide icon and the idle upload icon.
+    ("inlined: the frame generator naming an icon only it inlines, with the frame in inlined_by",
+     {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_frame.py"), lib=ICON_LIB),
+      "icon_page": ICON_PAGE.replace("beta", "alpha"), "frame_settings": FRAME_SETTINGS}, None),
+    ("inlined: an icon only the frame names, without the frame in inlined_by",
+     {"icon_page": ICON_PAGE.replace("beta", "alpha"), "frame_settings": FRAME_SETTINGS},
+     'library demo-icons@9.9: the icon "beta" (assets/vendor/demo-icons/9.9/icons/beta.svg) isn\'t inlined by any of '
+     "scripts/sync_nav.py, scripts/sync_icons.py"),
+    ("inlined: frame.json naming an icon that isn't vendored",
+     {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_frame.py"), lib=ICON_LIB),
+      "frame_settings": FRAME_SETTINGS.replace('"beta"', '"gamma"')},
+     'assets/frame/frame.json: scripts/sync_frame.py inlines the icon "gamma", but demo-icons@9.9 has no'),
+    ("inlined: the frame generator listed but naming none of its icons",
+     {"manifest": broken(lambda lib: lib["inlined_by"].append("scripts/sync_frame.py"), lib=ICON_LIB),
+      "frame_settings": '{"guide_icon": "delta", "idle_upload_icon": "delta"}'},
+     "library demo-icons@9.9: inlined_by lists scripts/sync_frame.py, but it inlines none of its icons"),
     ("inlined: used_by naming a page", {"manifest": broken(lambda lib: lib.update(used_by=["icons-demo"]), lib=ICON_LIB)},
      'library demo-icons@9.9: is inlined by scripts/sync_nav.py, scripts/sync_icons.py, never loaded, so it needs "used_by": []'),
     ("inlined: no used_by at all", {"manifest": broken(lambda lib: lib.pop("used_by"), lib=ICON_LIB)},

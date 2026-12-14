@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import sync_verbs  # noqa: E402
 
 MERGE, MERGE_ES = "merge-pdf/index.html", "es/merge-pdf/index.html"
-WA, OTHER = "whatsapp-link-generator/index.html", "compress-image/index.html"
+WA, OTHER = "whatsapp-link-generator/index.html", "about/index.html"  # OTHER: never framed, not a tool
 EXTRA = [WA, "es/whatsapp-link-generator/index.html", OTHER, "tools/index.html", "es/tools/index.html"]
 HTML_REGION = re.compile(r"[ \t]*<!-- verb: start\..*?<!-- verb: end -->\n", re.S)
 CSS_REGION = re.compile(r"/\* verbs\.css: start\..*?/\* verbs\.css: end \*/\n", re.S)
@@ -101,7 +101,7 @@ CASES = [
     ("a page outside the manifest with a verb (regions)", (WA, copy_regions_to_wa),
      "whatsapp-link-generator/index.html: carries a verb but isn't in assets/verbs/pages.json"),
     ("a page outside the manifest with a verb (hand copy)", (OTHER, lambda t: t.replace("</main>", '<span class="o-v-vs o-v-image"></span>\n</main>', 1)),
-     "compress-image/index.html: carries a verb but isn't in assets/verbs/pages.json"),
+     "about/index.html: carries a verb but isn't in assets/verbs/pages.json"),
     ("the wrong verb for the page", (MERGE, lambda t: t.replace(svg_of("merge"), svg_of("split"), 1)),
      "carries the split verb, but assets/verbs/pages.json gives it merge"),
     ("a manifest page with no idle upload zone (WhatsApp)", ("manifest", lambda t: t.replace('"es/merge-pdf/index.html": "merge"', '"es/merge-pdf/index.html": "merge",\n    "whatsapp-link-generator/index.html": "generate"', 1)),
