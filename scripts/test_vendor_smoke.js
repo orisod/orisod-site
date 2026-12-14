@@ -1964,6 +1964,61 @@ async function frameCommon(page, lang) {
   await page.waitForTimeout(400); // the frame doesn't animate a change that comes with a window resize
   return out;
 }
+// ----- Animated verbs: the looping SVG in the idle frame (assets/verbs/, scripts/sync_verbs.py, .claude/docs/verbs.md) -----
+// The verb's state: how many there are, where, its size against --o-verb-size, the 8 px inset of its <svg>, its
+// colours (the category colour on a var(--o-bg) tile), what a screen reader and the keyboard get, its animations,
+// whether it overlaps the upload zone's text, and the frame's height.
+const verbState = (page) => page.evaluate(() => {
+  const all = document.querySelectorAll(".o-v-vs"), v = all[0];
+  const frame = document.querySelector(".o-frame-top").getBoundingClientRect().height;
+  if (!v) return { count: 0, frame };
+  const svg = v.querySelector("svg"), cs = getComputedStyle(v), r = v.getBoundingClientRect(), s = svg.getBoundingClientRect();
+  const t = document.getElementById("dropzoneText").getBoundingClientRect();
+  const probe = document.createElement("span"); probe.style.color = "var(--o-cat-pdf)"; document.body.append(probe);
+  const cat = getComputedStyle(probe).color; probe.style.color = "var(--o-bg)"; const bgToken = getComputedStyle(probe).color; probe.remove();
+  return { count: all.length, frame, inZone: !!v.closest(".o-frame-top label.dropzone.o-when-idle"), shown: v.getClientRects().length > 0,
+    w: r.width, h: r.height, size: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--o-verb-size")),
+    inset: [s.left - r.left, s.top - r.top, r.right - s.right, r.bottom - s.bottom], radius: cs.borderTopLeftRadius,
+    bg: cs.backgroundColor, bgToken, color: cs.color, cat, pageFill: getComputedStyle(v.querySelector(".o-v-pg1")).fill,
+    lineOpacity: +getComputedStyle(v.querySelector(".o-v-ln")).opacity,
+    hidden: svg.getAttribute("aria-hidden"), focusable: svg.getAttribute("focusable"), title: !!v.querySelector("title"),
+    role: v.getAttribute("role") || svg.getAttribute("role"), tabindex: v.hasAttribute("tabindex") || !!v.querySelector("[tabindex]"),
+    tabIndex: Math.max(v.tabIndex, svg.tabIndex), text: v.textContent,
+    anims: v.getAnimations({ subtree: true }).map((a) => `${a.animationName}:${a.playState}`).sort(),
+    overlap: !(r.bottom <= t.top || r.top >= t.bottom || r.right <= t.left || r.left >= t.right), gap: t.top - r.bottom,
+    overflow: document.documentElement.scrollWidth - window.innerWidth };
+});
+function expectVerb(s, size, what) {
+  expect(s.count === 1 && s.inZone && s.shown, `${what}: ${s.count} verbs, in the idle upload zone ${s.inZone}, shown ${s.shown}`);
+  expect(s.size === size && Math.abs(s.w - size) < 0.5 && Math.abs(s.h - size) < 0.5, `${what}: the verb is ${s.w} x ${s.h} px, --o-verb-size ${s.size} px (want ${size})`);
+  expect(s.inset.every((x) => Math.abs(x - 8) < 0.5) && s.radius === "14px", `${what}: the <svg> inset is ${s.inset.join("/")} px, the radius ${s.radius} (want 8 px, 14px)`);
+  expect(s.color === s.cat && s.bg === s.bgToken && s.pageFill === s.bgToken, `${what}: colour ${s.color} (category ${s.cat}), tile ${s.bg} and page fill ${s.pageFill} (want --o-bg ${s.bgToken})`);
+  expect(s.hidden === "true" && s.focusable === "false" && !s.title && !s.role && !s.tabindex && s.tabIndex < 0 && !s.text.trim(),
+    `${what}: aria-hidden ${s.hidden}, focusable ${s.focusable}, title ${s.title}, role ${s.role}, tabindex ${s.tabindex} (${s.tabIndex}), text "${s.text}"`);
+  expect(!s.overlap && s.gap >= 11.5, `${what}: the verb overlaps the upload zone's text or sits ${s.gap} px from it (want the 12 px gap)`);
+  expect(s.overflow <= 0, `${what}: the page scrolls sideways by ${s.overflow} px`);
+}
+function expectVerbRunning(s, what) {
+  expect(s.anims.join() === "o-v-mgl:running,o-v-mgr:running", `${what}: the verb's animations are ${s.anims.join(", ") || "none"} (want o-v-mgl and o-v-mgr running)`);
+}
+const VERB_CONTRAST = (s) => {
+  const c = frameRgba(s.color), bg = frameRgba(s.bg);
+  return { outline: frameContrast(c, bg), lines: frameContrast(frameOver([...c.slice(0, 3), s.lineOpacity], bg), bg) };
+};
+// The verb's pixels, twice: at 0.3 s and at 1.8 s after the page started loading (the times it was really taken too).
+async function verbFrames(page) {
+  await page.reload();
+  await page.mouse.move(0, 0);
+  const shotAt = async (ms) => {
+    const now = await page.evaluate(() => performance.now());
+    if (ms > now) await page.waitForTimeout(ms - now);
+    const at = await page.evaluate(() => performance.now());
+    return { at, png: await page.locator(".o-v-vs").screenshot() };
+  };
+  const a = await shotAt(300), b = await shotAt(1800);
+  return { a: a.png, b: b.png, times: [Math.round(a.at), Math.round(b.at)] };
+}
+
 // ----- Tilt cards: the Related tools tiles of the frame pages (claude/orisod-2-motion-and-cards.md, "Card effect spec") -----
 const TILT = "rotate3d(.5,1,0,24deg)";
 // Every tile's state: how far its transform is from the spec's turn (and whether it turns at all), whether the card
@@ -7794,6 +7849,81 @@ const CASES = [
     page: WA,
     vendor: [LIBPHONE, QRJS, INTER_LATIN],
     async run(page, lang) { return tiltCards(page, lang, WA); },
+  },
+  {
+    name: "Animated verb (Merge PDF)",
+    page: "/merge-pdf/",
+    vendor: [INTER_LATIN],
+    async run(page, lang) {
+      const out = [];
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.mouse.move(0, 0);
+      // Idle, on a laptop: one verb in the upload zone, sized from --o-verb-size, looping, decorative.
+      const wide = await verbState(page);
+      expectVerb(wide, 96, "1280 px");
+      expectVerbRunning(wide, "idle");
+      const dark = VERB_CONTRAST(wide);
+      await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+      const lightState = await verbState(page);
+      expectVerb(lightState, 96, "1280 px, light");
+      const light = VERB_CONTRAST(lightState);
+      await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+      expect(dark.outline >= 3 && light.outline >= 3, `the verb's outline is ${dark.outline.toFixed(2)}:1 (dark) and ${light.outline.toFixed(2)}:1 (light) on its tile (want 3:1 or more)`);
+      out.push(`1280 px: one 96 px verb (--o-verb-size), svg inset 8 px, radius 14, in the idle upload zone 12 px above its text, frame ${Math.round(wide.frame)} px; `
+        + `outline ${dark.outline.toFixed(2)}:1 dark and ${light.outline.toFixed(2)}:1 light, its 0.7 lines ${dark.lines.toFixed(2)}:1 and ${light.lines.toFixed(2)}:1; o-v-mgl and o-v-mgr running`);
+      // The keyboard never stops on it: Tab from the top of the page reaches the file picker without entering the verb.
+      await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0); });
+      const stops = [];
+      for (let i = 0; i < 120; i++) {
+        await page.keyboard.press("Tab");
+        const s = await page.evaluate(() => { const a = document.activeElement; return { id: a?.id || a?.tagName, inVerb: !!a?.closest?.(".o-v-vs") }; });
+        stops.push(s);
+        if (s.id === "fileInput") break;
+      }
+      expect(stops.at(-1).id === "fileInput" && !stops.some((s) => s.inVerb), `Tab from the top: ${stops.length} stops, the last ${stops.at(-1).id}, ${stops.filter((s) => s.inVerb).length} in the verb`);
+      out.push(`${stops.length} Tab stops to the file picker, none in the verb`);
+      // Narrower: 96 px at 768, 72 px at 390 and 320, no sideways scroll.
+      const sizes = [];
+      for (const w of [768, 390, 320]) {
+        await page.setViewportSize({ width: w, height: 844 });
+        await page.waitForTimeout(100);
+        const s = await verbState(page);
+        expectVerb(s, w <= 599 ? 72 : 96, `${w} px`);
+        sizes.push(`${w} px: ${s.w} px, frame ${Math.round(s.frame)} px`);
+      }
+      out.push(sizes.join(", ") + ", no sideways scroll");
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.waitForTimeout(400);
+      // In use: a file loaded, the frame active, the verb not rendered (and so not animating); Start over brings it back.
+      await page.setInputFiles("#fileInput", [{ name: "a.pdf", mimeType: "application/pdf", buffer: fixturePdf("Fixture A", ["page 1"]) }]);
+      await page.waitForFunction(() => document.querySelector(".o-frame-top").getAttribute("data-state") === "active");
+      const active = await page.evaluate(() => { const v = document.querySelector(".o-v-vs"); return { shown: v.getClientRects().length > 0, anims: v.getAnimations({ subtree: true }).length }; });
+      expect(!active.shown && active.anims === 0, `with a file loaded the verb is still rendered (${active.shown}) or animating (${active.anims})`);
+      await page.click("#startOverBtn");
+      await page.waitForTimeout(800);
+      const back = await verbState(page);
+      expectVerb(back, 96, "after Start over");
+      expectVerbRunning(back, "after Start over");
+      out.push("hidden and stopped with a file loaded, back and looping after Start over");
+      // Reduced motion: the still pose, the same pixels at 0.3 s and 1.8 s, and no animation; without it the pixels change.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const still = await verbFrames(page);
+      const stillState = await verbState(page);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const moving = await verbFrames(page);
+      expect(still.a.equals(still.b) && !stillState.anims.length, `reduced motion: the verb's pixels at ${still.times.join(" and ")} ms ${still.a.equals(still.b) ? "match" : "differ"}, ${stillState.anims.length} animations`);
+      expect(!moving.a.equals(moving.b), `without reduced motion the verb's pixels at ${moving.times.join(" and ")} ms are the same: it doesn't move`);
+      out.push(`reduced motion: identical pixels at ${still.times.join(" and ")} ms, no animation; without it they differ (${moving.times.join(" and ")} ms)`);
+      return out.join("; ") + "; " + [
+        mustFail("a verb of the wrong size", () => expectVerb({ ...wide, w: 72, h: 72 }, 96, "test")),
+        mustFail("a verb a screen reader reads", () => expectVerb({ ...wide, hidden: null }, 96, "test")),
+        mustFail("a focusable verb", () => expectVerb({ ...wide, tabIndex: 0 }, 96, "test")),
+        mustFail("a verb over the text", () => expectVerb({ ...wide, overlap: true }, 96, "test")),
+        mustFail("a verb in another colour", () => expectVerb({ ...wide, color: "rgb(255, 255, 255)" }, 96, "test")),
+        mustFail("two verbs", () => expectVerb({ ...wide, count: 2 }, 96, "test")),
+        mustFail("a verb that doesn't loop", () => expectVerbRunning({ ...wide, anims: [] }, "test")),
+      ].join("; ");
+    },
   },
   {
     name: "Pages without the page frame (cards, Arial)",

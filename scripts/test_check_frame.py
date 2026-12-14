@@ -26,6 +26,7 @@ GEARS_OPEN = '<span class="o-gears" aria-hidden="true">'
 GEARS = re.compile(r'<span class="o-gears" aria-hidden="true">.*?</span>', re.S)
 SHARE = re.compile(r"<!-- share-tool: start\..*?<!-- share-tool: end -->\n", re.S)
 HELP = re.compile(r'<details class="more o-help".*?</details>', re.S)
+VERB = re.compile(r'<span class="o-v-vs o-v-pdf">.*?</svg></span>', re.S)
 
 
 def build(d):
@@ -150,7 +151,16 @@ CASES = [
     ("a hand-made share button (not the generated region)", (MERGE_ES, lambda t: t.replace("<!-- share-tool: start. Generated", "<!-- share tool, copied by hand", 1)), "0 generated share-tool regions (want exactly 1"),
     ("the share button inside the row", (WA_ES, lambda t: (lambda b: t.replace(b, "", 1).replace("</aside>", "</aside>\n" + b, 1))(SHARE.search(t).group(0))), "the share button (div.share-tool) is inside the .o-row"),
     ("the share button after Help and details", (MERGE, share_after_help), "details.more.o-help comes before div.share-tool"),
+    # The animated verb (scripts/sync_verbs.py): at most one, inside .o-frame-top, in both languages or neither.
+    ("two animated verbs", (MERGE, lambda t: (lambda v: t.replace(v, v * 2, 1))(VERB.search(t).group(0))), "2 animated verbs (span.o-v-vs; want at most 1)"),
+    ("an animated verb outside the frame", (MERGE_ES, lambda t: (lambda v: t.replace(v, "", 1).replace("</h1>", "</h1>" + v, 1))(VERB.search(t).group(0))), "the animated verb (span.o-v-vs) is outside .o-frame-top"),
+    ("an animated verb in English only", (MERGE_ES, lambda t: VERB.sub("", t, count=1)), "differ in their animated verbs: 1 vs 0"),
+    ("an animated verb on WhatsApp's frame outside its top", (WA, lambda t: (lambda v: t.replace("</aside>", "</aside>" + v, 1))(VERB.search(read_merge()).group(0))), "the animated verb (span.o-v-vs) is outside .o-frame-top"),
 ]
+
+
+def read_merge():
+    return (ROOT / MERGE).read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
 def help_inside_row(t):
