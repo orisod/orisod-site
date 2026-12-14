@@ -7,10 +7,10 @@
  * locally too after adding or updating a library in assets/vendor, or after
  * changing how a page loads one:
  *
- *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|rest] [case name ...]
+ *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|rest] [case name ...]
  *
- * --group file-names runs only the "Download file names (...)" cases, --group rest the others (CI runs them as
- * two parallel jobs).
+ * --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
+ * ("Page frame (every frame page) ..."), --group rest the others (CI runs them as three parallel jobs).
  *
  * How it works: a headless Chromium loads each tool page as https://orisod.com/...,
  * and every orisod.com request is answered from the local files, so root-absolute
@@ -1963,6 +1963,91 @@ async function frameCommon(page, lang) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.waitForTimeout(400); // the frame doesn't animate a change that comes with a window resize
   return out;
+}
+// ----- The page frame on every frame page (assets/frame/, scripts/sync_frame.py, .claude/docs/frame.md) -----
+// One case per page in assets/frame/pages.json, EN and ES, run as their own CI job (--group frame): the frame script
+// equal to its source, the idle and active states, the row built from the tool's data (steps, guide line, headings,
+// the four tiles as tilt cards), the share button under the row and Help and details last. Each pilot keeps its
+// deep case ("Page frame (WhatsApp link generator)", "Page frame (Merge PDF)") for what is particular to it.
+const FRAME_SOURCE_JS = "<script>\n" + (await readFile(`${REPO_ROOT}assets/frame/frame.js`, "utf-8")).replace(/\r\n/g, "\n").replace(/\n*$/, "\n") + "</script>\n";
+const FRAME_STRINGS = JSON.parse(await readFile(`${REPO_ROOT}assets/frame/strings.json`, "utf-8"));
+const FRAME_TOOLS = JSON.parse(await readFile(`${REPO_ROOT}assets/frame/tools.json`, "utf-8")).tools;
+const FRAME_MANIFEST_PAGES = JSON.parse(await readFile(`${REPO_ROOT}assets/frame/pages.json`, "utf-8")).pages
+  .filter((rel) => !rel.startsWith("es/")).map((rel) => "/" + rel.replace(/index\.html$/, ""));
+const FRAME_JS_START = "<!-- frame.js: start.", FRAME_JS_END = "<!-- frame.js: end -->";
+function framePageScript(html) {
+  const x = html.replace(/\r\n/g, "\n"), a = x.indexOf(FRAME_JS_START), b = x.indexOf(FRAME_JS_END);
+  return a < 0 || b < a ? null : x.slice(x.indexOf("\n", a) + 1, b);
+}
+const FRAME_CASE_PREFIX = "Page frame (every frame page)";
+function frameSharedCase(path) {
+  return {
+    name: `${FRAME_CASE_PREFIX} ${path}`,
+    page: path,
+    vendor: [],
+    async run(page, lang) {
+      const slug = path.replace(/^\/|\/$/g, ""), data = FRAME_TOOLS[slug], s = FRAME_STRINGS[lang], pre = lang === "es" ? "/es/" : "/";
+      const script = framePageScript(await readFile(`${REPO_ROOT}${lang === "es" ? "es/" : ""}${slug}/index.html`, "utf-8"));
+      const expectScript = (x) => expect(x === FRAME_SOURCE_JS, `the frame script on ${pre}${slug}/ isn't the one in assets/frame/frame.js (run python scripts/sync_frame.py --write)`);
+      expectScript(script);
+      const want = { how: s.how_title, related: s.related_title, help: s.help_title,
+        guide: data.guide ? `${pre}blog/${data.guide}/` : null, lead: s.guide_lead, tiles: data.related.map((x) => pre + x + "/") };
+      // The steps are HTML in tools.json: compare the text the browser makes of them.
+      const steps = await page.evaluate((list) => list.map((h) => { const d = document.createElement("div"); d.innerHTML = h; return d.textContent.replace(/\s+/g, " ").trim(); }), data.steps[lang]);
+      const read = () => page.evaluate(() => {
+        const q = (x) => document.querySelector(x), all = (x) => [...document.querySelectorAll(x)];
+        const text = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : null);
+        const follows = (a, b) => !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const frame = q(".o-frame-top"), row = q(".o-row"), share = q(".share-tool"), help = q("details.more.o-help");
+        const shown = (sel) => all(`.o-frame-top ${sel}`).filter((e) => e.getClientRects().length > 0).length;
+        const guide = q(".o-row .how .o-guide"), lead = guide?.querySelector("span")?.firstChild?.textContent.trim() || null;
+        return { state: frame?.getAttribute("data-state"), idleShown: shown(".o-when-idle"), activeShown: shown(".o-when-active"),
+          idleAll: all(".o-frame-top .o-when-idle").length, activeAll: all(".o-frame-top .o-when-active").length,
+          rows: all(".o-row").length, how: text(q(".o-row .how h2")), related: text(q(".o-row .related-aside h2")),
+          steps: all(".o-row .how .o-steps > li").map(text), guides: all(".o-guide").length,
+          guideHref: guide?.querySelector("a")?.getAttribute("href") || null, guideLead: lead,
+          guideIcon: !!guide?.querySelector('svg.o-icon[aria-hidden="true"]'),
+          tiles: all(".o-row .related-aside .o-tiles > .o-pr > a.o-tile.o-cd").map((a) => ({ href: a.getAttribute("href"),
+            gears: a.querySelectorAll(':scope > span.o-gears[aria-hidden="true"] > svg').length, name: text(a.querySelector(".o-tile-name")) })),
+          allTiles: all(".o-tile").length, shares: all(".share-tool").length, help: text(help?.querySelector("summary")),
+          order: follows(frame, row) && follows(row, share) && !row?.contains(share) && follows(share, help) && !row?.contains(help),
+          inMain: [frame, row, share, help].every((e) => !!e && !!q("main")?.contains(e)), overflow: document.documentElement.scrollWidth - window.innerWidth };
+      });
+      const expectRow = (x) => {
+        expect(x.rows === 1 && x.how === want.how && x.related === want.related, `the row: ${x.rows} rows, headings "${x.how}" and "${x.related}" (want "${want.how}" and "${want.related}")`);
+        expect(JSON.stringify(x.steps) === JSON.stringify(steps), `How it works: ${JSON.stringify(x.steps)} (want ${JSON.stringify(steps)} from assets/frame/tools.json)`);
+        expect(want.guide ? x.guides === 1 && x.guideHref === want.guide && x.guideLead === want.lead && x.guideIcon : x.guides === 0,
+          `the guide line: ${x.guides} lines, ${x.guideHref} after "${x.guideLead}" (want ${want.guide ? `${want.guide} after "${want.lead}"` : "none"})`);
+        expect(x.allTiles === 4 && JSON.stringify(x.tiles.map((y) => y.href)) === JSON.stringify(want.tiles) && x.tiles.every((y) => y.gears === 1 && y.name),
+          `Related tools: ${x.allTiles} tiles, ${JSON.stringify(x.tiles)} (want the tilt cards ${want.tiles.join(", ")})`);
+        expect(x.shares === 1 && x.help === want.help && x.order && x.inMain,
+          `${x.shares} share buttons, Help "${x.help}" (want "${want.help}"), order frame, row, share, help ${x.order}, all in <main> ${x.inMain}`);
+      };
+      const expectState = (x, st) => expect(x.state === st && (st === "idle" ? x.activeShown === 0 && x.idleShown === x.idleAll : x.idleShown === 0),
+        `the frame is "${x.state}" with ${x.idleShown} of ${x.idleAll} idle and ${x.activeShown} of ${x.activeAll} active parts shown (want ${st})`);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const idle = await read();
+      expectRow(idle);
+      expectState(idle, "idle");
+      await page.evaluate(() => window.oFrameState("active"));
+      const active = await read();
+      expectState(active, "active");
+      await page.evaluate(() => window.oFrameState("idle"));
+      expectState(await read(), "idle");
+      await page.setViewportSize({ width: 390, height: 844 });
+      const narrow = await read();
+      expect(narrow.overflow <= 0, `390 px: the page scrolls sideways by ${narrow.overflow} px`);
+      return `the frame script equal to assets/frame/frame.js; idle (${idle.idleAll} idle parts shown, ${idle.activeAll} active hidden), then active and back; ` +
+        `${idle.steps.length} steps, ${want.guide ? "the guide line" : "no guide line"}, ${idle.tiles.length} tilt card tiles (${idle.tiles.map((y) => y.name).join(", ")}) from assets/frame/tools.json; ` +
+        `one share button under the row, then Help and details; no sideways scroll at 390 px; ` +
+        [mustFail("a frame script that differs from its source", () => expectScript(script + " ")),
+          mustFail("a step changed by hand", () => expectRow({ ...idle, steps: [...idle.steps.slice(1), "x"] })),
+          mustFail("tiles in another order", () => expectRow({ ...idle, tiles: [...idle.tiles].reverse() })),
+          mustFail("a guide line where the data has none, or none where it has one", () => expectRow({ ...idle, guides: want.guide ? 0 : 1 })),
+          mustFail("Help and details before the share button", () => expectRow({ ...idle, order: false })),
+          mustFail("idle parts shown while active", () => expectState({ ...active, idleShown: 1 }, "active"))].join("; ");
+    },
+  };
 }
 // ----- Animated verbs: the looping SVG in the idle frame (assets/verbs/, scripts/sync_verbs.py, .claude/docs/verbs.md) -----
 // The verb's state: how many there are, where, its size against --o-verb-size, the 8 px inset of its <svg>, its
@@ -7591,6 +7676,7 @@ const CASES = [
     },
   },
   ...SHARE_TOOL_PAGES.map(shareCommonCase),
+  ...FRAME_MANIFEST_PAGES.map(frameSharedCase),
   MERGE_SHARE_CASE,
   {
     name: "Remove Blank Pages (share this tool)",
@@ -7926,17 +8012,19 @@ const CASES = [
     },
   },
   {
-    name: "Pages without the page frame (cards, Arial)",
-    page: "/split-pdf/",
-    vendor: ["/assets/vendor/pdf-lib/1.17.1/pdf-lib.min.js"],
+    // About: a page that is never framed (it isn't a tool), so this case stays valid through the whole frame rollout.
+    name: "Pages without the page frame (Arial)",
+    page: "/about/",
+    vendor: [],
     async run(page) {
-      const s = await page.evaluate(() => ({ frame: document.querySelectorAll(".o-frame-top, .o-tile, .o-row").length, body: document.body.className,
-        cards: document.querySelectorAll(".related-card").length, descs: document.querySelectorAll(".related-card .desc").length,
+      const s = await page.evaluate(() => ({ frame: document.querySelectorAll(".o-frame-top, .o-tile, .o-row, .o-pr, .o-gears").length, body: document.body.className,
+        regions: /<!-- frame(?:-row|\.js): start/.test(document.documentElement.outerHTML),
         font: getComputedStyle(document.body).fontFamily, bg: getComputedStyle(document.body).backgroundColor }));
-      const expectPlain = (x) => expect(!x.frame && !/o-frame/.test(x.body) && x.cards >= 2 && x.descs === x.cards && /^Arial/.test(x.font) && x.bg === "rgb(11, 15, 26)",
+      const expectPlain = (x) => expect(!x.frame && !x.regions && !/o-frame/.test(x.body) && /^Arial/.test(x.font) && x.bg === "rgb(11, 15, 26)",
         `a page without the frame: ${JSON.stringify(x)}`);
       expectPlain(s);
-      return `no frame, ${s.cards} related cards with descriptions, ${s.font}, the old background; ${mustFail("a tile on a plain page", () => expectPlain({ ...s, frame: 1 }))}`;
+      return `no frame, no frame regions, ${s.font}, the old background; ${mustFail("a tile on a plain page", () => expectPlain({ ...s, frame: 1 }))}; ` +
+        mustFail("the frame's generated row on a plain page", () => expectPlain({ ...s, regions: true }));
     },
   },
 ];
@@ -8052,16 +8140,18 @@ async function runCase(browser, c, lang) {
   return { path, detail, failure, src, warnings: seen.warnings, cdn: [...new Set(seen.cdn)] };
 }
 
-// --group file-names runs only the "Download file names (...)" cases and --group rest every other case: CI runs the
-// two groups as parallel jobs (check-smoke.yml). With neither, every case runs; case names narrow it further.
+// --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
+// (FRAME_CASE_PREFIX, one per page in assets/frame/pages.json) and --group rest every other case: CI runs the three
+// groups as parallel jobs (check-smoke.yml). With none, every case runs; case names narrow it further.
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-if (group !== null && group !== "file-names" && group !== "rest") {
-  console.error(`--group must be file-names or rest, not ${group}`);
+const GROUPS = ["file-names", "frame", "rest"];
+if (group !== null && !GROUPS.includes(group)) {
+  console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
 }
-const isFileNameCase = (c) => c.name.startsWith("Download file names");
-const pool = group ? CASES.filter((c) => isFileNameCase(c) === (group === "file-names")) : CASES;
+const groupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame" : "rest");
+const pool = group ? CASES.filter((c) => groupOf(c) === group) : CASES;
 const only = process.argv.slice(2);
 const cases = only.length ? pool.filter((c) => only.includes(c.name)) : pool;
 if (!cases.length) {

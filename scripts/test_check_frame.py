@@ -1,8 +1,8 @@
 """Prove that check_frame.py fails on every kind of problem it's meant to catch (CI: check-frame).
 
 Builds a copy of the site in a temporary folder (the two frame pilots, Merge PDF and the WhatsApp link generator,
-EN and ES, plus Compress Image EN and ES, which aren't in the frame and must be ignored, even though Compress
-Image is given the shared stylesheet's comment that mentions <body class="o-frame">), checks that it passes, then
+EN and ES, plus About EN and ES, a page that is never framed (it isn't a tool) and must be ignored, even though About
+is given the shared stylesheet's comment that mentions <body class="o-frame">), checks that it passes, then
 breaks it one way at a time and checks that each copy fails with the expected message.
 
     python scripts/test_check_frame.py
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHECK = ROOT / "scripts" / "check_frame.py"
 MERGE, MERGE_ES = "merge-pdf/index.html", "es/merge-pdf/index.html"
 WA, WA_ES = "whatsapp-link-generator/index.html", "es/whatsapp-link-generator/index.html"
-PLAIN, PLAIN_ES = "compress-image/index.html", "es/compress-image/index.html"
+PLAIN, PLAIN_ES = "about/index.html", "es/about/index.html"  # never framed: not a tool
 PAGES = (MERGE, MERGE_ES, WA, WA_ES, PLAIN, PLAIN_ES)
 # A whole tile: the tilt card wrapper and the link inside it.
 TILE = re.compile(r'\n[ \t]*<div class="o-pr">\s*<a class="o-tile o-cd" href="[^"]*">.*?</a>\s*</div>', re.S)
@@ -159,6 +159,33 @@ CASES = [
 ]
 
 
+def catalog(*tools):
+    """A /tools and /es/tools page listing these tools as cards (the rollout-complete rule reads only the card links)."""
+    def page(prefix):
+        cards = "".join(f'<a class="card tool-card" href="{prefix}{slug}/">x</a>\n' for slug in tools)
+        return f"<!doctype html><html><head><title>t</title></head><body><main><h1>Tools</h1>\n{cards}</main></body></html>\n"
+    def apply(d):
+        for rel, prefix in (("tools/index.html", "/"), ("es/tools/index.html", "/es/")):
+            (d / rel).parent.mkdir(parents=True, exist_ok=True)
+            (d / rel).write_text(page(prefix), encoding="utf-8")
+    return apply
+
+
+# The "rollout complete" switch (ROLLOUT_COMPLETE in check_frame.py, off in this PR): --rollout-complete turns it on
+# for one run. With it on, every tool on /tools must be in the frame; with it off, a tool outside the frame is fine.
+FRAMED = ("merge-pdf", "whatsapp-link-generator")
+ROLLOUT_CASES = [
+    ("rollout switch off: a /tools tool outside the frame is allowed", catalog(*FRAMED, "about"), (), None),
+    ("rollout switch on: every /tools tool in the frame", catalog(*FRAMED), ("--rollout-complete",), None),
+    ("rollout switch on: a /tools tool outside the frame", catalog(*FRAMED, "about"), ("--rollout-complete",),
+     "about/index.html: is a tool on /tools/ but isn't in the page frame"),
+    ("rollout switch on: a /tools card without a page", catalog(*FRAMED, "no-such-tool"), ("--rollout-complete",),
+     "tools/index.html lists /no-such-tool/, which has no page"),
+    ("rollout switch on: no /tools page to list the tools", lambda d: None, ("--rollout-complete",),
+     "tools/index.html: missing, so the rollout-complete rule can't list the tools"),
+]
+
+
 def read_merge():
     return (ROOT / MERGE).read_bytes().decode("utf-8").replace("\r\n", "\n")
 
@@ -169,8 +196,8 @@ def help_inside_row(t):
     return t.replace("</aside>", "</aside>\n" + block, 1)
 
 
-def run(d):
-    p = subprocess.run([sys.executable, str(CHECK), "--root", str(d)], capture_output=True, text=True, encoding="utf-8")
+def run(d, *args):
+    p = subprocess.run([sys.executable, str(CHECK), "--root", str(d), *args], capture_output=True, text=True, encoding="utf-8")
     return p.returncode, p.stdout + p.stderr
 
 
@@ -191,7 +218,23 @@ def main():
         failed += not ok
         print(f"  {'PASS' if ok else 'FAIL'}  {label}: check_frame {'passed' if code == 0 else 'failed'}"
               + ("" if ok else f" (expected {'a pass' if want is None else repr(want)})\n{out}"))
-    print(f"{len(CASES) - failed} of {len(CASES)} check_frame tests passed." if not failed else f"{failed} test(s) failed.")
+    for label, setup, args, want in ROLLOUT_CASES:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            build(d)
+            setup(d)
+            code, out = run(d, *args)
+        ok = (code == 0) if want is None else (code == 1 and want in out)
+        failed += not ok
+        print(f"  {'PASS' if ok else 'FAIL'}  {label}: check_frame {'passed' if code == 0 else 'failed'}"
+              + ("" if ok else f" (expected {'a pass' if want is None else repr(want)})\n{out}"))
+    # The switch ships off: the constant itself must be False until the PR that frames the last tool.
+    switch = re.search(r"^ROLLOUT_COMPLETE = (\w+)$", CHECK.read_text(encoding="utf-8"), re.M)
+    off = bool(switch) and switch.group(1) == "False"
+    failed += not off
+    print(f"  {'PASS' if off else 'FAIL'}  the rollout-complete switch ships off (ROLLOUT_COMPLETE = {switch.group(1) if switch else '?'})")
+    total = len(CASES) + len(ROLLOUT_CASES) + 1
+    print(f"{total - failed} of {total} check_frame tests passed." if not failed else f"{failed} test(s) failed.")
     return 1 if failed else 0
 
 

@@ -380,10 +380,23 @@ def content_icons(root):
     return found
 
 
+FRAME_SETTINGS = "assets/frame/frame.json"
+
+
+def frame_icons(root):
+    """The icons sync_frame.py names in assets/frame/frame.json: the guide line's icon and the idle upload icon."""
+    try:
+        settings = json.loads((root / FRAME_SETTINGS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {settings[k]: FRAME_SETTINGS for k in ("guide_icon", "idle_upload_icon") if isinstance(settings.get(k), str)}
+
+
 INLINE_GENERATORS = {
     "scripts/sync_nav.py": nav_icons,
     "scripts/sync_icons.py": content_icons,
     "scripts/sync_footer.py": footer_icons,
+    "scripts/sync_frame.py": frame_icons,
 }
 
 

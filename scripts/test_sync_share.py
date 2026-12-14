@@ -21,7 +21,7 @@ SCRIPT = ROOT / "scripts" / "sync_share.py"
 sys.path.insert(0, str(ROOT / "scripts"))
 import sync_share  # noqa: E402
 
-OTHER = "compress-image/index.html"  # a page without the button
+OTHER = "about/index.html"  # a page without the button (never framed: not a tool)
 MERGE, WA, HEBREW_ES = "merge-pdf/index.html", "whatsapp-link-generator/index.html", "es/hebrew-calendar-generator/index.html"
 HTML_REGION = re.compile(r"<!-- share-tool: start\..*?<!-- share-tool: end -->\n", re.S)
 ALL_REGIONS = re.compile(r"(?:/\* share-tool\.css: start\..*?/\* share-tool\.css: end \*/\n"
@@ -63,8 +63,8 @@ CASES = [
     ("a manifest page without the button", (MERGE, lambda t: ALL_REGIONS.sub("", t)), "merge-pdf/index.html: is listed in assets/share/pages.json but lacks the share button"),
     ("a region edited by hand", (WA, lambda t: t.replace(">Share on X<", ">Post on X<", 1)), "out of date: whatsapp-link-generator/index.html"),
     ("a stale share link (another H1)", (MERGE, lambda t: t.replace("<h1>Merge PDF</h1>", "<h1>Merge PDFs</h1>", 1)), "out of date: merge-pdf/index.html"),
-    ("a page outside the manifest with the regions", ("other", copy_regions_to_other), "compress-image/index.html: carries the share button but isn't in assets/share/pages.json"),
-    ("a page outside the manifest with a hand copy", (OTHER, lambda t: t.replace("</main>", '<div class="share-tool" id="shareTool"></div>\n</main>', 1)), "compress-image/index.html: carries a hand-copied share button"),
+    ("a page outside the manifest with the regions", ("other", copy_regions_to_other), "about/index.html: carries the share button but isn't in assets/share/pages.json"),
+    ("a page outside the manifest with a hand copy", (OTHER, lambda t: t.replace("</main>", '<div class="share-tool" id="shareTool"></div>\n</main>', 1)), "about/index.html: carries a hand-copied share button"),
     ("two buttons on one page", (HEBREW_ES, lambda t: t.replace(HTML_REGION.search(t).group(0), HTML_REGION.search(t).group(0) * 2, 1)), "has 2 share-tool html start marker(s)"),
     ("a second button outside the regions", (WA, lambda t: t.replace("</main>", '<div id="shareTool"></div>\n</main>', 1)), "has a second share button outside its regions"),
     ("the button after Help and details", (MERGE, lambda t: (lambda b: t.replace(b, "", 1).replace("</main>", b + "</main>", 1))(HTML_REGION.search(t).group(0))), "has its share-tool region after \"Help and details\""),

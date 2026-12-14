@@ -20,9 +20,9 @@ REPO = HERE.parent
 CHECK = HERE / "check_nav.py"
 NL = chr(10)
 PAGES = ["whatsapp-link-generator/index.html", "es/whatsapp-link-generator/index.html", "tools/index.html",
-         "es/tools/index.html", "compress-image/index.html", "es/compress-image/index.html", "404.html"]
+         "es/tools/index.html", "about/index.html", "es/about/index.html", "404.html"]
 WA = "whatsapp-link-generator/index.html"
-PLAIN = "compress-image/index.html"
+PLAIN = "about/index.html"  # never framed: not a tool
 NOT_FOUND = "404.html"
 TEMPLATE = r'<template id="menuFlyouts-es">.*?</template>'
 
@@ -63,7 +63,7 @@ CASES = [
     ("a flyout moved away from its link", {WA: sub(r'(\n    <div class="menu-flyout" id="menuFlyout-image".*?</div>)(.*?)(\n    <hr>)', r"\2\1\3")},
      "the image flyout isn't right after its menu link"),
     ("a page building flyouts at runtime", {PLAIN: sub(r"</body>", "<script>var f = document.createElement('div'); f.className = 'menu-flyout';</script>" + NL + "</body>")},
-     "compress-image" + chr(92 if sys.platform == "win32" else 47) + "index.html: has menu-flyout outside the generated site-nav regions"),
+     "about" + chr(92 if sys.platform == "win32" else 47) + "index.html: has menu-flyout outside the generated site-nav regions"),
     ("a hand-made flyout copy outside the regions", {WA: sub(r"</body>", '<div class="menu-flyout" hidden></div>' + NL + "</body>")},
      "has menu-flyout outside the generated site-nav regions"),
     ("a page with only some of the regions", {WA: sub(r"<!-- site-nav\.js: start\..*?<!-- site-nav\.js: end -->\n?", "")},

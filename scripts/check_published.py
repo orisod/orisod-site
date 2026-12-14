@@ -33,9 +33,9 @@ REQUIRED_EXCLUDES = [
     "CLAUDE.md", "README.md", "LICENSE", "package.json", "package-lock.json",
     "audit", "scripts", "claude", "assets/js", "assets/icons/README.md",
     # Orisod 2.0: sources that sync_nav.py, sync_footer.py, sync_styles.py, sync_related_cards.py (the card gears,
-    # assets/cards), sync_share.py (the share button, assets/share) and sync_verbs.py (the animated verbs, assets/verbs)
-    # copy into the pages; no page loads them.
-    "assets/nav", "assets/footer", "assets/css/orisod.css", "assets/cards", "assets/share", "assets/verbs",
+    # assets/cards), sync_share.py (the share button, assets/share), sync_verbs.py (the animated verbs, assets/verbs) and
+    # sync_frame.py (the page frame's row and script, assets/frame) copy into the pages; no page loads them.
+    "assets/nav", "assets/footer", "assets/css/orisod.css", "assets/cards", "assets/share", "assets/verbs", "assets/frame",
 ]
 # Files at the site root that belong to the site (besides page folders, which hold an index.html).
 # CNAME is copied by actions/jekyll-build-pages (the deployed artifact may leave it out; it's never required).
