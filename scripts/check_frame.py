@@ -16,6 +16,9 @@ page, in English and in Spanish, must have, inside <main> and in this order:
        scripts/sync_share.py (its generated region, exactly once; the page is listed in assets/share/pages.json);
     5. Help and details: exactly one details.more.o-help, after the button.
 
+An animated verb (span.o-v-vs, written by scripts/sync_verbs.py; see .claude/docs/verbs.md) is optional: at most one
+per page, and only inside .o-frame-top. Both languages have one or neither.
+
 A page moved into the frame therefore gets the share button too: add it to assets/share/pages.json and run
 python scripts/sync_share.py --write, which puts the button right before Help and details.
 
@@ -153,6 +156,11 @@ def structure(text):
 
     if top and body and not body.inside(top):
         problems.append(".o-frame-body is not inside .o-frame-top")
+    verbs = find(lambda e: e.has("o-v-vs"))
+    if len(verbs) > 1:
+        problems.append(f"{len(verbs)} animated verbs (span.o-v-vs; want at most 1)")
+    if top and [v for v in verbs if not v.inside(top)]:
+        problems.append("the animated verb (span.o-v-vs) is outside .o-frame-top (it goes in the frame's idle upload zone)")
     steps = find(lambda e: e.has("o-steps"))
     if how and not [s for s in steps if s.inside(how)]:
         problems.append('"How it works" (.how.o-panel) has no .o-steps list')
@@ -214,6 +222,7 @@ def structure(text):
         "components": tuple(n for n, _ in present),
         "steps": step_count,
         "tiles": tuple(re.sub(r"^/es/", "/", h) for h in hrefs),
+        "verbs": len(verbs),
     }
     return problems, signature
 
@@ -242,7 +251,8 @@ def main():
             problems.append(f"{rel}: is in the page frame but {twin} isn't (both languages move together)")
         elif not rel.startswith("es/"):
             other = frame[twin][1]
-            for key, what in (("components", "components"), ("steps", "How it works steps"), ("tiles", "Related tools tiles")):
+            for key, what in (("components", "components"), ("steps", "How it works steps"), ("tiles", "Related tools tiles"),
+                              ("verbs", "animated verbs")):
                 if sig[key] != other[key]:
                     problems.append(f"{rel} and {twin} differ in their {what}: {list(sig[key]) if isinstance(sig[key], tuple) else sig[key]} "
                                     f"vs {list(other[key]) if isinstance(other[key], tuple) else other[key]}")

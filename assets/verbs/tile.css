@@ -1,0 +1,12 @@
+/* Orisod 2.0 animated verb tile: the square the verb sits in, in the empty (idle) frame of a tool page. Not part of
+   the export: these are the owner's size and colour rules (.claude/docs/verbs.md). The size is one custom property,
+   --o-verb-size (96px, 72px at 599px and narrower); the SVG sits inside with an 8px inset. The verb takes the colour of
+   its tool's /tools category (o-v-pdf, o-v-image or o-v-utility, set by scripts/sync_verbs.py) through --o-cat, on a
+   flat var(--o-bg) tile, never on --o-elevated. */
+:root{--o-verb-size:96px;}
+@media (max-width:599px){:root{--o-verb-size:72px;}}
+.o-v-vs{display:block;flex:none;box-sizing:border-box;width:var(--o-verb-size);height:var(--o-verb-size);padding:8px;border-radius:14px;background:var(--o-bg);color:var(--o-cat);}
+.o-v-vs svg{display:block;width:100%;height:100%;overflow:visible;}
+.o-v-pdf{--o-cat:var(--o-cat-pdf);}
+.o-v-image{--o-cat:var(--o-cat-image);}
+.o-v-utility{--o-cat:var(--o-cat-utility);}

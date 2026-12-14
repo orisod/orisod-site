@@ -1,0 +1,60 @@
+/* Orisod 2.0 animated verbs: the CSS of the nine verbs, copied by a script from the approved export
+   (prototypes/verbs-source.html, itself copied character for character from the design artifact). Only two changes:
+   every class and keyframe name has the o-v- prefix, and the page shapes are filled with var(--o-bg) instead of
+   var(--bg). The rules are grouped in chunks (one per verb, the shared rules, and the arrows that Compress and Rotate
+   share), each with its own reduced-motion block, so a page carries only the chunks of its verb; within a chunk the
+   rules keep the export's order. Source only: scripts/sync_verbs.py copies the chunks a page needs into it; edit
+   here, then run python scripts/sync_verbs.py --write. See .claude/docs/verbs.md. */
+/* chunk: shared */
+.o-v-vs *{transform-box:fill-box;transform-origin:center}
+.o-v-pg1{fill:var(--o-bg);stroke:currentColor;stroke-width:2.5;stroke-linejoin:round}
+.o-v-ln{stroke:currentColor;stroke-width:2.5;stroke-linecap:round;opacity:.7}
+/* chunk: merge */
+.o-v-mg1{animation:o-v-mgl 3.6s ease-in-out infinite}
+.o-v-mg2{animation:o-v-mgr 3.6s ease-in-out infinite}
+@keyframes o-v-mgl{0%,15%{transform:translateX(-26px)}50%,80%{transform:translateX(-4px)}100%{transform:translateX(-26px)}}
+@keyframes o-v-mgr{0%,15%{transform:translateX(26px)}50%,80%{transform:translateX(4px)}100%{transform:translateX(26px)}}
+@media (prefers-reduced-motion:reduce){.o-v-mg1,.o-v-mg2{animation:none}.o-v-mg1{transform:translateX(-4px)}.o-v-mg2{transform:translateX(4px)}}
+/* chunk: split */
+.o-v-sp1{animation:o-v-spl 3.6s ease-in-out infinite}
+.o-v-sp2{animation:o-v-spr 3.6s ease-in-out infinite}
+@keyframes o-v-spl{0%,20%{transform:translateX(0)}55%,80%{transform:translateX(-18px) rotate(-4deg)}100%{transform:translateX(0)}}
+@keyframes o-v-spr{0%,20%{transform:translateX(0)}55%,80%{transform:translateX(18px) rotate(4deg)}100%{transform:translateX(0)}}
+.o-v-cut{stroke-dasharray:4 5;animation:o-v-cut 3.6s ease-in-out infinite;stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
+@keyframes o-v-cut{0%,15%{opacity:0}30%,70%{opacity:1}90%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.o-v-sp1,.o-v-sp2,.o-v-cut{animation:none}.o-v-cut{opacity:1}}
+/* chunk: compress */
+.o-v-cp{animation:o-v-cps 3.6s ease-in-out infinite}
+@keyframes o-v-cps{0%,20%{transform:scale(1)}55%,80%{transform:scale(.62)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.o-v-cp{animation:none}.o-v-cp{transform:scale(.8)}}
+/* chunk: arrows */
+.o-v-ar{animation:o-v-ars 3.6s ease-in-out infinite;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;fill:none}
+@keyframes o-v-ars{0%,20%{opacity:0;transform:scale(1.25)}55%,80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.25)}}
+@media (prefers-reduced-motion:reduce){.o-v-ar{animation:none}.o-v-ar{opacity:1}}
+/* chunk: rotate */
+.o-v-rt{animation:o-v-rot 3.6s ease-in-out infinite}
+@keyframes o-v-rot{0%,15%{transform:rotate(0)}50%,80%{transform:rotate(90deg)}100%{transform:rotate(0)}}
+@media (prefers-reduced-motion:reduce){.o-v-rt{animation:none}.o-v-rt{transform:rotate(45deg)}}
+/* chunk: crop */
+.o-v-cr{animation:o-v-crp 3.6s ease-in-out infinite;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+@keyframes o-v-crp{0%,15%{transform:scale(1.15)}50%,80%{transform:scale(.72)}100%{transform:scale(1.15)}}
+@media (prefers-reduced-motion:reduce){.o-v-cr{animation:none}.o-v-cr{transform:scale(.8)}}
+/* chunk: extract */
+.o-v-ex{animation:o-v-exo 3.6s ease-in-out infinite}
+@keyframes o-v-exo{0%,15%{transform:translate(0,0)}55%,80%{transform:translate(34px,12px)}100%{transform:translate(0,0)}}
+@media (prefers-reduced-motion:reduce){.o-v-ex{animation:none}.o-v-ex{transform:translate(20px,8px)}}
+/* chunk: sign */
+.o-v-sg{stroke:currentColor;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:120;animation:o-v-sgn 3.6s ease-in-out infinite}
+@keyframes o-v-sgn{0%,15%{stroke-dashoffset:120}55%,85%{stroke-dashoffset:0}100%{stroke-dashoffset:120}}
+@media (prefers-reduced-motion:reduce){.o-v-sg{animation:none}.o-v-sg{stroke-dashoffset:0}}
+/* chunk: generate */
+.o-v-qb{fill:currentColor;opacity:0;animation:o-v-qbs 3.6s ease-in-out infinite}
+.o-v-qb:nth-of-type(2){animation-delay:.12s}.o-v-qb:nth-of-type(3){animation-delay:.24s}.o-v-qb:nth-of-type(4){animation-delay:.36s}.o-v-qb:nth-of-type(5){animation-delay:.48s}.o-v-qb:nth-of-type(6){animation-delay:.6s}
+@keyframes o-v-qbs{0%,10%{opacity:0;transform:scale(.3)}30%,80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.3)}}
+@media (prefers-reduced-motion:reduce){.o-v-qb{animation:none}.o-v-qb{opacity:1}}
+/* chunk: convert */
+.o-v-cv1{animation:o-v-cva 3.6s ease-in-out infinite}
+.o-v-cv2{animation:o-v-cvb 3.6s ease-in-out infinite}
+@keyframes o-v-cva{0%,20%{opacity:1;transform:scale(1)}45%,80%{opacity:0;transform:scale(.7)}100%{opacity:1;transform:scale(1)}}
+@keyframes o-v-cvb{0%,20%{opacity:0;transform:scale(.7)}45%,80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.7)}}
+@media (prefers-reduced-motion:reduce){.o-v-cv1,.o-v-cv2{animation:none}.o-v-cv1{opacity:.4}.o-v-cv2{opacity:1}}
