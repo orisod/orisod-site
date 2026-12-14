@@ -27,7 +27,8 @@ CAT is the tool's category on /tools (pdf, image or utility), read from its card
     python scripts/sync_verbs.py --root DIR # work on a copy of the site
 
 --write adopts a manifest page that has no regions yet: the static icon at the start of the idle upload zone (an
-<svg class="o-icon">) is replaced by the markup region, and the CSS region goes right before the site-nav.css region.
+<svg class="o-icon">) is replaced by the markup region, and the CSS region goes right before the share button's CSS
+region (or, on a page without the button, before the site-nav.css region), so neither script's adoption moves the other's.
 Only the text between the markers is rewritten after that.
 
 --check fails: a manifest page without its regions; a region edited by hand or out of date with the source; a
@@ -46,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_frame import Tree  # noqa: E402
 from sync_nav import REPO_ROOT, STYLE_CLOSE, STYLE_OPEN, lang_of, lf, newline_of, pages, read, write  # noqa: E402
 from sync_nav import CSS_START as NAV_CSS_START  # noqa: E402
+from sync_share import CSS_START as SHARE_CSS_START  # noqa: E402
 
 SOURCE_DIR = "assets/verbs"
 CSS_SOURCE = SOURCE_DIR + "/verbs.css"
@@ -196,13 +198,14 @@ def adopt(text):
     zone = IDLE_ZONE.search(t, top.end())
     if not zone:
         return None, "has no idle upload zone (label.dropzone.o-when-idle) inside .o-frame-top to put the verb in"
-    if NAV_CSS_START not in t:
-        return None, "has no site-nav.css region, so there is nowhere to put the verb's CSS"
+    anchor = SHARE_CSS_START if SHARE_CSS_START in t else NAV_CSS_START
+    if anchor not in t:
+        return None, "has no share-tool.css or site-nav.css region, so there is nowhere to put the verb's CSS"
     indent = zone.group(2)
     region = f"{indent}{HTML_START}\n{indent}{HTML_END}\n"
     # The static icon's line (if any) is replaced; without one the regions go before the zone's first line.
     t = t[:zone.start(2)] + region + t[(zone.end() if zone.group(3) else zone.start(2)):]
-    t =t.replace(NAV_CSS_START, CSS_START + "\n" + CSS_END + "\n" + NAV_CSS_START, 1)
+    t = t.replace(anchor, CSS_START + "\n" + CSS_END + "\n" + anchor, 1)
     return t.replace("\n", nl), None
 
 
