@@ -3989,6 +3989,144 @@ const MERGE_SHARE_CASE = {
   },
 };
 
+// ----- Frame batch 1 (compact tools): each tool still works inside the page frame (.claude/docs/frame.md) -----
+// Case Converter, Word & Character Counter, JSON Formatter, UUID Generator and Password Generator, EN and ES. The
+// clipboard is replaced by a recorder; a copy button shows its confirmation, then gets its icon and word back.
+const COMPACT_COPY_STUB = () => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (x) => { window.__copied = x; } } });
+async function expectCopyLabelBack(page, sel, word, what) {
+  await page.waitForTimeout(1700);
+  const b = await page.evaluate((s) => { const el = document.querySelector(s); return { icon: !!el.querySelector('svg.o-icon[data-lucide="copy"]'), text: el.textContent.trim() }; }, sel);
+  expect(b.icon && b.text === word, `${what}: after the confirmation the button reads "${b.text}" ${b.icon ? "with" : "without"} its copy icon, not the icon and "${word}"`);
+}
+const COMPACT_TOOL_CASES = [
+  {
+    name: "Frame batch 1 (Case Converter)",
+    page: "/case-converter/",
+    vendor: [],
+    async run(page, lang) {
+      const es = lang === "es";
+      await page.evaluate(COMPACT_COPY_STUB);
+      const original = "hello world example";
+      await page.fill("#textInput", original);
+      await page.click('[data-case="upper"]');
+      expect(await page.inputValue("#textInput") === "HELLO WORLD EXAMPLE", `UPPERCASE gave ${await page.inputValue("#textInput")}`);
+      await page.click('[data-case="snake"]');
+      expect(await page.inputValue("#textInput") === "hello_world_example", `snake_case gave ${await page.inputValue("#textInput")}`);
+      expect(await page.locator('[data-case="snake"].active').count() === 1, "the case just used isn't highlighted");
+      await page.click("#copyBtn");
+      await page.waitForFunction(() => window.__copied !== undefined);
+      expect(await page.evaluate(() => window.__copied) === "hello_world_example", "Copy didn't copy the converted text");
+      expect((await page.textContent("#copyBtn")).trim() === (es ? "¡Copiado!" : "Copied!"), `Copy's confirmation reads ${await page.textContent("#copyBtn")}`);
+      await expectCopyLabelBack(page, "#copyBtn", es ? "Copiar" : "Copy", "Copy");
+      await page.click("#resetBtn");
+      const after = await page.evaluate(() => ({ value: document.querySelector("#textInput").value, active: document.querySelectorAll(".case-btn.active").length, focus: document.activeElement && document.activeElement.id }));
+      expect(after.value === original && after.active === 0, `Reset left "${after.value}" with ${after.active} case(s) highlighted`);
+      expect(after.focus === "resetBtn", `focus after Reset is on #${after.focus}`);
+      return `converts (UPPERCASE, snake_case), Copy copies the result and gets its icon back, Reset puts back "${original}", clears the highlighted case and leaves focus on Reset`;
+    },
+  },
+  {
+    name: "Frame batch 1 (Word & Character Counter)",
+    page: "/word-character-counter/",
+    vendor: [],
+    async run(page) {
+      const text = "One two three. Four five!\n\nSix.";
+      await page.fill("#textInput", text);
+      const read = () => page.evaluate(() => ["statWords", "statChars", "statCharsNoSpace", "statSentences", "statParagraphs", "statReadTime"].map((id) => document.getElementById(id).textContent));
+      const got = await read(), want = ["6", String(text.length), String(text.replace(/\s/g, "").length), "3", "2", "1 min"];
+      expect(JSON.stringify(got) === JSON.stringify(want), `the counts are ${got.join(", ")}, not ${want.join(", ")}`);
+      await page.click("#clearBtn");
+      const cleared = await read(), focus = await page.evaluate(() => document.activeElement && document.activeElement.id);
+      expect(await page.inputValue("#textInput") === "" && JSON.stringify(cleared) === JSON.stringify(["0", "0", "0", "0", "0", "0 min"]), `Clear left "${await page.inputValue("#textInput")}" and counts ${cleared.join(", ")}`);
+      expect(focus === "textInput", `focus after Clear is on #${focus}, not the text box`);
+      return `counts ${want.join(", ")}; Clear empties the box, sets every count to 0 and puts focus back in the box`;
+    },
+  },
+  {
+    name: "Frame batch 1 (JSON Formatter)",
+    page: "/json-formatter/",
+    vendor: [],
+    async run(page, lang) {
+      const es = lang === "es";
+      await page.evaluate(COMPACT_COPY_STUB);
+      const sample = await page.inputValue("#jsonInput");
+      expect(await page.inputValue("#jsonOutput") === JSON.stringify(JSON.parse(sample), null, 2), "the sample isn't formatted when the page opens");
+      await page.fill("#jsonInput", '{"b":1,"a":[1,2]}');
+      await page.selectOption("#indentSelect", "4");
+      await page.check("#sortKeysToggle");
+      await page.click("#formatBtn");
+      expect(await page.inputValue("#jsonOutput") === JSON.stringify({ a: [1, 2], b: 1 }, null, 4), `Format gave ${await page.inputValue("#jsonOutput")}`);
+      await page.click("#minifyBtn");
+      expect(await page.inputValue("#jsonOutput") === '{"a":[1,2],"b":1}', `Minify gave ${await page.inputValue("#jsonOutput")}`);
+      await page.click("#copyBtn");
+      await page.waitForFunction(() => window.__copied !== undefined);
+      expect(await page.evaluate(() => window.__copied) === '{"a":[1,2],"b":1}', "Copy Output didn't copy the output");
+      await expectCopyLabelBack(page, "#copyBtn", es ? "Copiar resultado" : "Copy Output", "Copy Output");
+      await page.fill("#jsonInput", '{\n  "a": 1,\n}');
+      await page.click("#formatBtn");
+      const error = (await page.textContent("#errorMsg")).trim();
+      const where = es ? /^JSON inválido: línea \d+, columna \d+\./ : /^Invalid JSON: line \d+, column \d+\./;
+      expect(where.test(error) && await page.inputValue("#jsonOutput") === "", `the error reads "${error}" and the output isn't empty`);
+      return `formats (4 spaces, keys sorted), minifies, copies the output; a broken input says "${error.split(" (")[0]}"`;
+    },
+  },
+  {
+    name: "Frame batch 1 (UUID Generator)",
+    page: "/uuid-generator/",
+    vendor: [],
+    async run(page, lang) {
+      const es = lang === "es";
+      await page.evaluate(COMPACT_COPY_STUB);
+      const v4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+      await page.fill("#countInput", "5");
+      await page.dispatchEvent("#countInput", "change");
+      let ids = await page.$$eval("#uuidList .uuid-row span", (s) => s.map((x) => x.textContent));
+      expect(ids.length === 5 && ids.every((x) => v4.test(x)) && new Set(ids).size === 5, `5 asked, got ${JSON.stringify(ids)}`);
+      const row = await page.$$eval("#uuidList .uuid-row button", (b) => b.map((x) => ({ icon: !!x.querySelector('svg.o-icon[data-lucide="copy"]'), text: x.textContent.trim(), cls: x.className })));
+      expect(row.every((b) => b.icon && b.text === (es ? "Copiar" : "Copy") && b.cls === "o-btn o-btn-secondary"), `the row buttons are ${JSON.stringify(row[0])}`);
+      await page.check("#uppercaseToggle");
+      ids = await page.$$eval("#uuidList .uuid-row span", (s) => s.map((x) => x.textContent));
+      expect(ids.every((x) => v4.test(x.toLowerCase()) && x === x.toUpperCase()), "Uppercase didn't turn the list to capitals");
+      await page.click("#uuidList .uuid-row:nth-child(2) button");
+      await page.waitForFunction(() => window.__copied !== undefined);
+      expect(await page.evaluate(() => window.__copied) === ids[1], "a row's Copy didn't copy its UUID");
+      await expectCopyLabelBack(page, "#uuidList .uuid-row:nth-child(2) button", es ? "Copiar" : "Copy", "the row's Copy");
+      await page.click("#copyAllBtn");
+      await page.waitForFunction((x) => window.__copied !== x, ids[1]);
+      expect(await page.evaluate(() => window.__copied) === ids.join("\n"), "Copy All didn't copy the five UUIDs, one per line");
+      await expectCopyLabelBack(page, "#copyAllBtn", es ? "Copiar todo" : "Copy All", "Copy All");
+      await page.fill("#countInput", "500");
+      await page.click("#generateBtn");
+      const n = await page.locator("#uuidList .uuid-row").count();
+      expect(n === 100 && await page.inputValue("#countInput") === "100", `500 asked: ${n} made, the field says ${await page.inputValue("#countInput")}`);
+      return "makes 5 valid v4 UUIDs, uppercases them, copies one and all, caps 500 at 100; every copy button gets its icon back";
+    },
+  },
+  {
+    name: "Frame batch 1 (Password Generator)",
+    page: "/password-generator/",
+    vendor: [],
+    async run(page, lang) {
+      const es = lang === "es";
+      await page.evaluate(COMPACT_COPY_STUB);
+      await page.evaluate(() => { const s = document.getElementById("lengthSlider"); s.value = "24"; s.dispatchEvent(new Event("input", { bubbles: true })); });
+      const pw = await page.textContent("#passwordOutput");
+      expect(pw.length === 24 && await page.textContent("#lengthValue") === "24", `length 24 gave "${pw}" (${pw.length})`);
+      await page.click("#generateBtn");
+      const pw2 = await page.textContent("#passwordOutput");
+      expect(pw2.length === 24 && pw2 !== pw, "Generate didn't make a new 24-character password");
+      await page.click("#copyBtn");
+      await page.waitForFunction(() => window.__copied !== undefined);
+      expect(await page.evaluate(() => window.__copied) === pw2, "Copy didn't copy the password");
+      expect((await page.textContent("#copyBtn")).trim() === (es ? "¡Copiada!" : "Copied!"), `Copy's confirmation reads ${await page.textContent("#copyBtn")}`);
+      await expectCopyLabelBack(page, "#copyBtn", es ? "Copiar" : "Copy", "Copy");
+      for (const id of ["optUpper", "optLower", "optNumbers", "optSymbols"]) await page.uncheck("#" + id);
+      const error = (await page.textContent("#errorMsg")).trim();
+      expect(error === (es ? "Selecciona al menos un tipo de carácter." : "Select at least one character type.") && await page.textContent("#passwordOutput") === "", `with no character type the error reads "${error}"`);
+      return "makes a 24-character password, Generate makes a new one, Copy copies it and gets its icon back, no character type gives the error";
+    },
+  },
+];
 const CASES = [
   {
     name: "spark-md5",
@@ -4895,6 +5033,7 @@ const CASES = [
   ...FOOTER_BAR_CASES,
   ...CONTACT_CASES,
   ...FAQ_CASES,
+  ...COMPACT_TOOL_CASES,
   {
     name: "PDF.js + jsPDF (PDF color filters)",
     page: "/pdf-color-filters/",
