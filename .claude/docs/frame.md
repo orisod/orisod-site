@@ -52,8 +52,19 @@ Everything else on the page comes from the other generators as before: the style
 - **Related tools.** Exactly four tiles per page, chosen in `tools.json`.
 - No title, meta description, H1 or JSON-LD changes in a batch without the owner's explicit approval; no tool counts on any public page.
 
+## Compact tools without an upload zone (Batch 1, 2026-12-14)
+
+Batch 1 moved Case Converter, Word & Character Counter, JSON Formatter, UUID Generator and Password Generator (EN and ES) into the frame, on the WhatsApp pattern. What it settled, for every later batch:
+
+- **Markup.** The H1 and the page's intro paragraph stay as they are; the old `.box` becomes `<div class="tool">` (`tool o-frame-narrow` for a small form: UUID, Password) inside the frame, which stays `data-state="idle"` (no upload zone, so no verb and no idle upload icon). The trust strip moves into the frame as Merge PDF has it: `<div class="trust-strip"><svg class="o-icon" data-lucide="lock"></svg><span>...</span></div>`. The old guide line and the old Related tools cards go (the row replaces them); the long text moves unchanged into Help and details (`<summary>` from `help_title`), only indented.
+- **CSS.** `python scripts/sync_styles.py --write --add PAGE...` adds the shared stylesheet; the page drops `.box`, the page-wide `button` rules, `.seo-content`, `.related-*` and the guide link's `a[style*=...]` rules; `body` takes `var(--o-font-sans)`; `.action-row` gets `margin-top:20px` (the old buttons carried it). Form controls the tool styles itself (`select`, number inputs, textareas) take `font-family:inherit`.
+- **Buttons.** Every action button becomes `<button type="button" class="o-btn o-btn-primary|o-btn-secondary">`, with no new words. A tool's own option buttons (Case Converter's cases) keep their class and get `font-family:inherit;line-height:inherit` and the focus ring.
+- **Emoji in the tool.** An emoji on a button becomes a vendored Lucide icon before the same word: 📋 `copy`, 🔄 `refresh-cw`, ↺ `rotate-ccw`, 🗑️ `trash-2`; 🔒 in the trust strip is `lock`; 📖 goes with the old guide line (the row draws `file-text`). Decorative ones without a fitting icon (✨, 📦) are dropped, words kept. A script message keeps its words and loses its emoji ("✅ Copied!" is "Copied!"): the pilots show no icon in such messages. A button whose script swaps its label must keep the icon: save its `innerHTML` once and put it back (not `textContent`); a button a script creates clones its icon from a `<template>` on the page (UUID's `#copyIcon`).
+- **Reset, Clear and Start over.** Reset (Case Converter: puts the original text back, clears the highlighted case, focus stays on Reset) and Clear (Word Counter: empties the box and the counts, focus back in the box) keep their labels: they aren't "Start over", whose scope is the whole tool session.
+- **Tests.** One behaviour case per tool, "Frame batch 1 (TOOL)", EN and ES, in the `rest` smoke group: it proves the tool still works in the frame (results, copy with the label back, Reset and Clear with their focus, error messages). The shared "Page frame (every frame page)" and "Share this tool" cases pick the pages up from the manifests.
+
 ## Where the rollout stands (2026-12-14)
 
-- In the frame: Merge PDF and WhatsApp Link Generator (EN and ES). The Hebrew calendar generator stays out (not on `/tools`).
-- Still to frame: 75 tools. Remove Blank Pages already has its three How it works steps (minimal layout, not the frame), so 74 tools need new steps: 222 strings per language, 444 in all, at three steps each.
+- In the frame: Merge PDF and WhatsApp Link Generator (the pilots), and Batch 1: Case Converter, Word & Character Counter, JSON Formatter, UUID Generator and Password Generator (EN and ES). The Hebrew calendar generator stays out (not on `/tools`).
+- Still to frame: 70 tools. Remove Blank Pages already has its three How it works steps (minimal layout, not the frame), so 69 tools need new steps: 207 strings per language, 414 in all, at three steps each.
 - Tools with a verb at launch: 27, Merge PDF included, so 26 of the 75 (mapping in `.claude/docs/verbs.md`).
