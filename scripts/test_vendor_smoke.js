@@ -4434,6 +4434,123 @@ const COMPACT_TOOL_CASES = [
     },
   },
   {
+    name: "Frame batch 2 layout (QR Code Generator)",
+    page: "/qr-code-generator/",
+    vendor: ["/assets/vendor/qrcodejs/1.0.0/qrcode.min.js"],
+    async run(page, lang) {
+      const notes = [];
+      // The swatch shows the chosen colour: sample its centre pixel from a screenshot, decoded in the page.
+      const centrePixel = async () => {
+        const png = await page.locator("#colorInput").screenshot();
+        return page.evaluate(async (b64) => {
+          const img = new Image(); img.src = "data:image/png;base64," + b64; await img.decode();
+          const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+          const x = c.getContext("2d"); x.drawImage(img, 0, 0);
+          return Array.from(x.getImageData(Math.floor(img.width / 2), Math.floor(img.height / 2), 1, 1).data.slice(0, 3));
+        }, png.toString("base64"));
+      };
+      for (const [hex, rgb] of [["#000000", [0, 0, 0]], ["#e11d48", [225, 29, 72]]]) {
+        await page.$eval("#colorInput", (e, c) => { e.value = c; e.dispatchEvent(new Event("input", { bubbles: true })); }, hex);
+        const px = await centrePixel();
+        expect(px.every((v, i) => Math.abs(v - rgb[i]) <= 2), `the swatch shows rgb(${px}) for ${hex}`);
+      }
+      const box = await page.$eval("#colorInput", (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
+      expect(box[0] === box[1] && box[0] >= 30, `the swatch is ${box[0]}x${box[1]}, not a square`);
+      notes.push(`swatch ${box[0]}x${box[1]} shows #000000 and #e11d48`);
+      await page.selectOption("#sizeSelect", "500");
+      for (const w of [1280, 390]) {
+        await page.setViewportSize({ width: w, height: 900 });
+        await page.fill("#textInput", "https://orisod.com");
+        await page.click("#generateBtn");
+        await page.locator("#result a[download]").waitFor({ timeout: 10000 });
+        const c = await page.evaluate(() => {
+          const f = document.querySelector(".tool").getBoundingClientRect(), mid = (e) => { const r = e.getBoundingClientRect(); return Math.abs((r.left + r.width / 2) - (f.left + f.width / 2)); };
+          return { qr: mid(document.getElementById("qrCanvasWrap")), dl: mid(document.querySelector("#result a[download]")), overflow: document.documentElement.scrollWidth - innerWidth };
+        });
+        expect(c.qr <= 1 && c.dl <= 1 && c.overflow === 0, `at ${w} px: ${JSON.stringify(c)}`);
+        notes.push(`${w} px: code and download button centred, 0 overflow`);
+      }
+      const label = await page.$eval("#clearBtn", (b) => ({ text: b.textContent.trim(), icon: !!b.querySelector('svg.o-icon[data-lucide="trash-2"]'), sameRow: b.parentElement === document.getElementById("generateBtn").parentElement }));
+      expect(label.text === (lang === "es" ? "Borrar" : "Clear") && label.icon && label.sameRow, `the button is ${JSON.stringify(label)}`);
+      await page.click("#clearBtn");
+      const s = await page.evaluate(() => ({ text: document.getElementById("textInput").value, hidden: document.getElementById("result").hidden,
+        shown: document.getElementById("result").getBoundingClientRect().height, img: document.querySelectorAll("#result img, #result canvas, #result a").length,
+        size: document.getElementById("sizeSelect").value, color: document.getElementById("colorInput").value, focus: document.activeElement && document.activeElement.id }));
+      expect(s.text === "" && s.hidden && s.shown === 0 && s.img === 0, `after Clear: ${JSON.stringify(s)}`);
+      expect(s.size === "500" && s.color === "#e11d48" && s.focus === "textInput", `after Clear: ${JSON.stringify(s)}`);
+      await page.fill("#textInput", "again");
+      await page.click("#generateBtn");
+      await page.locator("#result a[download]").waitFor({ timeout: 10000 });
+      notes.push(`"${label.text}" empties the field, hides the code and download button, keeps 500 and #e11d48, focuses the field; generating again works`);
+      return notes.join("; ");
+    },
+  },
+  {
+    name: "Frame batch 2 layout (Convert to Markdown)",
+    page: "/convert-to-markdown/",
+    vendor: ["/assets/vendor/turndown/7.2.4/turndown.js", "/assets/vendor/turndown-plugin-gfm/1.0.2/turndown-plugin-gfm.js"],
+    async run(page) {
+      const notes = [];
+      for (const w of [1280, 390]) {
+        await page.setViewportSize({ width: w, height: 900 });
+        const m = await page.evaluate(() => {
+          const r = (id) => document.getElementById(id).getBoundingClientRect();
+          const b = ["copyBtn", "downloadBtn", "clearBtn"].map(r), row = document.querySelector(".output-actions"), tool = document.querySelector(".tool").getBoundingClientRect();
+          const panes = [...document.querySelectorAll(".dual-pane .pane")].map((p) => p.getBoundingClientRect());
+          const labels = [...document.querySelectorAll(".dual-pane .pane-label")].map((l) => l.getBoundingClientRect().top);
+          return { inPane: !!row.closest(".pane"), afterPanes: row.previousElementSibling && row.previousElementSibling.classList.contains("dual-pane"),
+            tops: b.map((x) => Math.round(x.top)), mids: b.map((x) => Math.round(x.left + x.width / 2 - (tool.left + tool.width / 2))),
+            rowMid: (() => { const L = Math.min(...b.map((x) => x.left)), R = Math.max(...b.map((x) => x.right)); return Math.round((L + R) / 2 - (tool.left + tool.width / 2)); })(),
+            paneH: panes.map((p) => Math.round(p.height)), labelTops: labels.map(Math.round), overflow: document.documentElement.scrollWidth - innerWidth };
+        });
+        expect(!m.inPane && m.afterPanes && m.overflow === 0, `at ${w} px: ${JSON.stringify(m)}`);
+        if (w === 1280) {
+          expect(new Set(m.tops).size === 1 && Math.abs(m.rowMid) <= 1, `at 1280 px the actions are not one centred row: ${JSON.stringify(m)}`);
+          expect(m.paneH[0] === m.paneH[1] && m.labelTops[0] === m.labelTops[1], `at 1280 px the panes differ: ${JSON.stringify(m)}`);
+          notes.push(`1280 px: one centred row, panes ${m.paneH.join("/")} px, titles level`);
+        } else {
+          expect(new Set(m.tops).size === 3 && m.mids.every((x) => Math.abs(x) <= 1), `at 390 px the actions don't stack centred: ${JSON.stringify(m)}`);
+          notes.push("390 px: the three actions stack, centred, 0 overflow");
+        }
+      }
+      return notes.join("; ");
+    },
+  },
+  {
+    name: "Frame batch 2 highlight tokens (AI Writing Checker)",
+    page: "/ai-writing-checker/",
+    vendor: [],
+    async run(page, lang) {
+      const out = [];
+      for (const theme of ["dark", "light"]) {
+        const t = await page.evaluate((th) => {
+          document.documentElement.setAttribute("data-theme", th);
+          const cs = getComputedStyle(document.documentElement);
+          return ["--o-hl-yellow", "--o-hl-green", "--o-hl-blue", "--o-hl-ink", "--o-hl-yellow-line", "--o-hl-green-line", "--o-hl-blue-line"].map((n) => [n, cs.getPropertyValue(n).trim()]);
+        }, theme);
+        const missing = t.filter(([, v]) => !/^#[0-9a-f]{6}$/i.test(v));
+        expect(missing.length === 0, `${theme}: missing tokens ${JSON.stringify(missing)}`);
+        await page.fill("#textInput", "");
+        await page.fill("#textInput", lang === "es"
+          ? "Cabe destacar que vamos a profundizar en esto. El plan funciona \u2014 casi siempre. El equipo está de acuerdo. El equipo descansa. El equipo gana."
+          : "It's worth noting that we delve into this. The plan works \u2014 mostly. The team agrees. The team rests. The team wins.");
+        await page.waitForFunction(() => ["hl-phrase", "hl-opener", "hl-emdash"].every((c) => document.querySelector(`#annotatedBox mark.${c}`)), null, { timeout: 5000 });
+        const m = await page.evaluate(() => [["hl-phrase", "sw-phrase", "--o-hl-yellow"], ["hl-opener", "sw-opener", "--o-hl-green"], ["hl-emdash", "sw-emdash", "--o-hl-blue"]].map(([mk, sw, tok]) => {
+          const probe = document.createElement("span"); probe.style.color = `var(${tok})`; document.body.appendChild(probe); const want = getComputedStyle(probe).color; probe.remove();
+          const ink = document.createElement("span"); ink.style.color = "var(--o-hl-ink)"; document.body.appendChild(ink); const inkC = getComputedStyle(ink).color; ink.remove();
+          const mark = document.querySelector(`mark.${mk}`), swatch = document.querySelector(`.legend-swatch.${sw}`);
+          return { mk, want, mark: mark && getComputedStyle(mark).backgroundColor, swatch: getComputedStyle(swatch).backgroundColor, ink: mark && getComputedStyle(mark).color, inkC };
+        }));
+        for (const x of m) expect(x.mark === x.want && x.swatch === x.want && x.ink === x.inkC, `${theme}: ${JSON.stringify(x)}`);
+        out.push(`${theme}: 7 tokens set; each highlight and legend square uses its token, ink is --o-hl-ink`);
+      }
+      const names = await page.$$eval("#summaryCards .summary-card", (c) => c.map((x) => x.textContent.split(":")[0].trim()));
+      expect(names.length >= 3, `the summary names ${JSON.stringify(names)}`);
+      out.push(`summary names: ${names.slice(0, 3).join(", ")}`);
+      return out.join("; ");
+    },
+  },
+  {
     name: "Frame batch 2 (QR Code Generator)",
     page: "/qr-code-generator/",
     vendor: ["/assets/vendor/qrcodejs/1.0.0/qrcode.min.js"],

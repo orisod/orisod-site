@@ -153,6 +153,14 @@
   --o-cat-pdf:#fb923c;
   --o-cat-image:#60a5fa;
   --o-cat-utility:#a78bfa;
+  /* Highlighter fills and ink (AI Writing Checker), the same in both themes; the -line shades underline them in light. */
+  --o-hl-yellow:#fde047;
+  --o-hl-green:#86efac;
+  --o-hl-blue:#7dd3fc;
+  --o-hl-ink:#0b0f1a;
+  --o-hl-yellow-line:#a16207;
+  --o-hl-green-line:#15803d;
+  --o-hl-blue-line:#0369a1;
   --o-success:#4ade80;
   --o-warning:#fbbf24;
   --o-error:#f87171;
@@ -372,14 +380,17 @@
 .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;font-size:13px;text-align:left;}
 .legend-item{display:flex;align-items:center;gap:6px;}
 .legend-swatch{box-sizing:border-box;width:14px;height:14px;border:1px solid var(--o-muted);border-radius:3px;flex:none;}
-/* Highlight colours: stock phrases blue, repetitive openers amber, em dashes purple (existing --o- tokens). Each
-   highlight and its legend square get the same fill and a 2px underline drawn inside (inset box-shadow: no layout shift). */
-#resultsWrap{--hl-mix:40%;}
-:root[data-theme="light"] #resultsWrap{--hl-mix:22%;}
-mark.hl-phrase, .legend-swatch.sw-phrase{--hl:var(--o-cat-image);}
-mark.hl-opener, .legend-swatch.sw-opener{--hl:var(--o-warning);}
-mark.hl-emdash, .legend-swatch.sw-emdash{--hl:var(--o-cat-utility);}
-mark.hl-phrase, mark.hl-opener, mark.hl-emdash, .legend-swatch{background:color-mix(in srgb, var(--hl) var(--hl-mix), transparent);box-shadow:inset 0 -2px 0 var(--hl);}
+/* Highlighter colours (--o-hl- tokens): stock phrases yellow, repetitive openers green, em dashes light blue, with
+   near-black ink in both themes. Each highlight and its legend square share the fill. In the light theme a 2px
+   underline in a darker shade (inset box-shadow: no layout shift) keeps them distinct from the white card. */
+mark.hl-phrase, .legend-swatch.sw-phrase{--hl-fill:var(--o-hl-yellow);--hl-line:var(--o-hl-yellow-line);--hl:var(--o-cat-image);}
+mark.hl-opener, .legend-swatch.sw-opener{--hl-fill:var(--o-hl-green);--hl-line:var(--o-hl-green-line);--hl:var(--o-warning);}
+mark.hl-emdash, .legend-swatch.sw-emdash{--hl-fill:var(--o-hl-blue);--hl-line:var(--o-hl-blue-line);--hl:var(--o-cat-utility);}
+mark.hl-phrase, mark.hl-opener, mark.hl-emdash, .legend-swatch{background:var(--hl-fill);}
+:root[data-theme="light"] #resultsWrap mark, :root[data-theme="light"] #resultsWrap .legend-swatch{box-shadow:inset 0 -2px 0 var(--hl-line);}
+/* Light theme with the previous colours (blue, amber, purple at 22% and their underline, page ink): remove the two
+   comment marks around the next line. Delete it once the owner has decided. */
+/* :root[data-theme="light"] #resultsWrap mark, :root[data-theme="light"] #resultsWrap .legend-swatch{background:color-mix(in srgb, var(--hl) 22%, transparent);box-shadow:inset 0 -2px 0 var(--hl);color:inherit;} */
 .results-grid{display:flex;gap:16px;flex-wrap:wrap;margin-top:20px;text-align:left;}
 .annotated-pane{flex:2 1 400px;min-width:0;}
 .summary-pane{flex:1 1 260px;min-width:240px;}
@@ -388,9 +399,9 @@ mark.hl-phrase, mark.hl-opener, mark.hl-emdash, .legend-swatch{background:color-
   background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:16px;font-size:15px;line-height:1.7;
   white-space:pre-wrap;word-wrap:break-word;max-height:460px;overflow-y:auto;
 }
-mark.hl-phrase{color:inherit;border-radius:3px;padding:0 1px;}
-mark.hl-opener{color:inherit;border-radius:3px;padding:0 1px;}
-mark.hl-emdash{color:inherit;border-radius:3px;padding:0 1px;font-weight:bold;}
+mark.hl-phrase{color:var(--o-hl-ink);border-radius:3px;padding:0 1px;}
+mark.hl-opener{color:var(--o-hl-ink);border-radius:3px;padding:0 1px;}
+mark.hl-emdash{color:var(--o-hl-ink);border-radius:3px;padding:0 1px;font-weight:bold;}
 .summary-card{background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-bottom:12px;}
 .summary-card h3{margin:0 0 8px 0;font-size:14px;}
 .summary-card .count{font-weight:bold;color:#60a5fa;}
