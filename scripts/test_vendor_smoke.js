@@ -4139,10 +4139,8 @@ const COMPACT_TOOL_CASES = [
       await page.waitForFunction(() => getComputedStyle(document.getElementById("resultsWrap")).display !== "none", null, { timeout: 5000 });
       const s = await page.evaluate(() => ({ total: document.getElementById("totalLine").textContent.trim(),
         marks: [...document.querySelectorAll("#annotatedBox mark")].map((m) => m.className), cards: document.querySelectorAll("#summaryCards .summary-card").length }));
-      // The Spanish line builds its plural from "patrón" + "es" (an existing spelling slip, reported, not changed in the
-      // frame batch), so only the count and the last word are checked there.
-      const want = es ? /^3 patr\S+ señalados$/ : /^3 patterns flagged$/;
-      expect(want.test(s.total), `the summary says "${s.total}"`);
+      const want = es ? "3 patrones señalados" : "3 patterns flagged";
+      expect(s.total === want, `the summary says "${s.total}", not "${want}"`);
       expect(JSON.stringify(s.marks) === JSON.stringify(["hl-phrase", "hl-phrase", "hl-emdash"]), `the highlights are ${s.marks.join(", ")}`);
       expect(s.cards >= 3, `${s.cards} summary card(s)`);
       return `two stock phrases and an em dash are highlighted; the summary says "${s.total}" with ${s.cards} cards`;
