@@ -4326,6 +4326,114 @@ const COMPACT_TOOL_CASES = [
     },
   },
   {
+    name: "Frame batch 2 Clear (AI Writing Checker)",
+    page: "/ai-writing-checker/",
+    vendor: [],
+    async run(page, lang) {
+      const label = await page.$eval("#clearBtn", (b) => ({ text: b.textContent.trim(), icon: !!b.querySelector('svg.o-icon[data-lucide="trash-2"]'), cls: b.className }));
+      expect(label.text === (lang === "es" ? "Borrar" : "Clear") && label.icon && label.cls === "o-btn o-btn-secondary", `the button is ${JSON.stringify(label)}`);
+      await page.fill("#textInput", "It's worth noting that we delve into this.");
+      await page.waitForFunction(() => getComputedStyle(document.getElementById("resultsWrap")).display !== "none", null, { timeout: 5000 });
+      await page.click("#clearBtn");
+      await page.waitForTimeout(400);
+      const s = await page.evaluate(() => ({ text: document.getElementById("textInput").value, results: getComputedStyle(document.getElementById("resultsWrap")).display,
+        marks: document.querySelectorAll("#annotatedBox mark").length, cards: document.querySelectorAll("#summaryCards .summary-card").length, total: document.getElementById("totalLine").textContent, focus: document.activeElement && document.activeElement.id }));
+      expect(s.text === "" && s.results === "none" && s.marks === 0 && s.cards === 0 && s.total === "", `after Clear: ${JSON.stringify(s)}`);
+      expect(s.focus === "textInput", `focus after Clear is on #${s.focus}`);
+      return `"${label.text}" empties the box, hides the results (no highlights, no summary) and puts focus back in the box`;
+    },
+  },
+  {
+    name: "Frame batch 2 Clear (Convert to Markdown)",
+    page: "/convert-to-markdown/",
+    vendor: ["/assets/vendor/turndown/7.2.4/turndown.js", "/assets/vendor/turndown-plugin-gfm/1.0.2/turndown-plugin-gfm.js"],
+    async run(page, lang) {
+      const label = await page.$eval("#clearBtn", (b) => ({ text: b.textContent.trim(), icon: !!b.querySelector('svg.o-icon[data-lucide="trash-2"]') }));
+      expect(label.text === (lang === "es" ? "Borrar" : "Clear") && label.icon, `the button is ${JSON.stringify(label)}`);
+      const state = () => page.evaluate(() => ({ rich: document.getElementById("richInput").innerHTML, html: document.getElementById("htmlInput").value, out: document.getElementById("markdownOutput").value,
+        mode: document.querySelector("#modeRow .mode-btn.active").dataset.mode, focus: document.activeElement && document.activeElement.id }));
+      await page.evaluate(() => { const r = document.getElementById("richInput"); r.innerHTML = "<p><strong>Bold</strong></p>"; r.dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.click('#modeRow [data-mode="html"]');
+      await page.fill("#htmlInput", "<h2>Fruit</h2>");
+      await page.waitForFunction(() => document.getElementById("markdownOutput").value.includes("Fruit"), null, { timeout: 10000 });
+      await page.click("#clearBtn");
+      await page.waitForTimeout(300);
+      const a = await state();
+      expect(a.rich === "" && a.html === "" && a.out === "" && a.mode === "html" && a.focus === "htmlInput", `HTML Source mode, after Clear: ${JSON.stringify(a)}`);
+      await page.click('#modeRow [data-mode="rich"]');
+      await page.evaluate(() => { const r = document.getElementById("richInput"); r.innerHTML = "<p>Hi</p>"; r.dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.waitForFunction(() => document.getElementById("markdownOutput").value === "Hi", null, { timeout: 10000 });
+      await page.click("#clearBtn");
+      await page.waitForTimeout(300);
+      const b = await state();
+      expect(b.rich === "" && b.html === "" && b.out === "" && b.mode === "rich" && b.focus === "richInput", `Rich Text mode, after Clear: ${JSON.stringify(b)}`);
+      return `"${label.text}" empties both inputs and the output, keeps the mode (HTML Source, then Rich Text) and focuses that mode's input`;
+    },
+  },
+  {
+    name: "Frame batch 2 Clear (Text to PDF)",
+    page: "/text-to-pdf/",
+    vendor: ["/assets/vendor/pdf-lib/1.17.1/pdf-lib.min.js"],
+    async run(page, lang) {
+      const label = await page.$eval("#clearBtn", (b) => ({ text: b.textContent.trim(), icon: !!b.querySelector('svg.o-icon[data-lucide="trash-2"]') }));
+      expect(label.text === (lang === "es" ? "Borrar" : "Clear") && label.icon, `the button is ${JSON.stringify(label)}`);
+      await page.selectOption("#pageSizeSelect", "letter");
+      await page.selectOption("#fontSelect", "courier");
+      await page.selectOption("#fontSizeSelect", "16");
+      await page.fill("#textInput", "Hello");
+      await page.click("#generateBtn");
+      const link = page.locator("#result a[download]");
+      await link.waitFor({ timeout: 30000 });
+      const href = await link.getAttribute("href");
+      const before = await page.evaluate(async (u) => { try { return (await fetch(u)).ok; } catch { return false; } }, href);
+      expect(href.startsWith("blob:") && before, `before Clear the download address ${href} doesn't open`);
+      // Record the release instead of fetching the old address (a failed fetch logs a console error).
+      await page.evaluate(() => { window.__revoked = []; const r = URL.revokeObjectURL.bind(URL); URL.revokeObjectURL = (u) => { window.__revoked.push(u); r(u); }; });
+      await page.click("#clearBtn");
+      const s = await page.evaluate(async (u) => {
+        const opens = !window.__revoked.includes(u);
+        return { text: document.getElementById("textInput").value, result: document.getElementById("result").children.length, opens,
+          size: document.getElementById("pageSizeSelect").value, font: document.getElementById("fontSelect").value, fontSize: document.getElementById("fontSizeSelect").value,
+          focus: document.activeElement && document.activeElement.id };
+      }, href);
+      expect(s.text === "" && s.result === 0 && s.focus === "textInput", `after Clear: ${JSON.stringify(s)}`);
+      expect(!s.opens, "after Clear the old download address still opens (not released)");
+      expect(s.size === "letter" && s.font === "courier" && s.fontSize === "16", `Clear changed the settings: ${JSON.stringify(s)}`);
+      return `"${label.text}" empties the box, removes the result and download link, releases the download address, keeps Letter / Courier / 16pt and focuses the box`;
+    },
+  },
+  {
+    name: "Frame batch 2 Clear (Hash & Checksum Generator)",
+    page: "/hash-checksum-generator/",
+    vendor: ["/assets/vendor/spark-md5/3.0.2/spark-md5.min.js"],
+    async run(page, lang) {
+      const label = await page.$eval("#clearBtn", (b) => ({ text: b.textContent.trim(), icon: !!b.querySelector('svg.o-icon[data-lucide="trash-2"]') }));
+      expect(label.text === (lang === "es" ? "Borrar" : "Clear") && label.icon, `the button is ${JSON.stringify(label)}`);
+      const idle = (await page.textContent("#dropzoneText")).trim();
+      const state = () => page.evaluate(() => ({ text: document.getElementById("textInput").value, file: document.getElementById("fileInput").value, zone: document.getElementById("dropzoneText").textContent.trim(),
+        info: document.getElementById("fileInfo").textContent, rows: document.querySelectorAll(".hash-row").length, expected: document.getElementById("expectedHash").value,
+        verify: getComputedStyle(document.getElementById("verifyResult")).display, visible: document.getElementById("clearBtn").getBoundingClientRect().height > 0, focus: document.activeElement && document.activeElement.id }));
+      await page.fill("#textInput", "abc");
+      await page.waitForFunction(() => document.querySelectorAll(".hash-row").length === 5, null, { timeout: 10000 });
+      await page.fill("#expectedHash", "900150983cd24fb0d6963f7d28e17f72");
+      await page.click("#clearBtn");
+      await page.waitForTimeout(400);
+      const t = await state();
+      expect(t.text === "" && t.rows === 0 && t.expected === "" && t.verify === "none" && t.focus === "textInput" && t.visible, `Text mode, after Clear: ${JSON.stringify(t)}`);
+      await page.click('#modeRow [data-mode="file"]');
+      expect((await state()).visible, "the button is hidden in File mode");
+      await page.setInputFiles("#fileInput", { name: "abc.txt", mimeType: "text/plain", buffer: Buffer.from("abc") });
+      await page.waitForFunction(() => document.querySelectorAll(".hash-row").length === 5, null, { timeout: 10000 });
+      await page.fill("#expectedHash", "0".repeat(32));
+      await page.click("#clearBtn");
+      const f = await state();
+      expect(f.file === "" && f.zone === idle && f.info === "" && f.rows === 0 && f.expected === "" && f.verify === "none" && f.focus === "fileInput", `File mode, after Clear: ${JSON.stringify(f)}`);
+      await page.setInputFiles("#fileInput", { name: "abc.txt", mimeType: "text/plain", buffer: Buffer.from("abc") });
+      await page.waitForFunction(() => document.querySelectorAll(".hash-row").length === 5, null, { timeout: 10000 });
+      return `"${label.text}" is shown in both modes; in Text mode it empties the text, hashes, expected hash and result and focuses the box; in File mode it resets the file input and the zone ("${idle}"), empties the rest and focuses the zone's file input; the same file then hashes again`;
+    },
+  },
+  {
     name: "Frame batch 2 (QR Code Generator)",
     page: "/qr-code-generator/",
     vendor: ["/assets/vendor/qrcodejs/1.0.0/qrcode.min.js"],

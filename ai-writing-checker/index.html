@@ -368,9 +368,18 @@
 }
 .disclosure-banner strong{color:#f59e0b;}
 :root[data-theme="light"] .disclosure-banner strong{color:#92400e;}
+.action-row{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:20px;}
 .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;font-size:13px;text-align:left;}
 .legend-item{display:flex;align-items:center;gap:6px;}
 .legend-swatch{box-sizing:border-box;width:14px;height:14px;border:1px solid var(--o-muted);border-radius:3px;flex:none;}
+/* Highlight colours: stock phrases blue, repetitive openers amber, em dashes purple (existing --o- tokens). Each
+   highlight and its legend square get the same fill and a 2px underline drawn inside (inset box-shadow: no layout shift). */
+#resultsWrap{--hl-mix:40%;}
+:root[data-theme="light"] #resultsWrap{--hl-mix:22%;}
+mark.hl-phrase, .legend-swatch.sw-phrase{--hl:var(--o-cat-image);}
+mark.hl-opener, .legend-swatch.sw-opener{--hl:var(--o-warning);}
+mark.hl-emdash, .legend-swatch.sw-emdash{--hl:var(--o-cat-utility);}
+mark.hl-phrase, mark.hl-opener, mark.hl-emdash, .legend-swatch{background:color-mix(in srgb, var(--hl) var(--hl-mix), transparent);box-shadow:inset 0 -2px 0 var(--hl);}
 .results-grid{display:flex;gap:16px;flex-wrap:wrap;margin-top:20px;text-align:left;}
 .annotated-pane{flex:2 1 400px;min-width:0;}
 .summary-pane{flex:1 1 260px;min-width:240px;}
@@ -379,9 +388,9 @@
   background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:16px;font-size:15px;line-height:1.7;
   white-space:pre-wrap;word-wrap:break-word;max-height:460px;overflow-y:auto;
 }
-mark.hl-phrase{background:rgba(96,165,250,.28);color:inherit;border-radius:3px;padding:0 1px;}
-mark.hl-opener{background:rgba(251,191,36,.32);color:inherit;border-radius:3px;padding:0 1px;}
-mark.hl-emdash{background:rgba(167,139,250,.35);color:inherit;border-radius:3px;padding:0 1px;font-weight:bold;}
+mark.hl-phrase{color:inherit;border-radius:3px;padding:0 1px;}
+mark.hl-opener{color:inherit;border-radius:3px;padding:0 1px;}
+mark.hl-emdash{color:inherit;border-radius:3px;padding:0 1px;font-weight:bold;}
 .summary-card{background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-bottom:12px;}
 .summary-card h3{margin:0 0 8px 0;font-size:14px;}
 .summary-card .count{font-weight:bold;color:#60a5fa;}
@@ -846,6 +855,9 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
   <div class="o-frame-top" id="toolFrame" data-state="idle"><div class="o-frame-body">
   <div class="tool">
     <textarea id="textInput" class="tp-textarea" placeholder="Paste or type text to check..." aria-label="Text to check"></textarea>
+    <div class="action-row">
+      <button type="button" class="o-btn o-btn-secondary" id="clearBtn"><svg class="o-icon" data-lucide="trash-2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Clear</button>
+    </div>
     <div class="trust-strip"><svg class="o-icon" data-lucide="lock" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Processed on your device · No upload · No account</span></div>
 
     <div class="disclosure-banner">
@@ -854,9 +866,9 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
 
     <div id="resultsWrap" style="display:none;">
       <div class="legend">
-        <div class="legend-item"><span class="legend-swatch" style="background:rgba(96,165,250,.5);"></span>Stock phrases</div>
-        <div class="legend-item"><span class="legend-swatch" style="background:rgba(251,191,36,.5);"></span>Repetitive openers</div>
-        <div class="legend-item"><span class="legend-swatch" style="background:rgba(167,139,250,.5);"></span>Em-dashes</div>
+        <div class="legend-item"><span class="legend-swatch sw-phrase"></span>Stock phrases</div>
+        <div class="legend-item"><span class="legend-swatch sw-opener"></span>Repetitive openers</div>
+        <div class="legend-item"><span class="legend-swatch sw-emdash"></span>Em-dashes</div>
       </div>
 
       <div class="results-grid">
@@ -1127,6 +1139,16 @@ const STOCK_PHRASES = [
 ];
 
 let debounceTimer = null;
+// Clear: an empty text box, the page back to its no-text state, focus in the box.
+document.getElementById('clearBtn').addEventListener('click', () => {
+  clearTimeout(debounceTimer);
+  textInput.value = '';
+  analyze();
+  document.getElementById('annotatedBox').innerHTML = '';
+  document.getElementById('summaryCards').innerHTML = '';
+  document.getElementById('totalLine').textContent = '';
+  textInput.focus();
+});
 textInput.addEventListener('input', () => {
   clearTimeout(debounceTimer);
   debounceTimer = setTimeout(analyze, 250);

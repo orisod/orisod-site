@@ -852,6 +852,7 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
         <div class="output-actions">
           <button type="button" class="o-btn o-btn-secondary" id="copyBtn"><svg class="o-icon" data-lucide="copy" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>Copiar Markdown</button>
           <button type="button" class="o-btn o-btn-secondary" id="downloadBtn"><svg class="o-icon" data-lucide="download" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Descargar .md</button>
+          <button type="button" class="o-btn o-btn-secondary" id="clearBtn"><svg class="o-icon" data-lucide="trash-2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Borrar</button>
         </div>
       </div>
     </div>
@@ -1178,6 +1179,15 @@ function scheduleConvert() {
 }
 
 richInput.addEventListener('input', scheduleConvert);
+// Clear: both inputs and the output emptied, the mode kept, focus back in the active input.
+document.getElementById('clearBtn').addEventListener('click', () => {
+  clearTimeout(convertTimer);
+  richInput.innerHTML = '';
+  htmlInput.value = '';
+  markdownOutput.value = '';
+  errorMsg.textContent = '';
+  (mode === 'rich' ? richInput : htmlInput).focus();
+});
 htmlInput.addEventListener('input', scheduleConvert);
 
 modeRow.querySelectorAll('.mode-btn').forEach((btn) => {

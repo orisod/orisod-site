@@ -860,6 +860,7 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
 
     <div class="action-row">
       <button type="button" class="o-btn o-btn-primary" id="generateBtn">Generate PDF</button>
+      <button type="button" class="o-btn o-btn-secondary" id="clearBtn"><svg class="o-icon" data-lucide="trash-2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Clear</button>
     </div>
     <div class="error" id="errorMsg" role="alert"></div>
     <div class="progress" id="progressMsg"></div>
@@ -1158,6 +1159,16 @@ const generateBtn = document.getElementById('generateBtn');
 const errorMsg = document.getElementById('errorMsg');
 const progressMsg = document.getElementById('progressMsg');
 const resultEl = document.getElementById('result');
+// Clear: an empty text box and no result (its download address released); page size and fonts kept.
+document.getElementById('clearBtn').addEventListener('click', () => {
+  const old = resultEl.querySelector('a[download]');
+  if (old && old.href.startsWith('blob:')) URL.revokeObjectURL(old.href);
+  resultEl.innerHTML = '';
+  errorMsg.textContent = '';
+  progressMsg.textContent = '';
+  textInput.value = '';
+  textInput.focus();
+});
 
 const PAGE_SIZES = {
   a4: [595.28, 841.89],
