@@ -4126,6 +4126,233 @@ const COMPACT_TOOL_CASES = [
       return "makes a 24-character password, Generate makes a new one, Copy copies it and gets its icon back, no character type gives the error";
     },
   },
+  {
+    name: "Frame batch 2 (AI Writing Checker)",
+    page: "/ai-writing-checker/",
+    vendor: [],
+    async run(page, lang) {
+      const es = lang === "es";
+      const text = es ? "Cabe destacar que vamos a profundizar en esto. El plan funciona \u2014 casi siempre. El equipo está de acuerdo."
+        : "It's worth noting that we delve into this. The plan works \u2014 mostly. The team agrees.";
+      expect(await page.evaluate(() => getComputedStyle(document.getElementById("resultsWrap")).display) === "none", "the results show before any text is typed");
+      await page.fill("#textInput", text);
+      await page.waitForFunction(() => getComputedStyle(document.getElementById("resultsWrap")).display !== "none", null, { timeout: 5000 });
+      const s = await page.evaluate(() => ({ total: document.getElementById("totalLine").textContent.trim(),
+        marks: [...document.querySelectorAll("#annotatedBox mark")].map((m) => m.className), cards: document.querySelectorAll("#summaryCards .summary-card").length }));
+      // The Spanish line builds its plural from "patrón" + "es" (an existing spelling slip, reported, not changed in the
+      // frame batch), so only the count and the last word are checked there.
+      const want = es ? /^3 patr\S+ señalados$/ : /^3 patterns flagged$/;
+      expect(want.test(s.total), `the summary says "${s.total}"`);
+      expect(JSON.stringify(s.marks) === JSON.stringify(["hl-phrase", "hl-phrase", "hl-emdash"]), `the highlights are ${s.marks.join(", ")}`);
+      expect(s.cards >= 3, `${s.cards} summary card(s)`);
+      return `two stock phrases and an em dash are highlighted; the summary says "${s.total}" with ${s.cards} cards`;
+    },
+  },
+  {
+    name: "Frame batch 2 (Color Picker & Converter)",
+    page: "/color-picker-converter/",
+    vendor: [],
+    async run(page, lang) {
+      const es = lang === "es";
+      await page.evaluate(COMPACT_COPY_STUB);
+      const read = () => page.evaluate(() => ["hexField", "rgbField", "hslField"].map((id) => document.getElementById(id).value));
+      const typed = [["#hexField", "#ff0000", ["#ff0000", "rgb(255, 0, 0)", "hsl(0, 100%, 50%)"]],
+        ["#rgbField", "rgb(0, 128, 255)", ["#0080ff", "rgb(0, 128, 255)", "hsl(210, 100%, 50%)"]],
+        ["#hslField", "hsl(120, 100%, 25%)", ["#008000", "rgb(0, 128, 0)", "hsl(120, 100%, 25%)"]]];
+      for (const [field, value, want] of typed) {
+        await page.fill(field, value);
+        await page.press(field, "Enter");
+        const got = await read();
+        expect(JSON.stringify(got) === JSON.stringify(want), `${value} gave ${got.join(", ")}`);
+      }
+      const copied = [];
+      for (const [id, i] of [["copyHex", 0], ["copyRgb", 1], ["copyHsl", 2]]) {
+        await page.evaluate(() => { window.__copied = undefined; });
+        await page.click("#" + id);
+        await page.waitForFunction(() => window.__copied !== undefined);
+        const got = await page.evaluate(() => window.__copied);
+        expect(got === typed[2][2][i], `#${id} copied "${got}"`);
+        expect((await page.textContent("#" + id)).trim() === (es ? "¡Copiado!" : "Copied!"), `#${id}'s confirmation reads ${await page.textContent("#" + id)}`);
+        copied.push(got);
+      }
+      await expectCopyLabelBack(page, "#copyHsl", es ? "Copiar" : "Copy", "Copy HSL");
+      await page.fill("#hexField", "nonsense");
+      await page.press("#hexField", "Enter");
+      const error = (await page.textContent("#hexError")).trim();
+      expect(error.length > 0 && (await read())[1] === "rgb(0, 128, 0)", `a bad HEX value: the error reads "${error}" and RGB is ${(await read())[1]}`);
+      return `HEX, RGB and HSL values convert into the other two; the three Copy buttons copy ${copied.join(" / ")} and get their icon back; a bad value says "${error}"`;
+    },
+  },
+  {
+    name: "Frame batch 2 (Convert to Markdown)",
+    page: "/convert-to-markdown/",
+    vendor: ["/assets/vendor/turndown/7.2.4/turndown.js", "/assets/vendor/turndown-plugin-gfm/1.0.2/turndown-plugin-gfm.js"],
+    async run(page, lang) {
+      const es = lang === "es";
+      await page.evaluate(COMPACT_COPY_STUB);
+      await page.evaluate(() => { const r = document.getElementById("richInput"); r.innerHTML = "<p><strong>Bold</strong> and <em>it</em></p><ul><li>One</li></ul>"; r.dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.waitForFunction(() => document.getElementById("markdownOutput").value.includes("One"), null, { timeout: 10000 });
+      const rich = await page.inputValue("#markdownOutput");
+      expect(rich === "**Bold** and _it_\n\n*   One", `Rich Text gave ${JSON.stringify(rich)}`);
+      await page.click('#modeRow [data-mode="html"]');
+      await page.fill("#htmlInput", "<h2>Fruit</h2><p>A <a href=\"https://orisod.com/\">link</a></p>");
+      await page.waitForFunction(() => document.getElementById("markdownOutput").value.includes("Fruit"), null, { timeout: 10000 });
+      const html = await page.inputValue("#markdownOutput");
+      expect(html === "## Fruit\n\nA [link](https://orisod.com/)", `HTML Source gave ${JSON.stringify(html)}`);
+      await page.click("#copyBtn");
+      await page.waitForFunction(() => window.__copied !== undefined);
+      expect(await page.evaluate(() => window.__copied) === html, "Copy Markdown didn't copy the output");
+      await expectCopyLabelBack(page, "#copyBtn", es ? "Copiar Markdown" : "Copy Markdown", "Copy Markdown");
+      const file = await savedFrom(page, () => page.click("#downloadBtn"));
+      expect(file.name === "markdown-orisod.md" && file.bytes.toString("utf8") === html, `the download is ${file.name} with ${JSON.stringify(file.bytes.toString("utf8"))}`);
+      const dl = await page.evaluate(() => { const b = document.getElementById("downloadBtn"); return { icon: !!b.querySelector('svg.o-icon[data-lucide="download"]'), text: b.textContent.trim() }; });
+      expect(dl.icon && dl.text === (es ? "Descargar .md" : "Download .md"), `the download button reads "${dl.text}" ${dl.icon ? "with" : "without"} its icon`);
+      return `Rich Text and HTML Source both convert; Copy Markdown copies and gets its icon back; ${file.name} holds the output`;
+    },
+  },
+  {
+    name: "Frame batch 2 (Text to PDF)",
+    page: "/text-to-pdf/",
+    vendor: ["/assets/vendor/pdf-lib/1.17.1/pdf-lib.min.js"],
+    async run(page, lang) {
+      const es = lang === "es";
+      const guide = await page.evaluate(() => { const p = document.querySelector(".o-row .o-guide"); const a = p && p.querySelector("a"); return p ? { text: p.textContent.trim(), href: a && a.getAttribute("href"), link: a && a.textContent.trim() } : null; });
+      const href = (es ? "/es" : "") + "/blog/text-to-pdf-word-wrap-explained/";
+      expect(guide && guide.href === href && guide.link.length > 0, `the guide line is ${JSON.stringify(guide)}`);
+      expect(guide.text.startsWith(es ? "¿Quieres profundizar? Lee nuestra guía:" : "Want the full picture? Read our guide:"), `the guide line reads "${guide.text}"`);
+      await page.fill("#textInput", "Hello\nSecond line");
+      await page.click("#generateBtn");
+      const link = page.locator("#result a[download]");
+      await link.waitFor({ timeout: 30000 });
+      const cls = await link.getAttribute("class");
+      const file = await savedFrom(page, () => link.click());
+      const pages = pdfPageCount(file.bytes);
+      expect(file.bytes.subarray(0, 5).toString("latin1") === "%PDF-" && pages === 1, `the download starts ${JSON.stringify(file.bytes.subarray(0, 5).toString("latin1"))} with ${pages} page(s)`);
+      expect(cls === "o-btn o-btn-primary", `the download link's class is "${cls}"`);
+      return `guide line to ${href}; generates a 1-page PDF (${file.name}, ${file.bytes.length} bytes)`;
+    },
+  },
+  {
+    name: "Frame batch 2 (Hash & Checksum Generator)",
+    page: "/hash-checksum-generator/",
+    vendor: ["/assets/vendor/spark-md5/3.0.2/spark-md5.min.js"],
+    async run(page, lang) {
+      const es = lang === "es";
+      await page.evaluate(COMPACT_COPY_STUB);
+      const want = { MD5: "900150983cd24fb0d6963f7d28e17f72", "SHA-1": "a9993e364706816aba3e25717850c26c9cd0d89d",
+        "SHA-256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" };
+      const rows = () => page.$$eval(".hash-row", (r) => Object.fromEntries(r.map((x) => [x.dataset.algo, x.querySelector(".hash-value").textContent.trim()])));
+      const check = (got, what) => { for (const [k, v] of Object.entries(want)) expect(got[k] === v, `${what}: ${k} is ${got[k]}`); expect(Object.keys(got).length === 5, `${what}: ${Object.keys(got).length} rows`); };
+      await page.fill("#textInput", "abc");
+      await page.waitForFunction(() => document.querySelectorAll(".hash-row").length === 5, null, { timeout: 10000 });
+      check(await rows(), "text \"abc\"");
+      const btn = await page.$eval('.hash-row[data-algo="SHA-256"] button', (b) => ({ icon: !!b.querySelector('svg.o-icon[data-lucide="copy"]'), text: b.textContent.trim(), cls: b.className }));
+      expect(btn.icon && btn.text === (es ? "Copiar" : "Copy") && btn.cls === "o-btn o-btn-secondary copy-btn", `the row button is ${JSON.stringify(btn)}`);
+      await page.click('.hash-row[data-algo="SHA-256"] button');
+      await page.waitForFunction(() => window.__copied !== undefined);
+      expect(await page.evaluate(() => window.__copied) === want["SHA-256"], "a row's Copy didn't copy its hash");
+      await expectCopyLabelBack(page, '.hash-row[data-algo="SHA-256"] button', es ? "Copiar" : "Copy", "the row's Copy");
+      await page.fill("#expectedHash", want["SHA-256"].toUpperCase());
+      const match = await page.$eval("#verifyResult", (e) => ({ text: e.textContent.trim(), cls: e.className }));
+      expect(match.text === (es ? "Coincide con SHA-256" : "Matches SHA-256") && match.cls.includes("match") && !match.cls.includes("mismatch"), `a matching hash gives ${JSON.stringify(match)}`);
+      await page.fill("#expectedHash", "0".repeat(64));
+      const miss = await page.$eval("#verifyResult", (e) => ({ text: e.textContent.trim(), cls: e.className }));
+      expect(miss.text === (es ? "No coincide con SHA-256" : "Does not match SHA-256") && miss.cls.includes("mismatch"), `a wrong hash gives ${JSON.stringify(miss)}`);
+      await page.fill("#expectedHash", "");
+      // File mode, the same file twice across a mode change: the old name goes and the file is hashed again.
+      const file = { name: "abc.txt", mimeType: "text/plain", buffer: Buffer.from("abc") };
+      const idle = await page.textContent("#dropzoneText");
+      await page.click('#modeRow [data-mode="file"]');
+      await page.setInputFiles("#fileInput", file);
+      await page.waitForFunction(() => document.querySelectorAll(".hash-row").length === 5, null, { timeout: 10000 });
+      check(await rows(), "file abc.txt");
+      expect((await page.textContent("#dropzoneText")).trim() === "abc.txt", `the zone shows "${await page.textContent("#dropzoneText")}", not the file name alone`);
+      await page.click('#modeRow [data-mode="text"]');
+      await page.click('#modeRow [data-mode="file"]');
+      const reset = await page.evaluate(() => ({ zone: document.getElementById("dropzoneText").textContent, input: document.getElementById("fileInput").value, rows: document.querySelectorAll(".hash-row").length }));
+      expect(reset.zone === idle && reset.input === "" && reset.rows === 0, `after File, Text, File: ${JSON.stringify(reset)}`);
+      await page.setInputFiles("#fileInput", file);
+      await page.waitForFunction(() => document.querySelectorAll(".hash-row").length === 5, null, { timeout: 10000 });
+      check(await rows(), "the same file again");
+      return `known MD5, SHA-1 and SHA-256 for "abc" as text and as a file; Copy copies and gets its icon back; match and mismatch reported; a mode change clears the file and the same file hashes again`;
+    },
+  },
+  {
+    name: "Frame batch 2 (Read Aloud)",
+    page: "/read-aloud/",
+    vendor: [],
+    async run(page, lang) {
+      const es = lang === "es";
+      // A stand-in speech engine: speak() starts at once and never ends on its own; cancel() ends the current utterance.
+      const stub = () => {
+        const synth = { speaking: false, paused: false, pending: false, current: null,
+          getVoices() { return [{ name: "Stub", lang: "en-US", default: true, localService: true, voiceURI: "stub" }, { name: "Stub ES", lang: "es-ES", default: false, localService: true, voiceURI: "stub-es" }]; },
+          speak(u) { this.current = u; setTimeout(() => u.onstart && u.onstart(), 10); },
+          pause() { window.__paused = true; }, resume() { window.__paused = false; },
+          cancel() { const u = this.current; this.current = null; if (u && u.onerror) u.onerror({ error: "canceled" }); },
+          addEventListener() {}, removeEventListener() {} };
+        Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
+        window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+      };
+      const own = await waShareContext(page.context().browser(), lang, { viewport: { width: 1280, height: 900 } }, stub, "/read-aloud/");
+      try {
+        const p = own.page;
+        const st = () => p.evaluate(() => ({ focus: document.activeElement && document.activeElement.id,
+          disabled: ["playBtn", "pauseBtn", "stopBtn"].filter((id) => document.getElementById(id).disabled),
+          pause: document.getElementById("pauseBtn").textContent.trim(),
+          pauseIcon: document.getElementById("pauseBtn").querySelector("svg.o-icon").getAttribute("data-lucide"),
+          preview: getComputedStyle(document.getElementById("previewView")).display }));
+        const words = es ? ["Pausar", "Reanudar"] : ["Pause", "Resume"];
+        await p.fill("#textInput", "First sentence. Second sentence.");
+        await p.focus("#playBtn");
+        await p.keyboard.press("Enter");
+        const playing = await st();
+        expect(playing.focus === "pauseBtn" && JSON.stringify(playing.disabled) === '["playBtn"]' && playing.preview !== "none", `after Play: ${JSON.stringify(playing)}`);
+        await p.keyboard.press("Enter");
+        const paused = await st();
+        expect(paused.focus === "pauseBtn" && paused.pause === words[1] && paused.pauseIcon === "play" && await p.evaluate(() => window.__paused) === true, `after Pause: ${JSON.stringify(paused)}`);
+        await p.keyboard.press("Enter");
+        const resumed = await st();
+        expect(resumed.focus === "pauseBtn" && resumed.pause === words[0] && resumed.pauseIcon === "pause", `after Resume: ${JSON.stringify(resumed)}`);
+        await p.focus("#stopBtn");
+        await p.keyboard.press("Enter");
+        const stopped = await st();
+        expect(stopped.focus === "playBtn" && JSON.stringify(stopped.disabled) === '["pauseBtn","stopBtn"]' && stopped.preview === "none", `after Stop: ${JSON.stringify(stopped)}`);
+        await p.focus("#clearBtn");
+        await p.keyboard.press("Enter");
+        const cleared = await st();
+        expect(cleared.focus === "textInput" && await p.inputValue("#textInput") === "", `after Clear: ${JSON.stringify(cleared)} with "${await p.inputValue("#textInput")}"`);
+        expect(!own.errors.length, `the page logged: ${own.errors.join(" / ")}`);
+        return `by keyboard: Play moves focus to ${words[0]}; ${words[0]} and ${words[1]} keep it and swap the label and icon; Stop moves it to Play; Clear empties the box and focuses it`;
+      } finally { await own.context.close(); }
+    },
+  },
+  {
+    name: "Frame batch 2 (QR Code Generator)",
+    page: "/qr-code-generator/",
+    vendor: ["/assets/vendor/qrcodejs/1.0.0/qrcode.min.js"],
+    async run(page, lang) {
+      const name = lang === "es" ? "codigo-qr-orisod.png" : "qr-code-orisod.png";
+      const out = [];
+      for (const size of ["200", "800"]) {
+        await page.fill("#textInput", "https://orisod.com/");
+        await page.selectOption("#sizeSelect", size);
+        await page.click("#generateBtn");
+        const link = page.locator(`#result a[download="${name}"]`);
+        await link.waitFor({ timeout: 10000 });
+        expect(await link.getAttribute("class") === "o-btn o-btn-primary", `the download link's class is "${await link.getAttribute("class")}"`);
+        const file = await savedFrom(page, () => link.click());
+        const w = file.bytes.readUInt32BE(16), h = file.bytes.readUInt32BE(20);
+        expect(file.bytes.subarray(1, 4).toString("latin1") === "PNG" && w === +size && h === +size, `size ${size}: the PNG is ${w}x${h}`);
+        out.push(`${size}: ${w}x${h}`);
+      }
+      // At 390 px the 800 px code is shown scaled down, with nothing past the page edge.
+      await page.setViewportSize({ width: 390, height: 900 });
+      const fit = await page.evaluate(() => { const w = document.getElementById("qrCanvasWrap"), r = w.getBoundingClientRect(); return { right: Math.round(r.right), page: document.documentElement.clientWidth, over: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
+      expect(fit.over === 0 && fit.right <= fit.page, `at 390px the code runs past the page: ${JSON.stringify(fit)}`);
+      return `${name} downloads at the chosen size (${out.join(", ")}); at 390px the 800px code fits the page`;
+    },
+  },
 ];
 const CASES = [
   {
