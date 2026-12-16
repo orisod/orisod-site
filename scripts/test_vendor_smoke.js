@@ -1407,7 +1407,7 @@ const RBP_TEXT = {
     signed: "This PDF has a digital signature. Removing pages changes the downloaded copy, so the signature may no longer be valid.",
     notPdf: "Please select a valid PDF file.", replace: "Replace the current PDF? Your page selections will be lost.",
     sensLabel: "Sensitivity", sens: ["Conservative", "Balanced", "More aggressive"], startOver: "Start over", removedKeepAll: "Keep all", save: "Remove pages and download", suffix: "-blanks-removed-orisod.pdf",
-    summary: "Help and details", guide: "/blog/remove-blank-pages-from-pdf/", cards: ["/delete-pdf-pages/", "/pdf-page-organizer/", "/compress-pdf/"] },
+    summary: "Help and details", guide: "/blog/remove-blank-pages-from-pdf/", cards: ["/delete-pdf-pages/", "/pdf-page-organizer/", "/compress-pdf/", "/ocr-pdf/"] },
   es: { url: "https://orisod.com/es/remove-blank-pages/", title: "Eliminar páginas en blanco de PDF",
     doneMany: "Revisión completada. {n} páginas están marcadas para eliminar.", totalMany: "Se eliminarán {n} páginas.", totalOne: "Se eliminará 1 página.", totalNone: "No se eliminará ninguna página.",
     checking: /^Revisando la página \d+ de \d+$/, stopped: "Se detuvo la revisión.", removePage: "Eliminar página {n}", pageNumber: "Página {n}",
@@ -1419,7 +1419,7 @@ const RBP_TEXT = {
     signed: "Este PDF tiene una firma digital. Eliminar páginas cambia la copia descargada, así que la firma podría dejar de ser válida.",
     notPdf: "Selecciona un archivo PDF válido.", replace: "¿Reemplazar el PDF actual? Se perderán las selecciones de páginas que hiciste.",
     sensLabel: "Sensibilidad", sens: ["Conservadora", "Equilibrada", "Más estricta"], startOver: "Empezar de nuevo", removedKeepAll: "Conservar todas", save: "Eliminar páginas y descargar", suffix: "-sin-blancas-orisod.pdf",
-    summary: "Ayuda y detalles", guide: "/es/blog/remove-blank-pages-from-pdf/", cards: ["/es/delete-pdf-pages/", "/es/pdf-page-organizer/", "/es/compress-pdf/"] },
+    summary: "Ayuda y detalles", guide: "/es/blog/remove-blank-pages-from-pdf/", cards: ["/es/delete-pdf-pages/", "/es/pdf-page-organizer/", "/es/compress-pdf/", "/es/ocr-pdf/"] },
 };
 const rbpFill = (text, n) => text.replace("{n}", n);
 // The test PDF: what each page is and what it should be at each sensitivity (true = suggested for removal).
@@ -1510,7 +1510,8 @@ const rbpState = (page) => page.evaluate(() => ({
   startOver: document.getElementById("startOverBtn").checkVisibility() ? document.getElementById("startOverBtn").textContent : null,
   startOverType: document.getElementById("startOverBtn").getAttribute("type"),
   focus: document.activeElement.id || document.activeElement.tagName,
-  dropzone: document.getElementById("dropzoneText").textContent, notes: [...document.querySelectorAll("#pageList .page-note")].length,
+  dropzone: document.getElementById("dropzoneText").textContent, fileStatus: document.getElementById("fileStatus").textContent,
+  frame: document.getElementById("toolFrame").dataset.state, dropzoneShown: document.getElementById("dropzone").checkVisibility(), notes: [...document.querySelectorAll("#pageList .page-note")].length,
 }));
 // Save is disabled, with the reason shown next to it and read with it, exactly when nothing or everything is marked.
 function expectSaveState(st, lang, want) {
@@ -1564,13 +1565,13 @@ const RBP_STRUCTURE = () => {
   const footer = q("footer.o-footer"), details = q("details.more"), guide = q(".how p.guide-link");
   const after = [...document.body.querySelectorAll("*")].filter((el) => (footer.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
     && !footer.contains(el) && !el.contains(footer) && !["SCRIPT", "STYLE", "TEMPLATE"].includes(el.tagName) && el.checkVisibility());
-  const order = ["nav.breadcrumbs", "h1", "p.lead", ".tool", ".how-grid", ".share-tool", "details.more", "footer.o-footer"].map(q);
+  const order = ["nav.breadcrumbs", "h1", "p.lead", ".o-frame-top", ".how-grid", ".share-tool", "details.more", "footer.o-footer"].map(q);
   return { after: after.map((el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")),
     inOrder: order.every((el, i) => el && (i === 0 || (order[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))),
     footerAfterMain: !footer.closest("main") && footer.previousElementSibling?.tagName === "MAIN",
     steps: [...document.querySelectorAll(".how-grid .how > ol > li")].map((li) => li.textContent.trim()),
     guideAfterSteps: !!guide && guide.previousElementSibling === q(".how-grid .how > ol"), guideHref: guide?.querySelector("a")?.getAttribute("href") || "",
-    guideInDetails: !!guide && details.contains(guide), cards: [...document.querySelectorAll(".how-grid .related-aside .related-card")].map((a) => a.getAttribute("href")),
+    guideInDetails: !!guide && details.contains(guide), toolInFrame: !!q(".o-frame-top .o-frame-body .tool"), cards: [...document.querySelectorAll(".how-grid .related-aside a.o-tile")].map((a) => a.getAttribute("href")),
     details: document.querySelectorAll("details.more").length, summaryFirst: details.firstElementChild?.tagName === "SUMMARY", summaryRole: details.querySelector("summary").getAttribute("role"),
     summary: details.querySelector("summary").textContent.trim(), open: details.open,
     shareTools: document.querySelectorAll(".share-tool").length, shareControls: [q("#shareMenu > summary"), q("#shareNative")].filter((el) => el && el.getClientRects().length > 0).length,
@@ -1583,7 +1584,8 @@ const RBP_STRUCTURE = () => {
 function expectRbpStructure(s, lang) {
   const t = RBP_TEXT[lang];
   expect(!s.after.length, `visible elements after the footer: ${s.after.join(", ")}`);
-  expect(s.inOrder, "the page isn't breadcrumb, H1, description, tool, How it works and Related tools, Share this tool, collapsed block, footer");
+  expect(s.inOrder, "the page isn't breadcrumb, H1, description, the tool's frame, How it works and Related tools, Share this tool, collapsed block, footer");
+  expect(s.toolInFrame, "the tool isn't inside the page frame");
   expect(s.footerAfterMain, "the footer isn't right after <main> (outside it)");
   expect(s.steps.length === 3, `${s.steps.length} steps`);
   expect(s.guideAfterSteps && s.guideHref === t.guide && !s.guideInDetails, `the guide link isn't right under the steps (href "${s.guideHref}")`);
@@ -8421,14 +8423,16 @@ const CASES = [
       await page.click("#cancelBtn");
       await page.waitForTimeout(800);
       const cancelled = { ...(await rbpState(page)), urls: await page.evaluate(() => window.__urls) };
-      const expectCancelled = (c) => expect(!c.pages.length && !c.progress && !c.actions && c.live === t.stopped && c.urls.made === c.urls.freed,
-        `after cancelling: ${c.pages.length} pages, progress ${c.progress}, live "${c.live}", preview URLs made ${c.urls.made}, freed ${c.urls.freed}`);
+      const expectCancelled = (c) => expect(!c.pages.length && !c.progress && !c.actions && c.live === t.stopped && c.urls.made === c.urls.freed &&
+        c.frame === "idle" && c.dropzoneShown && c.focus === "fileInput" && c.fileStatus === "",
+        `after cancelling: ${c.pages.length} pages, progress ${c.progress}, live "${c.live}", preview URLs made ${c.urls.made}, freed ${c.urls.freed}, frame ${c.frame}, focus ${c.focus}`);
       expectCancelled(cancelled);
       return `password and owner-only encryption refused with the message; a text file refused; the signed warning shown before any page; replace asks first ("${asked}"), dismissing keeps the PDF; ` +
-        `cancelling a 240-page PDF stops it, clears the list and frees all ${cancelled.urls.made} preview URLs; ` +
+        `cancelling a 240-page PDF stops it, clears the list, frees all ${cancelled.urls.made} preview URLs and goes back to the upload zone with focus on it; ` +
         [mustFail("the password message missing", () => expect(results.password.error === "x", "")),
           mustFail("a preview URL not freed", () => expectCancelled({ ...cancelled, urls: { ...cancelled.urls, freed: cancelled.urls.freed - 1 } })),
-          mustFail("pages left after cancelling", () => expectCancelled({ ...cancelled, pages: [{}] }))].join("; ");
+          mustFail("pages left after cancelling", () => expectCancelled({ ...cancelled, pages: [{}] })),
+          mustFail("focus left on the page after cancelling", () => expectCancelled({ ...cancelled, focus: "BODY" }))].join("; ");
     },
   },
   {
@@ -8445,7 +8449,8 @@ const CASES = [
       });
       const empty = await rbpState(page);
       const expectEmpty = (st, when) => expect(st.startOver === null && !st.pages.length && !st.actions && !st.signed && !st.progress && st.error === "" && st.live === "" &&
-        st.sensitivity === "conservative" && st.dropzone === empty.dropzone && st.saveNote === "", `${when}: ${JSON.stringify({ ...st, pages: st.pages.length })}`);
+        st.sensitivity === "conservative" && st.dropzone === empty.dropzone && st.saveNote === "" &&
+        st.frame === "idle" && st.dropzoneShown && st.fileStatus === "", `${when}: ${JSON.stringify({ ...st, pages: st.pages.length })}`);
       expect(empty.startOver === null, "Start over is shown before any PDF");
       // While checking a long PDF: Start over is there, and it stops the checking and empties the page.
       await page.selectOption("#sensitivity", "balanced");
@@ -8463,6 +8468,8 @@ const CASES = [
       await rbpLoad(page);
       await rbpDone(page);
       const fresh = await rbpState(page);
+      expect(fresh.frame === "active" && !fresh.dropzoneShown && fresh.focus === "sensitivity" && fresh.fileStatus.includes("report.pdf"),
+        `a loaded PDF: frame ${fresh.frame}, upload zone shown ${fresh.dropzoneShown}, focus on ${fresh.focus}, "${fresh.fileStatus}"`);
       await page.selectOption("#sensitivity", "aggressive");
       await page.click("#pageCheck1");
       await page.click("#pageCheck2");
@@ -8480,12 +8487,13 @@ const CASES = [
       await rbpLoad(page, "unsigned", "other.pdf");
       await rbpDone(page);
       const other = await rbpState(page);
-      expect(!other.signed && other.dropzone.includes("other.pdf") && !other.dropzone.includes("report.pdf"), `another file after Start over: signed ${other.signed}, "${other.dropzone}"`);
+      expect(!other.signed && other.fileStatus.includes("other.pdf") && !other.fileStatus.includes("report.pdf"), `another file after Start over: signed ${other.signed}, "${other.fileStatus}"`);
       return `Start over hidden with no PDF; there while checking (a real button, Save disabled until done); it stops the checking, empties the page, puts the sensitivity back to ${t.sens[0]}, ` +
-        `focuses the file picker and frees every preview URL; after manual choices and a sensitivity change, loading the same file again is identical to a fresh load; another file carries nothing over; ` +
+        `focuses the file picker and frees every preview URL; a loaded PDF turns the frame active with focus on the sensitivity; after manual choices and a sensitivity change, loading the same file again is identical to a fresh load; another file carries nothing over; ` +
         [mustFail("Start over shown with no PDF", () => expectEmpty({ ...after, startOver: t.startOver }, "test")),
           mustFail("the sensitivity not reset", () => expectEmpty({ ...after, sensitivity: "aggressive" }, "test")),
           mustFail("a page left after Start over", () => expectEmpty({ ...after, pages: [{}] }, "test")),
+          mustFail("the frame still active after Start over", () => expectEmpty({ ...after, frame: "active" }, "test")),
           mustFail("a manual choice surviving Start over", () => expectSame(fresh, { ...again, pages: again.pages.map((p, i) => (i === 0 ? { ...p, state: "manual-remove", checked: true } : p)) }))].join("; ");
     },
   },
@@ -8532,7 +8540,7 @@ const CASES = [
         return { visible, jsonld: graph.find((x) => x["@type"] === "FAQPage").mainEntity.map((x) => [x.name, x.acceptedAnswer.text]) };
       });
       expect(faq.visible.length === 6 && JSON.stringify(faq.visible) === JSON.stringify(faq.jsonld), "the FAQ differs from the FAQPage JSON-LD");
-      return `breadcrumb, H1, description, tool, How it works (3 steps, guide link under them) and 3 Related tools, Share this tool, one closed Help and details, footer last; ` +
+      return `breadcrumb, H1, description, the tool in the page frame, How it works (3 steps, guide link under them) and 4 Related tools tiles, Share this tool, one closed Help and details, footer last; ` +
         `the sensitivity select labelled and described; the page list a plain <ul>; the focused card has a 3px ring and Space marks it; no sideways scroll at 1280, 390 and 320px; works without JavaScript; FAQ equals the JSON-LD; ` +
         [mustFail("the share block after the collapsed block", () => expectRbpStructure({ ...s, inOrder: false }, lang)),
           mustFail("a fourth step", () => expectRbpStructure({ ...s, steps: [...s.steps, "x"] }, lang)),
