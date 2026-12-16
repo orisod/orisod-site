@@ -2524,6 +2524,151 @@ const IMAGE_CONVERTERS = [
   { tool: "gif-to-jpg-png", input: "gif", ext: "jpg", mode: "link", button: "#convertBtn" },
   { tool: "svg-to-png", input: "svg", ext: "png", mode: "link", button: "#convertBtn" },
 ];
+// Frame batch 3: the five image upload tools in the page frame. Each case loads a file, checks the idle and active frame
+// states and the result, then Start over: every setting back to its default, no result, preview or message left, every
+// object address released (counted), the frame idle and focus on the file input. Also no sideways scroll at 390 px in
+// each state. Rotate Image: Reset only undoes the rotation and flips; Start over ends the session. Resize Image: with
+// "Keep aspect ratio" checked, editing either field updates the other.
+const UPLOAD_FRAME_TOOLS = {
+  "compress-image": { type: "png", run: "#compressBtn",
+    change: async (page) => { await page.locator("#quality").fill("30"); },
+    settings: () => ({ quality: document.getElementById("quality").value, shown: document.getElementById("qualityValue").textContent }),
+    defaults: { quality: "70", shown: "70" } },
+  "resize-image": { type: "png", run: "#resizeBtn",
+    change: async (page) => { await page.uncheck("#lockRatio"); await page.fill("#width", "50"); },
+    settings: () => ({ width: document.getElementById("width").value, height: document.getElementById("height").value, lock: document.getElementById("lockRatio").checked }),
+    defaults: { width: "", height: "", lock: true } },
+  "rotate-image": { type: "png", run: "#rotateRightBtn",
+    change: async (page) => { await page.click("#flipHBtn"); },
+    settings: () => ({ original: document.getElementById("originalDisplay").hasAttribute("src"), preview: document.getElementById("previewImg").hasAttribute("src") }),
+    defaults: { original: false, preview: false } },
+  "gif-to-jpg-png": { type: "gif", run: "#convertBtn",
+    change: async (page) => { await page.click("#pngBtn"); },
+    settings: () => ({ jpg: document.getElementById("jpgBtn").getAttribute("aria-pressed"), png: document.getElementById("pngBtn").getAttribute("aria-pressed") }),
+    defaults: { jpg: "true", png: "false" } },
+  "svg-to-png": { type: "svg", run: "#convertBtn",
+    change: async (page) => { await page.selectOption("#scaleSelect", "4"); },
+    settings: () => ({ scale: document.getElementById("scaleSelect").value, preview: document.getElementById("previewWrap").style.display,
+      dims: document.getElementById("dimsDisplay").textContent, src: document.getElementById("previewImg").hasAttribute("src") }),
+    defaults: { scale: "2", preview: "none", dims: "", src: false } },
+};
+async function uploadFrameState(page, tool) {
+  return page.evaluate((settingsSrc) => {
+    const frame = document.getElementById("toolFrame"), zone = document.getElementById("dropzone");
+    const result = document.getElementById("result");
+    const d = document.documentElement;
+    return {
+      frame: frame.dataset.state, zoneShown: zone.getClientRects().length > 0,
+      status: document.getElementById("fileStatus").textContent, error: document.getElementById("errorMsg").textContent,
+      result: result ? result.children.length : 0, download: !!document.querySelector("#result a[download]"),
+      focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
+      settings: (0, eval)("(" + settingsSrc + ")")(), overflow: d.scrollWidth - d.clientWidth,
+      urls: window.__urls ? { ...window.__urls } : null,
+    };
+  }, tool.settings.toString());
+}
+const UPLOAD_FRAME_CASES = Object.entries(UPLOAD_FRAME_TOOLS).map(([slug, tool]) => ({
+  name: `Upload tool in the page frame (${slug})`,
+  page: `/${slug}/`,
+  vendor: [],
+  async run(page, lang) {
+    const startOver = FRAME_STRINGS[lang].start_over;
+    await page.evaluate(() => {
+      window.__urls = { made: 0, freed: 0 };
+      const make = URL.createObjectURL, free = URL.revokeObjectURL;
+      URL.createObjectURL = (b) => { window.__urls.made++; return make(b); };
+      URL.revokeObjectURL = (u) => { window.__urls.freed++; return free(u); };
+    });
+    const widths = {};
+    const at390 = async (label) => {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(100);
+      widths[label] = (await uploadFrameState(page, tool)).overflow;
+      await page.setViewportSize(size);
+    };
+    const idle = await uploadFrameState(page, tool);
+    const expectIdle = (st, when) => expect(st.frame === "idle" && st.zoneShown && st.status === "" && st.error === "" && st.result === 0 &&
+      JSON.stringify(st.settings) === JSON.stringify(tool.defaults), `${when}: ${JSON.stringify(st)}`);
+    expectIdle(idle, "on a fresh page");
+    expect(await page.locator("#startOverBtn").textContent() === startOver && await page.locator("#startOverBtn").getAttribute("type") === "button" &&
+      !(await page.locator("#startOverBtn svg").count()) && await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost",
+      "Start over isn't a text-only ghost button with the shared label");
+    await at390("idle");
+    const file = await imageInput(page, tool.type, "batch3");
+    if (tool.type === "svg") file.name = "batch3.svg";
+    await page.setInputFiles("#fileInput", file);
+    await page.waitForFunction((n) => document.getElementById("toolFrame").dataset.state === "active" &&
+      document.getElementById("fileStatus").textContent.includes(n), file.name, { timeout: 30000 });
+    const active = await uploadFrameState(page, tool);
+    expect(active.frame === "active" && !active.zoneShown && active.status.includes(file.name) && active.error === "",
+      `once the file is open: ${JSON.stringify(active)}`);
+    await at390("active");
+    const notes = [];
+    if (slug === "resize-image") {
+      // 120 x 90 picture, ratio kept: width 60 gives height 45, then height 30 gives width 40.
+      await page.fill("#width", "60");
+      const h = await page.inputValue("#height");
+      await page.fill("#height", "30");
+      const w = await page.inputValue("#width");
+      expect(h === "45" && w === "40", `with Keep aspect ratio checked, width 60 gave height ${h} and height 30 gave width ${w}`);
+      notes.push("ratio kept both ways (width 60 gave height 45, height 30 gave width 40)");
+    }
+    if (slug === "rotate-image") {
+      const dims = () => page.evaluate(async () => {
+        const p = document.getElementById("previewImg");
+        if (!p.complete) await new Promise((r) => p.addEventListener("load", r, { once: true }));
+        return [p.naturalWidth, p.naturalHeight];
+      });
+      await page.click("#rotateRightBtn");
+      await page.click("#flipHBtn");
+      const turned = await dims();
+      await page.click("#resetBtn");
+      const reset = await dims();
+      const afterReset = await uploadFrameState(page, tool);
+      expect(turned.join("x") === "90x120" && reset.join("x") === "120x90" && afterReset.frame === "active" && afterReset.status.includes(file.name),
+        `Reset: turned ${turned.join("x")}, after Reset ${reset.join("x")}, frame ${afterReset.frame}, "${afterReset.status}"`);
+      notes.push("Reset undid the rotation and flip (90x120 back to 120x90) and kept the picture open");
+      const icons = await page.$$eval("#controlsRow button", (bs) => bs.map((b) => [b.id, b.querySelector("svg") ? b.querySelector("svg").getAttribute("data-lucide") : null]));
+      const named = icons.filter(([, i]) => i);
+      expect(named.length === 5 && new Set(named.map(([, i]) => i)).size === 5 && icons.find(([id]) => id === "resetBtn")[1] === null,
+        `rotate buttons and icons: ${JSON.stringify(icons)}`);
+      notes.push(`five distinct icons (${named.map(([, i]) => i).join(", ")}), Reset without one`);
+    }
+    await tool.change(page);
+    if (slug !== "rotate-image") {
+      for (let i = 0; i < 40 && !(await page.locator("#result a[download]").count()); i++) {
+        await page.click(tool.run);
+        await page.waitForTimeout(250);
+      }
+      expect(await page.locator("#result a[download]").count() === 1 && (await page.locator("#result a[download]").getAttribute("class")) === "o-btn o-btn-primary",
+        "no result download link (a primary o-btn) after the main action");
+    } else {
+      await page.click(tool.run);
+    }
+    const done = await uploadFrameState(page, tool);
+    await at390("result");
+    await page.click("#startOverBtn");
+    const after = await uploadFrameState(page, tool);
+    expectIdle(after, "after Start over");
+    expect(after.focus === "fileInput" && after.urls.made === after.urls.freed,
+      `after Start over: focus on ${after.focus}, object addresses made ${after.urls.made}, released ${after.urls.freed}`);
+    await at390("after Start over");
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll at 390 px: ${JSON.stringify(widths)}`);
+    // The same file again behaves like a first load.
+    await page.setInputFiles("#fileInput", file);
+    await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+    const again = await uploadFrameState(page, tool);
+    expect(again.status === active.status && again.result === 0, `the same file after Start over: ${JSON.stringify(again)}`);
+    return `idle: upload zone shown, defaults ${JSON.stringify(tool.defaults)}; the file opens the frame (zone hidden, "${active.status}"); ` +
+      (notes.length ? notes.join("; ") + "; " : "") + `result with ${done.result} item(s); Start over ("${startOver}", a text-only ghost button) ` +
+      `puts every setting back, empties the result, previews and messages, released ${after.urls.freed} of ${after.urls.made} object address(es) and focused the file input; ` +
+      `0 px sideways at 390 px idle, active, with a result and after Start over; ` +
+      [mustFail("a setting left changed", () => expectIdle({ ...after, settings: done.settings }, "test")),
+        mustFail("the frame left active", () => expectIdle({ ...after, frame: "active" }, "test")),
+        mustFail("a result left", () => expectIdle({ ...after, result: 1 }, "test"))].join("; ");
+  },
+}));
 const FILE_NAME_IMAGE_CASES = [...IMAGE_EDITORS, ...IMAGE_CONVERTERS].map((row) => ({
   name: `Download file names (${row.tool})`,
   page: `/${row.tool}/`,
@@ -2536,8 +2681,9 @@ const FILE_NAME_IMAGE_CASES = [...IMAGE_EDITORS, ...IMAGE_CONVERTERS].map((row) 
       await page.evaluate(() => { for (const id of ["result", "results"]) document.getElementById(id)?.replaceChildren(); });
       const file = await imageInput(page, type, stem);
       await page.setInputFiles("#fileInput", file);
-      // Editors say "<name> loaded" once the picture is ready (that's when they keep its name).
-      if (!row.input) await page.waitForFunction((n) => document.getElementById("dropzoneText").textContent.includes(n), file.name, { timeout: 30000 });
+      // Editors say "<name> loaded" once the picture is ready (that's when they keep its name): in the upload zone, or on
+      // frame pages (where the zone hides once a file is open) in the active frame's #fileStatus line.
+      if (!row.input) await page.waitForFunction((n) => (document.getElementById("fileStatus") || document.getElementById("dropzoneText")).textContent.includes(n), file.name, { timeout: 30000 });
       return imageDownload(page, extra ? { ...row, ...extra } : row);
     };
     const first = await once(FILE_NAME_IMAGE_INPUT);
@@ -3443,7 +3589,7 @@ async function footerSwitchCheck(page, lang, path) {
     `no JavaScript: strip shown, switch hidden; no sideways scroll at ${widths.join(", ")}; ${notes.join("; ")}`;
 }
 const FOOTER_SWITCH_CASES = [
-  ["Compress Image (a tool page)", "/compress-image/"],
+  ["PNG to JPG (a tool page without the frame)", "/png-to-jpg/"],
   ["the 404 page", "/ci-smoke-missing-page/", true],
   ["Merge PDF (a frame page)", "/merge-pdf/"],
   ["/tools (a pinned page)", "/tools/"],
@@ -3519,7 +3665,7 @@ async function footerBarCheck(page, lang, path) {
 }
 const FOOTER_BAR_CASES = [
   ["the homepage", "/"],
-  ["Compress Image (a tool page)", "/compress-image/"],
+  ["PNG to JPG (a tool page without the frame)", "/png-to-jpg/"],
 ].map(([label, path]) => ({
   name: `Footer bottom bar layout (${label})`,
   page: path,
@@ -5758,6 +5904,7 @@ const CASES = [
   },
   ...FILE_NAME_CASES,
   ...FILE_NAME_IMAGE_CASES,
+  ...UPLOAD_FRAME_CASES,
   ...FILE_NAME_ZIP_CASES,
   ...FILE_NAME_GEN_CASES,
   ...FILE_NAME_PR6_CASES,
@@ -7135,7 +7282,7 @@ const CASES = [
   {
     // Every page that hasn't adopted the shared stylesheet stays exactly as it was: no Inter request, no --o- tokens.
     name: "Pages without the shared stylesheet (no Inter, no tokens)",
-    page: "/compress-image/",
+    page: "/png-to-jpg/",
     vendor: [],
     async run(page, lang, ctl) {
       await page.waitForLoadState("networkidle");
@@ -7295,7 +7442,7 @@ const CASES = [
   {
     // Orisod 2.0 step 3: Lucide icons in the nav and the theme button's moon and sun (themeToggleCheck).
     name: "Site menu icons and theme button (Lucide)",
-    page: "/compress-image/",
+    page: "/png-to-jpg/",
     vendor: [],
     run: (page, lang) => themeToggleCheck(page, lang, { noJs: true }),
   },
