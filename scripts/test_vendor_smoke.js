@@ -852,6 +852,20 @@ const XLSX_SQUARE = '□';
 const WA = "/whatsapp-link-generator/";
 const LIBPHONE = "/assets/vendor/libphonenumber-js/1.13.15/libphonenumber-max.js";
 const QRJS = "/assets/vendor/qrcodejs/1.0.0/qrcode.min.js";
+// QR Code Generator's colour palette (QR PR A): the 8 colours in order, and the page's texts in each language.
+const QR_PALETTE = ["#000000", "#374151", "#1e3a8a", "#2563eb", "#166534", "#6d28d9", "#b91c1c", "#78350f"];
+const QR_TEXT = {
+  en: { names: ["Black", "Dark gray", "Navy", "Blue", "Dark green", "Purple", "Dark red", "Brown"], group: "Common colors", custom: "Custom color",
+    soft: "The QR code may be hard to scan with this color on a white background. Try a darker shade.",
+    block: "The contrast is too low to generate the QR code. Choose a darker color.", alt: "QR code generated from your text" },
+  es: { names: ["Negro", "Gris oscuro", "Azul marino", "Azul", "Verde oscuro", "Morado", "Rojo oscuro", "Marrón"], group: "Colores comunes", custom: "Color personalizado",
+    soft: "Con este color sobre fondo blanco, el código QR puede ser difícil de escanear. Prueba con un tono más oscuro.",
+    block: "El contraste es demasiado bajo para generar el código QR. Elige un color más oscuro.", alt: "Código QR generado a partir de tu texto" },
+};
+const qrContrast = (hex) => {
+  const lin = (i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  return 1.05 / (0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5) + 0.05);
+};
 // Orisod 2.0: Inter's latin subset, loaded through the @font-face rules in assets/css/orisod.css.
 const INTER_LATIN = "/assets/vendor/inter/5.3.0/inter-latin-wght-normal.woff2";
 const FLAG = (code) => `/assets/vendor/circle-flags/2.8.3/${code}.svg`;
@@ -4439,9 +4453,10 @@ const COMPACT_TOOL_CASES = [
     vendor: ["/assets/vendor/qrcodejs/1.0.0/qrcode.min.js"],
     async run(page, lang) {
       const notes = [];
-      // The swatch shows the chosen colour: sample its centre pixel from a screenshot, decoded in the page.
+      // The swatch shows the chosen colour: sample its centre pixel from a screenshot, decoded in the page. Since the
+      // palette (QR PR A) the swatch is the colour button; the native input, set here as its picker would, stays hidden.
       const centrePixel = async () => {
-        const png = await page.locator("#colorInput").screenshot();
+        const png = await page.locator("#colorTrigger").screenshot();
         return page.evaluate(async (b64) => {
           const img = new Image(); img.src = "data:image/png;base64," + b64; await img.decode();
           const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
@@ -4454,7 +4469,7 @@ const COMPACT_TOOL_CASES = [
         const px = await centrePixel();
         expect(px.every((v, i) => Math.abs(v - rgb[i]) <= 2), `the swatch shows rgb(${px}) for ${hex}`);
       }
-      const box = await page.$eval("#colorInput", (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
+      const box = await page.$eval("#colorTrigger", (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
       expect(box[0] === box[1] && box[0] >= 30, `the swatch is ${box[0]}x${box[1]}, not a square`);
       notes.push(`swatch ${box[0]}x${box[1]} shows #000000 and #e11d48`);
       await page.selectOption("#sizeSelect", "500");
@@ -4482,6 +4497,148 @@ const COMPACT_TOOL_CASES = [
       await page.click("#generateBtn");
       await page.locator("#result a[download]").waitFor({ timeout: 10000 });
       notes.push(`"${label.text}" empties the field, hides the code and download button, keeps 500 and #e11d48, focuses the field; generating again works`);
+      return notes.join("; ");
+    },
+  },
+  {
+    // QR PR A: the colour palette popover, the contrast check against the white background, and the code's alt text.
+    name: "QR palette, contrast check and alt text (QR Code Generator)",
+    page: "/qr-code-generator/",
+    vendor: ["/assets/vendor/qrcodejs/1.0.0/qrcode.min.js"],
+    async run(page, lang) {
+      const T = QR_TEXT[lang], notes = [];
+      const st = () => page.evaluate(() => {
+        const a = document.activeElement, s = document.getElementById("colorStatus");
+        return { open: !document.getElementById("colorPopover").hidden, expanded: document.getElementById("colorTrigger").getAttribute("aria-expanded"),
+          focus: a ? (a.id || a.getAttribute("aria-label") || a.tagName) : "", value: document.getElementById("colorInput").value,
+          fill: getComputedStyle(document.getElementById("colorFill")).backgroundColor, status: s.textContent, cls: s.className,
+          pressed: [...document.querySelectorAll(".qr-swatch")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.getAttribute("aria-label")),
+          checks: [...document.querySelectorAll(".qr-swatch .o-icon")].filter((i) => getComputedStyle(i).display !== "none").length };
+      });
+      const rgb = (hex) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
+      // Structure and names: the button is named by its visible label, the popover holds the named group of 8 swatches
+      // (at least 32 px, each at least 4.5:1 on white, Blue the Orisod accent), then "Custom color".
+      const m = await page.evaluate(() => {
+        const t = document.getElementById("colorTrigger"), g = document.querySelector("#colorPopover [role=group]");
+        return { label: document.getElementById(t.getAttribute("aria-labelledby")).textContent, popup: t.getAttribute("aria-haspopup"),
+          controls: t.getAttribute("aria-controls"), described: t.getAttribute("aria-describedby"), statusRole: document.getElementById("colorStatus").getAttribute("role"),
+          group: document.getElementById(g.getAttribute("aria-labelledby")).textContent,
+          swatches: [...g.querySelectorAll("button.qr-swatch")].map((b) => ({ name: b.getAttribute("aria-label"), color: b.dataset.color, type: b.type })),
+          custom: document.getElementById("customColorBtn").textContent.trim() };
+      });
+      expect(m.label === "Color:" && m.popup === "dialog" && m.controls === "colorPopover" && m.described === "colorStatus" && m.statusRole === "status", `the colour button is ${JSON.stringify(m)}`);
+      expect(m.group === T.group && m.custom === T.custom, `the popover reads "${m.group}" and "${m.custom}"`);
+      expect(JSON.stringify(m.swatches.map((x) => x.name)) === JSON.stringify(T.names) && JSON.stringify(m.swatches.map((x) => x.color)) === JSON.stringify(QR_PALETTE) && m.swatches.every((x) => x.type === "button"),
+        `the swatches are ${JSON.stringify(m.swatches)}`);
+      const ratios = QR_PALETTE.map((h) => qrContrast(h));
+      expect(ratios.every((r) => r >= 4.5) && QR_PALETTE[3] === "#2563eb", `palette contrast on white: ${ratios.map((r) => r.toFixed(2))}`);
+      // Mouse: opens with focus on the selected colour (Black), a click outside closes it without moving anything.
+      const rowTop = () => page.evaluate(() => document.querySelector(".action-row").getBoundingClientRect().top);
+      const top0 = await rowTop();
+      await page.click("#colorTrigger");
+      let s = await st();
+      expect(s.open && s.expanded === "true" && s.focus === T.names[0] && JSON.stringify(s.pressed) === JSON.stringify([T.names[0]]) && s.checks === 1, `opened by click: ${JSON.stringify(s)}`);
+      expect(await rowTop() === top0, "opening the palette moved the buttons below it");
+      const sizes = await page.$$eval(".qr-swatch", (bs) => bs.map((b) => [b.getBoundingClientRect().width, b.getBoundingClientRect().height]));
+      expect(sizes.every(([w, h]) => w >= 32 && h >= 32), `swatch sizes ${JSON.stringify(sizes)}`);
+      await page.mouse.click(5, 5);
+      s = await st();
+      expect(!s.open && s.expanded === "false", `after a click outside: ${JSON.stringify(s)}`);
+      // Keyboard: Enter opens; arrows move (right and left by one, down and up by a row of four, wrapping); Home and End;
+      // Enter selects, updates the swatch and closes with focus back on the button.
+      await page.focus("#colorTrigger");
+      await page.keyboard.press("Enter");
+      const path = [];
+      for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "ArrowLeft", "Home", "End", "Home", "ArrowRight", "ArrowRight", "ArrowRight"]) {
+        await page.keyboard.press(k);
+        path.push((await st()).focus);
+      }
+      const want = [1, 5, 4, 0, 7, 0, 7, 0, 1, 2, 3].map((i) => T.names[i]);
+      expect(JSON.stringify(path) === JSON.stringify(want), `arrow keys went ${JSON.stringify(path)}`);
+      await page.keyboard.press("Enter");
+      s = await st();
+      expect(!s.open && s.focus === "colorTrigger" && s.value === "#2563eb" && s.fill === rgb("#2563eb") && JSON.stringify(s.pressed) === JSON.stringify([T.names[3]]) && s.status === "",
+        `after Enter on ${T.names[3]}: ${JSON.stringify(s)}`);
+      // Space opens, Escape closes with focus on the button; Tab moves on (to Custom color, then out, which closes it).
+      await page.keyboard.press("Space");
+      s = await st();
+      expect(s.open && s.focus === T.names[3], `opened by Space: ${JSON.stringify(s)}`);
+      await page.keyboard.press("Escape");
+      s = await st();
+      expect(!s.open && s.focus === "colorTrigger", `after Escape: ${JSON.stringify(s)}`);
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      const t1 = (await st()).focus;
+      await page.keyboard.press("Tab");
+      s = await st();
+      expect(t1 === "customColorBtn" && !s.open && s.focus !== "" && s.focus !== "BODY", `Tab went to ${t1}, then ${s.focus} (open: ${s.open})`);
+      // Every palette colour, picked by click: the swatch shows it and no message appears.
+      for (const [i, hex] of QR_PALETTE.entries()) {
+        await page.click("#colorTrigger");
+        await page.click(`.qr-swatch[data-color="${hex}"]`);
+        s = await st();
+        expect(!s.open && s.fill === rgb(hex) && s.status === "" && JSON.stringify(s.pressed) === JSON.stringify([T.names[i]]), `${T.names[i]}: ${JSON.stringify(s)}`);
+      }
+      // The code is drawn in the chosen colour (the top-left module is dark) and named by its alt text.
+      await page.click("#colorTrigger");
+      await page.click('.qr-swatch[data-color="#2563eb"]');
+      await page.fill("#textInput", "https://orisod.com/");
+      await page.click("#generateBtn");
+      await page.locator("#result a[download]").waitFor({ timeout: 10000 });
+      const code = () => page.evaluate(() => {
+        const img = document.querySelector("#qrCanvasWrap img"), c = document.querySelector("#qrCanvasWrap canvas");
+        return { alt: img && img.alt, src: img && img.src.length, label: c && c.getAttribute("aria-label"), role: c && c.getAttribute("role"),
+          // Read from a copy made for reading, so the page's own canvas isn't read back again and again.
+          px: c ? (() => { const k = document.createElement("canvas"); k.width = c.width; k.height = c.height; const x = k.getContext("2d", { willReadFrequently: true });
+            x.drawImage(c, 0, 0); return Array.from(x.getImageData(2, 2, 1, 1).data.slice(0, 3)); })() : null };
+      });
+      let q = await code();
+      expect(q.alt === T.alt && q.role === "img" && q.label === T.alt && JSON.stringify(q.px) === JSON.stringify([37, 99, 235]), `the generated code: ${JSON.stringify(q)}`);
+      notes.push(`8 swatches (${ratios.map((r) => r.toFixed(2)).join(", ")}:1 on white), mouse and keyboard work, code drawn in #2563eb with alt "${T.alt}"`);
+      // Custom color opens the native picker (counted here; a headless browser shows none); its colour is applied live.
+      await page.evaluate(() => { window.__qrPicker = 0; document.getElementById("colorInput").showPicker = () => { window.__qrPicker++; }; });
+      await page.click("#colorTrigger");
+      await page.click("#customColorBtn");
+      expect(await page.evaluate(() => window.__qrPicker) === 1 && (await st()).open, "Custom color didn't open the native picker");
+      // Soft warning (#808080 is 3.95:1): shown under the control, generation still works.
+      await page.$eval("#colorInput", (e) => { e.value = "#808080"; e.dispatchEvent(new Event("input", { bubbles: true })); });
+      s = await st();
+      expect(s.status === T.soft && /is-soft/.test(s.cls) && s.fill === rgb("#808080") && s.pressed.length === 0, `#808080: ${JSON.stringify(s)}`);
+      await page.$eval("#colorInput", (e) => e.dispatchEvent(new Event("change", { bubbles: true })));
+      s = await st();
+      expect(!s.open && s.focus === "colorTrigger", `after the picker closes: ${JSON.stringify(s)}`);
+      await page.click("#generateBtn");
+      await page.locator("#result a[download]").waitFor({ timeout: 10000 });
+      await page.waitForFunction(() => { const img = document.querySelector("#qrCanvasWrap img"), a = document.querySelector("#result a[download]"); return img && a && img.src === a.href; }, null, { timeout: 10000 });
+      q = await code();
+      expect(JSON.stringify(q.px) === JSON.stringify([128, 128, 128]) && q.alt === T.alt, `the #808080 code: ${JSON.stringify(q)}`);
+      // Blocked: white and a near-white give the blocking message; Generate makes nothing new (the last code stays) and
+      // puts focus on the colour button; a palette colour clears the message.
+      for (const hex of ["#ffffff", "#f0f0f0", "#a0a0a0"]) {
+        await page.$eval("#colorInput", (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); }, hex);
+        await page.focus("#textInput");
+        await page.click("#generateBtn");
+        await page.waitForTimeout(200);
+        s = await st();
+        const after = await code();
+        expect(s.status === T.block && /is-block/.test(s.cls) && s.focus === "colorTrigger" && after.src === q.src && JSON.stringify(after.px) === JSON.stringify([128, 128, 128]),
+          `${hex} (${qrContrast(hex).toFixed(2)}:1): ${JSON.stringify(s)}, code ${JSON.stringify(after)}`);
+      }
+      await page.click("#colorTrigger");
+      await page.click('.qr-swatch[data-color="#000000"]');
+      s = await st();
+      expect(s.status === "" && !/is-/.test(s.cls), `after picking ${T.names[0]}: ${JSON.stringify(s)}`);
+      notes.push("Custom color opens the picker; #808080 warns and still generates; #ffffff, #f0f0f0 and #a0a0a0 block (code kept, focus on the colour button)");
+      // Narrow screens: the open popover stays inside the window, with no sideways scroll and nothing below it moved.
+      for (const w of [390, 320]) {
+        await page.setViewportSize({ width: w, height: 900 });
+        const before = await rowTop();
+        await page.click("#colorTrigger");
+        const f = await page.evaluate(() => { const r = document.getElementById("colorPopover").getBoundingClientRect(); return { left: r.left, right: r.right, vw: document.documentElement.clientWidth, overflow: document.documentElement.scrollWidth - innerWidth }; });
+        expect(f.left >= 0 && f.right <= f.vw && f.overflow === 0 && await rowTop() === before, `at ${w} px the open popover is ${JSON.stringify(f)}`);
+        await page.keyboard.press("Escape");
+      }
+      notes.push("at 390 and 320 px the open popover fits, 0 overflow, nothing moved");
       return notes.join("; ");
     },
   },

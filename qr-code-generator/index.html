@@ -385,15 +385,34 @@ input[type="text"]{
   font-size:15px;
 }
 .options-row{display:flex;justify-content:center;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px;font-size:14px;color:var(--muted-text);}
-.options-row select, .options-row input[type="color"]{
+.options-row select{
   font-family:inherit;padding:8px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);color:var(--text);
 }
-/* The colour control stays the native input; its swatch fills a 36px square (the 8px padding above left it a 1px line). */
 .options-row label{display:inline-flex;align-items:center;gap:6px;}
-.options-row input[type="color"]{box-sizing:border-box;width:36px;height:36px;padding:3px;cursor:pointer;}
-.options-row input[type="color"]::-webkit-color-swatch-wrapper{padding:0;}
-.options-row input[type="color"]::-webkit-color-swatch{border:0;border-radius:4px;}
-.options-row input[type="color"]::-moz-color-swatch{border:0;border-radius:4px;}
+/* Colour: a button showing the current colour as a filled 36px square opens a palette popover (8 colours, each at
+   least 4.5:1 on the white background, then "Custom color", which opens the native colour picker kept hidden next to
+   it). The popover is absolutely placed under the button, so opening it moves nothing; the script nudges it sideways
+   to keep it inside the window. The selected colour has a ring and a check mark, not only its fill. */
+.qr-color{position:relative;display:inline-flex;align-items:center;gap:6px;}
+.qr-color-trigger{box-sizing:border-box;display:block;width:36px;height:36px;margin:0;padding:3px;border:1px solid var(--o-muted);border-radius:6px;background:var(--card-bg);cursor:pointer;}
+.qr-color-trigger:focus-visible{outline:2px solid var(--o-accent);outline-offset:2px;}
+.qr-color-fill{display:block;width:100%;height:100%;border-radius:4px;background:var(--qr-color, #000000);}
+.qr-palette{position:absolute;top:calc(100% + 8px);left:50%;z-index:20;box-sizing:border-box;width:max-content;padding:var(--o-space-3);background:var(--o-card);border:1px solid var(--o-border);border-radius:12px;box-shadow:0 12px 28px -12px rgba(0,0,0,.5);text-align:left;transform:translateX(calc(-50% + var(--qr-shift, 0px)));}
+.qr-palette[hidden]{display:none;}
+.qr-palette .qr-palette-label{margin:0 0 var(--o-space-2) 0;max-width:none;font-size:13px;font-weight:600;line-height:1.4;color:var(--o-text);opacity:1;}
+.qr-swatches{display:grid;grid-template-columns:repeat(4, 32px);gap:10px;}
+.qr-swatch{box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:32px;height:32px;margin:0;padding:0;border:1px solid var(--o-muted);border-radius:8px;background:var(--qr-sw);color:#ffffff;font:inherit;cursor:pointer;}
+.qr-swatch .o-icon{display:none;width:18px;height:18px;}
+.qr-swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--o-card), 0 0 0 4px var(--o-text);}
+.qr-swatch[aria-pressed="true"] .o-icon{display:block;}
+.qr-swatch:focus-visible{outline:2px solid var(--o-accent);outline-offset:5px;}
+.qr-custom-row{position:relative;margin-top:var(--o-space-3);}
+.qr-custom-row .o-btn{width:100%;min-height:40px;font-size:14px;}
+.qr-custom-row input[type="color"]{position:absolute;left:0;bottom:0;width:1px;height:1px;margin:0;padding:0;border:0;opacity:0;pointer-events:none;}
+.qr-color-status{min-height:0;margin:var(--o-space-2) auto 0 auto;max-width:500px;font-size:14px;line-height:1.5;opacity:1;}
+.qr-color-status:empty{margin:0;}
+.qr-color-status.is-soft{color:var(--o-warning);}
+.qr-color-status.is-block{color:var(--o-error);}
 .note{margin-top:20px;font-size:14px;opacity:0.6;}
 .result{margin-top:24px;text-align:center;}
 .result[hidden]{display:none;}
@@ -846,8 +865,29 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
           <option value="800">800×800</option>
         </select>
       </label>
-      <label>Color: <input type="color" id="colorInput" value="#000000"></label>
+      <div class="qr-color">
+        <span id="colorLabel">Color:</span>
+        <button type="button" class="qr-color-trigger" id="colorTrigger" aria-labelledby="colorLabel" aria-haspopup="dialog" aria-expanded="false" aria-controls="colorPopover" aria-describedby="colorStatus"><span class="qr-color-fill" id="colorFill"></span></button>
+        <div class="qr-palette" id="colorPopover" role="dialog" aria-labelledby="colorLabel" hidden>
+          <p class="qr-palette-label" id="paletteLabel">Common colors</p>
+          <div class="qr-swatches" role="group" aria-labelledby="paletteLabel">
+          <button type="button" class="qr-swatch" data-color="#000000" aria-label="Black" aria-pressed="false" tabindex="-1" style="--qr-sw:#000000"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
+          <button type="button" class="qr-swatch" data-color="#374151" aria-label="Dark gray" aria-pressed="false" tabindex="-1" style="--qr-sw:#374151"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
+          <button type="button" class="qr-swatch" data-color="#1e3a8a" aria-label="Navy" aria-pressed="false" tabindex="-1" style="--qr-sw:#1e3a8a"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
+          <button type="button" class="qr-swatch" data-color="#2563eb" aria-label="Blue" aria-pressed="false" tabindex="-1" style="--qr-sw:#2563eb"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
+          <button type="button" class="qr-swatch" data-color="#166534" aria-label="Dark green" aria-pressed="false" tabindex="-1" style="--qr-sw:#166534"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
+          <button type="button" class="qr-swatch" data-color="#6d28d9" aria-label="Purple" aria-pressed="false" tabindex="-1" style="--qr-sw:#6d28d9"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
+          <button type="button" class="qr-swatch" data-color="#b91c1c" aria-label="Dark red" aria-pressed="false" tabindex="-1" style="--qr-sw:#b91c1c"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
+          <button type="button" class="qr-swatch" data-color="#78350f" aria-label="Brown" aria-pressed="false" tabindex="-1" style="--qr-sw:#78350f"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
+          </div>
+          <div class="qr-custom-row">
+            <button type="button" class="o-btn o-btn-secondary" id="customColorBtn">Custom color</button>
+            <input type="color" id="colorInput" value="#000000" tabindex="-1" aria-hidden="true" aria-labelledby="customColorBtn">
+          </div>
+        </div>
+      </div>
     </div>
+    <p class="qr-color-status" id="colorStatus" role="status"></p>
 
     <div class="action-row">
       <button type="button" class="o-btn o-btn-primary" id="generateBtn">Generate QR Code</button>
@@ -1144,6 +1184,99 @@ function orisodZipName(options) {
 const textInput = document.getElementById('textInput');
 const sizeSelect = document.getElementById('sizeSelect');
 const colorInput = document.getElementById('colorInput');
+// Colour: the palette popover and the contrast check. The code is drawn on white, so the chosen colour is measured
+// against #ffffff (WCAG contrast ratio). Thresholds come from a scan test (qrcodejs at level M, decoded by jsQR on clean
+// and on camera-like images): below QR_CONTRAST_BLOCK the code isn't made; below QR_CONTRAST_WARN a warning is shown.
+const QR_CONTRAST_WARN = 4.5;
+const QR_CONTRAST_BLOCK = 3.5;
+const QR_TEXT = {soft: "The QR code may be hard to scan with this color on a white background. Try a darker shade.", block: "The contrast is too low to generate the QR code. Choose a darker color."};
+const QR_ALT = "QR code generated from your text";
+const colorTrigger = document.getElementById('colorTrigger');
+const colorFill = document.getElementById('colorFill');
+const colorPopover = document.getElementById('colorPopover');
+const colorStatus = document.getElementById('colorStatus');
+const customColorBtn = document.getElementById('customColorBtn');
+const swatches = Array.from(colorPopover.querySelectorAll('.qr-swatch'));
+
+function contrastOnWhite(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return 1;
+  const lin = (i) => { const c = parseInt(m[1].slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  return 1.05 / (0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4) + 0.05);
+}
+function colorBlocked() { return contrastOnWhite(colorInput.value) < QR_CONTRAST_BLOCK; }
+// Shows the warning, the blocking message or nothing for the current colour.
+function updateColorStatus() {
+  const ratio = contrastOnWhite(colorInput.value);
+  const level = ratio < QR_CONTRAST_BLOCK ? 'block' : ratio < QR_CONTRAST_WARN ? 'soft' : '';
+  colorStatus.classList.toggle('is-soft', level === 'soft');
+  colorStatus.classList.toggle('is-block', level === 'block');
+  const text = level ? QR_TEXT[level] : '';
+  if (colorStatus.textContent !== text) colorStatus.textContent = text;
+}
+// Puts a colour in the native input (the one generation reads), the button's square and the swatches' pressed state.
+function setColor(hex) {
+  colorInput.value = hex;
+  const value = colorInput.value.toLowerCase();
+  colorFill.style.setProperty('--qr-color', value);
+  let current = null;
+  swatches.forEach((s) => { const on = s.dataset.color === value; s.setAttribute('aria-pressed', on ? 'true' : 'false'); if (on) current = s; });
+  swatches.forEach((s) => { s.tabIndex = s === (current || swatches[0]) ? 0 : -1; });
+  updateColorStatus();
+}
+function paletteOpen() { return !colorPopover.hidden; }
+function openPalette() {
+  colorPopover.hidden = false;
+  colorTrigger.setAttribute('aria-expanded', 'true');
+  // Keep the popover inside the window (8px margin) by nudging it sideways.
+  colorPopover.style.setProperty('--qr-shift', '0px');
+  const box = colorPopover.getBoundingClientRect(), edge = document.documentElement.clientWidth;
+  let shift = 0;
+  if (box.left < 8) shift = 8 - box.left;
+  else if (box.right > edge - 8) shift = edge - 8 - box.right;
+  colorPopover.style.setProperty('--qr-shift', shift + 'px');
+  (swatches.find((s) => s.tabIndex === 0) || swatches[0]).focus();
+}
+function closePalette(returnFocus) {
+  if (!paletteOpen()) return;
+  colorPopover.hidden = true;
+  colorTrigger.setAttribute('aria-expanded', 'false');
+  if (returnFocus) colorTrigger.focus();
+}
+colorTrigger.addEventListener('click', () => { if (paletteOpen()) closePalette(false); else openPalette(); });
+swatches.forEach((s) => s.addEventListener('click', () => { setColor(s.dataset.color); closePalette(true); }));
+// Arrow keys move across the swatches (left and right by one, up and down by a row of four); Home and End jump.
+colorPopover.querySelector('.qr-swatches').addEventListener('keydown', (e) => {
+  const i = swatches.indexOf(document.activeElement);
+  if (i < 0) return;
+  const n = swatches.length, step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 4, ArrowUp: -4 }[e.key];
+  let next = null;
+  if (step) next = (i + step + n) % n;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = n - 1;
+  if (next === null) return;
+  e.preventDefault();
+  swatches.forEach((s, k) => { s.tabIndex = k === next ? 0 : -1; });
+  swatches[next].focus();
+});
+colorPopover.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closePalette(true); } });
+colorTrigger.addEventListener('keydown', (e) => { if (e.key === 'Escape' && paletteOpen()) { e.preventDefault(); closePalette(true); } });
+// Focus moving to another control on the page, or a click outside, closes it (focus isn't trapped).
+colorPopover.addEventListener('focusout', (e) => {
+  const to = e.relatedTarget;
+  if (to && !colorPopover.contains(to) && to !== colorTrigger) closePalette(false);
+});
+document.addEventListener('pointerdown', (e) => {
+  if (paletteOpen() && !colorPopover.contains(e.target) && !colorTrigger.contains(e.target)) closePalette(false);
+});
+// Custom color: the native picker. Each change is applied as it happens; the popover closes when the picker does.
+customColorBtn.addEventListener('click', () => {
+  try { if (typeof colorInput.showPicker === 'function') { colorInput.showPicker(); return; } } catch (err) { /* falls back to a click */ }
+  colorInput.click();
+});
+colorInput.addEventListener('input', () => setColor(colorInput.value));
+colorInput.addEventListener('change', () => { setColor(colorInput.value); closePalette(true); });
+setColor(colorInput.value);
 const generateBtn = document.getElementById('generateBtn');
 const errorMsg = document.getElementById('errorMsg');
 const result = document.getElementById('result');
@@ -1155,9 +1288,16 @@ document.getElementById('clearBtn').addEventListener('click', () => {
   textInput.value = '';
   textInput.focus();
 });
-generateBtn.addEventListener('click', () => { result.hidden = false; });
+generateBtn.addEventListener('click', () => { if (!colorBlocked()) result.hidden = false; });
 
 generateBtn.addEventListener('click', () => {
+  // A colour too light to scan: no code (one already made stays), the message is shown and focus goes to the colour.
+  updateColorStatus();
+  if (colorBlocked()) {
+    errorMsg.textContent = '';
+    colorTrigger.focus();
+    return;
+  }
   errorMsg.textContent = '';
   result.innerHTML = '';
 
@@ -1183,6 +1323,10 @@ generateBtn.addEventListener('click', () => {
       colorLight: '#ffffff',
       correctLevel: QRCode.CorrectLevel.M
     });
+    // The library shows an <img> copied from its canvas (or the canvas itself where it can't): both carry the name.
+    const qrImg = wrap.querySelector('img'), qrCanvas = wrap.querySelector('canvas');
+    if (qrImg) qrImg.alt = QR_ALT;
+    if (qrCanvas) { qrCanvas.setAttribute('role', 'img'); qrCanvas.setAttribute('aria-label', QR_ALT); }
 
     setTimeout(() => {
       const canvas = wrap.querySelector('canvas');

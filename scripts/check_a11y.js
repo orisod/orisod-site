@@ -128,6 +128,10 @@ const OPEN_STATES = [
   // The Contact form sent empty with "I want a reply" ticked: the email row shown and every field error and the error
   // line showing (nothing is posted: the fields are checked first).
   ...["/contact/", "/es/contact/"].map((path) => ({ path, open: "contact errors" })),
+  // QR Code Generator: the colour palette open, a colour that brings the soft warning, one too light (the blocking
+  // message), and a generated code (its image named by its alt text).
+  ...["/qr-code-generator/", "/es/qr-code-generator/"].flatMap((path) =>
+    ["qr palette open", "qr soft warning", "qr blocked", "qr generated"].map((open) => ({ path, open }))),
   // The footer's "Highlights" switch turned off (strip hidden, aria-checked="false"); a normal scan sees it on. One page
   // of each kind: the homepages, a tool page, a frame page, /tools, a post, and the 404 page in English and Spanish.
   ...["/", "/es/", "/compress-image/", "/es/compress-image/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
@@ -144,6 +148,23 @@ const TOOL_STATES = {
     return 'footer.o-footer .o-footer-switch[aria-checked="false"]';
   },
   details: async (page) => { await page.click("details.more > summary"); return "details.more[open]"; },
+  // QR Code Generator (see OPEN_STATES). A custom colour is set as the native picker would set it.
+  "qr palette open": async (page) => { await page.click("#colorTrigger"); return "#colorPopover"; },
+  "qr soft warning": async (page) => {
+    await page.$eval("#colorInput", (e) => { e.value = "#808080"; e.dispatchEvent(new Event("input", { bubbles: true })); });
+    return "#colorStatus.is-soft";
+  },
+  "qr blocked": async (page) => {
+    await page.$eval("#colorInput", (e) => { e.value = "#ffffff"; e.dispatchEvent(new Event("change", { bubbles: true })); });
+    await page.click("#generateBtn");
+    return "#colorStatus.is-block";
+  },
+  "qr generated": async (page) => {
+    await page.fill("#textInput", "https://orisod.com/");
+    await page.click("#generateBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 10000 });
+    return "#qrCanvasWrap img";
+  },
   // A tilt card turned by the pointer (its gears at 70%) or by the keyboard (the guide link, then Tab to the first tile).
   "tile hovered": async (page) => {
     await page.hover(".related-aside .o-pr");
