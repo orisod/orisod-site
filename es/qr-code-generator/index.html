@@ -406,6 +406,13 @@ input[type="text"]{
 .qr-swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--o-card), 0 0 0 4px var(--o-text);}
 .qr-swatch[aria-pressed="true"] .o-icon{display:block;}
 .qr-swatch:focus-visible{outline:2px solid var(--o-accent);outline-offset:5px;}
+.qr-hex-row{display:flex;align-items:center;gap:var(--o-space-2);margin-top:var(--o-space-3);}
+.qr-hex-row label{display:block;font-size:13px;font-weight:600;color:var(--o-text);}
+/* 16px text so phones don't zoom in on focus. Invalid: a red dashed border, 2px (the padding gives back the extra
+   pixel, so nothing moves), plus aria-invalid. */
+.qr-palette input.qr-hex{flex:1 1 auto;width:0;min-width:0;max-width:none;height:36px;padding:0 9px;border:1px solid var(--o-muted);border-radius:8px;background:var(--o-card);color:var(--o-text);font-size:16px;}
+.qr-palette input.qr-hex:focus-visible{outline:2px solid var(--o-accent);outline-offset:2px;}
+.qr-palette input.qr-hex[aria-invalid="true"]{padding:0 8px;border:2px dashed var(--o-error);}
 .qr-custom-row{position:relative;margin-top:var(--o-space-3);}
 .qr-custom-row .o-btn{width:100%;min-height:40px;font-size:14px;}
 .qr-custom-row input[type="color"]{position:absolute;left:0;bottom:0;width:1px;height:1px;margin:0;padding:0;border:0;opacity:0;pointer-events:none;}
@@ -880,6 +887,10 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
           <button type="button" class="qr-swatch" data-color="#b91c1c" aria-label="Rojo oscuro" aria-pressed="false" tabindex="-1" style="--qr-sw:#b91c1c"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
           <button type="button" class="qr-swatch" data-color="#78350f" aria-label="Marrón" aria-pressed="false" tabindex="-1" style="--qr-sw:#78350f"><svg class="o-icon" data-lucide="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
           </div>
+          <div class="qr-hex-row">
+            <label for="hexInput">Hex</label>
+            <input type="text" class="qr-hex" id="hexInput" value="#000000" maxlength="7" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text">
+          </div>
           <div class="qr-custom-row">
             <button type="button" class="o-btn o-btn-secondary" id="customColorBtn">Color personalizado</button>
             <input type="color" id="colorInput" value="#000000" tabindex="-1" aria-hidden="true" aria-labelledby="customColorBtn">
@@ -1197,6 +1208,7 @@ const colorPopover = document.getElementById('colorPopover');
 const colorStatus = document.getElementById('colorStatus');
 const customColorBtn = document.getElementById('customColorBtn');
 const swatches = Array.from(colorPopover.querySelectorAll('.qr-swatch'));
+const hexInput = document.getElementById('hexInput');
 
 function contrastOnWhite(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
@@ -1219,6 +1231,8 @@ function setColor(hex) {
   colorInput.value = hex;
   const value = colorInput.value.toLowerCase();
   colorFill.style.setProperty('--qr-color', value);
+  hexInput.value = value;
+  hexInput.removeAttribute('aria-invalid');
   let current = null;
   swatches.forEach((s) => { const on = s.dataset.color === value; s.setAttribute('aria-pressed', on ? 'true' : 'false'); if (on) current = s; });
   swatches.forEach((s) => { s.tabIndex = s === (current || swatches[0]) ? 0 : -1; });
@@ -1239,6 +1253,7 @@ function openPalette() {
 }
 function closePalette(returnFocus) {
   if (!paletteOpen()) return;
+  if (hexPending()) applyHex();
   colorPopover.hidden = true;
   colorTrigger.setAttribute('aria-expanded', 'false');
   if (returnFocus) colorTrigger.focus();
@@ -1273,6 +1288,28 @@ document.addEventListener('pointerdown', (e) => {
 customColorBtn.addEventListener('click', () => {
   try { if (typeof colorInput.showPicker === 'function') { colorInput.showPicker(); return; } } catch (err) { /* falls back to a click */ }
   colorInput.click();
+});
+// Hex: 3 or 6 hex digits, with or without "#", applied on Enter or when the field loses focus. A 3-digit value is
+// doubled to 6. Anything else puts the last valid value back and marks the field invalid until the next edit.
+function parseHex(text) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text.trim());
+  if (!m) return null;
+  const h = m[1].toLowerCase();
+  return '#' + (h.length === 3 ? h.replace(/./g, (c) => c + c) : h);
+}
+function hexPending() { return hexInput.value !== colorInput.value.toLowerCase(); }
+function applyHex() {
+  const hex = parseHex(hexInput.value);
+  if (!hex) { hexInput.value = colorInput.value.toLowerCase(); hexInput.setAttribute('aria-invalid', 'true'); return false; }
+  setColor(hex);
+  return true;
+}
+hexInput.addEventListener('input', () => hexInput.removeAttribute('aria-invalid'));
+hexInput.addEventListener('blur', () => { if (hexPending()) applyHex(); });
+hexInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); if (applyHex()) closePalette(true); }
+  // Escape drops what was typed (the popover's own handler then closes it).
+  else if (e.key === 'Escape') { hexInput.value = colorInput.value.toLowerCase(); hexInput.removeAttribute('aria-invalid'); }
 });
 colorInput.addEventListener('input', () => setColor(colorInput.value));
 colorInput.addEventListener('change', () => { setColor(colorInput.value); closePalette(true); });

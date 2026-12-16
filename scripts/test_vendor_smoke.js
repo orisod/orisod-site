@@ -4559,7 +4559,8 @@ const COMPACT_TOOL_CASES = [
       s = await st();
       expect(!s.open && s.focus === "colorTrigger" && s.value === "#2563eb" && s.fill === rgb("#2563eb") && JSON.stringify(s.pressed) === JSON.stringify([T.names[3]]) && s.status === "",
         `after Enter on ${T.names[3]}: ${JSON.stringify(s)}`);
-      // Space opens, Escape closes with focus on the button; Tab moves on (to Custom color, then out, which closes it).
+      // Space opens, Escape closes with focus on the button; Tab moves on (to the Hex field, Custom color, then out,
+      // which closes it).
       await page.keyboard.press("Space");
       s = await st();
       expect(s.open && s.focus === T.names[3], `opened by Space: ${JSON.stringify(s)}`);
@@ -4570,8 +4571,10 @@ const COMPACT_TOOL_CASES = [
       await page.keyboard.press("Tab");
       const t1 = (await st()).focus;
       await page.keyboard.press("Tab");
+      const t2 = (await st()).focus;
+      await page.keyboard.press("Tab");
       s = await st();
-      expect(t1 === "customColorBtn" && !s.open && s.focus !== "" && s.focus !== "BODY", `Tab went to ${t1}, then ${s.focus} (open: ${s.open})`);
+      expect(t1 === "hexInput" && t2 === "customColorBtn" && !s.open && s.focus !== "" && s.focus !== "BODY", `Tab went to ${t1}, ${t2}, then ${s.focus} (open: ${s.open})`);
       // Every palette colour, picked by click: the swatch shows it and no message appears.
       for (const [i, hex] of QR_PALETTE.entries()) {
         await page.click("#colorTrigger");
@@ -4639,6 +4642,126 @@ const COMPACT_TOOL_CASES = [
         await page.keyboard.press("Escape");
       }
       notes.push("at 390 and 320 px the open popover fits, 0 overflow, nothing moved");
+      return notes.join("; ");
+    },
+  },
+  {
+    name: "QR hex field (QR Code Generator)",
+    page: "/qr-code-generator/",
+    vendor: ["/assets/vendor/qrcodejs/1.0.0/qrcode.min.js"],
+    async run(page, lang) {
+      const T = QR_TEXT[lang], notes = [];
+      const st = () => page.evaluate(() => {
+        const a = document.activeElement, s = document.getElementById("colorStatus"), h = document.getElementById("hexInput");
+        return { open: !document.getElementById("colorPopover").hidden, focus: a ? (a.id || a.getAttribute("aria-label") || a.tagName) : "",
+          value: document.getElementById("colorInput").value, hex: h.value, invalid: h.getAttribute("aria-invalid"), caret: h.selectionStart,
+          border: (() => { const c = getComputedStyle(h); return `${c.borderTopWidth} ${c.borderTopStyle}`; })(), height: h.getBoundingClientRect().height,
+          fill: getComputedStyle(document.getElementById("colorFill")).backgroundColor, status: s.textContent, level: /is-block/.test(s.className) ? "block" : /is-soft/.test(s.className) ? "soft" : "",
+          pressed: [...document.querySelectorAll(".qr-swatch")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.color),
+          roving: (document.querySelector('.qr-swatch[tabindex="0"]') || {}).dataset?.color };
+      });
+      const rgb = (hex) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
+      const open = async () => { if (!(await st()).open) await page.click("#colorTrigger"); };
+      // Types a value into the Hex field and presses a key (Enter applies, Tab applies on leaving the field).
+      const typeHex = async (text, key = "Enter") => { await open(); await page.fill("#hexInput", text); await page.press("#hexInput", key); return st(); };
+      // Structure: "Hex" labels the field (both languages), which sits between the swatches and Custom color.
+      const m = await page.evaluate(() => {
+        const h = document.getElementById("hexInput"), l = document.querySelector('label[for="hexInput"]'), row = h.parentElement;
+        return { label: l && l.textContent, type: h.type, attrs: ["maxlength", "autocomplete", "autocapitalize", "spellcheck", "inputmode", "placeholder"].map((a) => h.getAttribute(a)),
+          name: h.labels && h.labels[0] && h.labels[0].textContent, value: h.value,
+          before: row.previousElementSibling && row.previousElementSibling.classList.contains("qr-swatches"), after: row.nextElementSibling && row.nextElementSibling.classList.contains("qr-custom-row") };
+      });
+      expect(m.label === "Hex" && m.name === "Hex" && m.type === "text" && JSON.stringify(m.attrs) === JSON.stringify(["7", "off", "off", "false", "text", null]) && m.value === "#000000" && m.before && m.after,
+        `the Hex field is ${JSON.stringify(m)}`);
+      // Tab order inside the popover: the selected swatch, the Hex field, Custom color.
+      await page.focus("#colorTrigger");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      const t1 = (await st()).focus;
+      await page.keyboard.press("Tab");
+      expect(t1 === "hexInput" && (await st()).focus === "customColorBtn", `Tab went from the swatch to ${t1}`);
+      // Arrow keys edit the text: the caret moves, the swatches don't. Escape drops what was typed and closes.
+      await page.fill("#hexInput", "#123456");
+      for (const k of ["ArrowLeft", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home"]) await page.press("#hexInput", k);
+      let s = await st();
+      expect(s.focus === "hexInput" && s.caret === 0 && s.roving === "#000000" && s.value === "#000000", `arrow keys in the field: ${JSON.stringify(s)}`);
+      await page.press("#hexInput", "End");
+      expect((await st()).caret === 7, "End didn't move the caret to the end");
+      await page.press("#hexInput", "Escape");
+      s = await st();
+      expect(!s.open && s.focus === "colorTrigger" && s.value === "#000000" && s.hex === "#000000", `after Escape: ${JSON.stringify(s)}`);
+      // Valid values, applied with Enter (which closes the popover with focus on the button) or by leaving the field.
+      const rows = [];
+      for (const [text, want, level, key] of [["#767676", "#767676", "", "Enter"], ["808080", "#808080", "soft", "Enter"], ["#8f8f8f", "#8f8f8f", "block", "Enter"],
+        ["fff", "#ffffff", "block", "Enter"], ["0f0", "#00ff00", "block", "Enter"], ["#2563EB", "#2563eb", "", "Enter"], ["#166534", "#166534", "", "Tab"]]) {
+        s = await typeHex(text, key);
+        const closed = key === "Enter" ? !s.open && s.focus === "colorTrigger" : s.open && s.focus === "customColorBtn";
+        expect(closed && s.value === want && s.hex === want && s.fill === rgb(want) && s.level === level && s.invalid === null && s.status === (level ? T[level] : "") &&
+          JSON.stringify(s.pressed) === JSON.stringify(QR_PALETTE.includes(want) ? [want] : []), `"${text}" with ${key}: ${JSON.stringify(s)}`);
+        rows.push(`${text} -> ${want} (${qrContrast(want).toFixed(2)}:1, ${level || "no message"})`);
+        if (key === "Tab") await page.keyboard.press("Escape");
+      }
+      notes.push(rows.join(", "));
+      // Generation follows the field: #767676 generates; #8f8f8f and fff block it (code kept, focus on the colour button).
+      await typeHex("#767676");
+      await page.fill("#textInput", "https://orisod.com/");
+      await page.click("#generateBtn");
+      await page.locator("#result a[download]").waitFor({ timeout: 10000 });
+      const src = () => page.evaluate(() => { const i = document.querySelector("#qrCanvasWrap img"); return i ? i.src : ""; });
+      await page.waitForFunction(() => { const img = document.querySelector("#qrCanvasWrap img"), a = document.querySelector("#result a[download]"); return img && a && img.src === a.href; }, null, { timeout: 10000 });
+      const made = await src();
+      expect(made.length > 100, "#767676 didn't generate a code");
+      for (const text of ["#8f8f8f", "fff"]) {
+        await typeHex(text);
+        await page.focus("#textInput");
+        await page.click("#generateBtn");
+        await page.waitForTimeout(200);
+        s = await st();
+        expect(s.level === "block" && s.focus === "colorTrigger" && await src() === made, `Generate with ${text}: ${JSON.stringify(s)}`);
+      }
+      notes.push("#767676 generates; #8f8f8f and fff block Generate (code kept, focus on the colour button)");
+      // Invalid values put the last valid one back and mark the field (aria-invalid and a 2px dashed border, same height)
+      // until the next edit; the popover stays open with focus in the field. No text is added.
+      await typeHex("#2563eb");
+      await open();
+      const h0 = (await st()).height;
+      for (const text of ["zzz", "12345", "#12345g"]) {
+        s = await typeHex(text);
+        expect(s.open && s.focus === "hexInput" && s.hex === "#2563eb" && s.value === "#2563eb" && s.invalid === "true" && s.border === "2px dashed" && s.height === h0 && s.status === "",
+          `"${text}": ${JSON.stringify(s)}`);
+        await page.keyboard.press("Escape");
+      }
+      await typeHex("zzz");
+      await page.keyboard.press("Backspace");
+      s = await st();
+      expect(s.invalid === null && s.border === "1px solid", `after the next edit: ${JSON.stringify(s)}`);
+      await page.keyboard.press("Escape");
+      notes.push("zzz, 12345 and #12345g put #2563eb back with aria-invalid and a dashed border until the next edit");
+      // A swatch, the native picker and a click outside with a typed value all keep the field in step.
+      await open();
+      await page.click('.qr-swatch[data-color="#b91c1c"]');
+      await open();
+      expect((await st()).hex === "#b91c1c", "a swatch didn't update the Hex field");
+      await page.$eval("#colorInput", (e) => { e.value = "#13579b"; e.dispatchEvent(new Event("input", { bubbles: true })); });
+      s = await st();
+      expect(s.hex === "#13579b" && s.pressed.length === 0, `the picker's colour in the field: ${JSON.stringify(s)}`);
+      await page.fill("#hexInput", "#374151");
+      await page.mouse.click(5, 5);
+      s = await st();
+      expect(!s.open && s.value === "#374151" && JSON.stringify(s.pressed) === JSON.stringify(["#374151"]), `typed, then a click outside: ${JSON.stringify(s)}`);
+      notes.push("a swatch, the picker and a click outside keep the field in step");
+      // Narrow screens: the open popover, now with the field, stays inside the window and moves nothing.
+      for (const w of [390, 320]) {
+        await page.setViewportSize({ width: w, height: 900 });
+        const before = await page.evaluate(() => document.querySelector(".action-row").getBoundingClientRect().top);
+        await page.click("#colorTrigger");
+        const f = await page.evaluate(() => { const r = document.getElementById("colorPopover").getBoundingClientRect(), h = document.getElementById("hexInput").getBoundingClientRect();
+          return { left: r.left, right: r.right, hexRight: h.right, vw: document.documentElement.clientWidth, overflow: document.documentElement.scrollWidth - innerWidth,
+            row: document.querySelector(".action-row").getBoundingClientRect().top }; });
+        expect(f.left >= 0 && f.right <= f.vw && f.hexRight <= f.right && f.overflow === 0 && f.row === before, `at ${w} px: ${JSON.stringify(f)}`);
+        await page.keyboard.press("Escape");
+      }
+      notes.push("at 390 and 320 px the popover with the field fits, 0 overflow, nothing moved");
       return notes.join("; ");
     },
   },

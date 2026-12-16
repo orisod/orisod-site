@@ -131,7 +131,7 @@ const OPEN_STATES = [
   // QR Code Generator: the colour palette open, a colour that brings the soft warning, one too light (the blocking
   // message), and a generated code (its image named by its alt text).
   ...["/qr-code-generator/", "/es/qr-code-generator/"].flatMap((path) =>
-    ["qr palette open", "qr soft warning", "qr blocked", "qr generated"].map((open) => ({ path, open }))),
+    ["qr palette open", "qr hex invalid", "qr soft warning", "qr blocked", "qr generated"].map((open) => ({ path, open }))),
   // The footer's "Highlights" switch turned off (strip hidden, aria-checked="false"); a normal scan sees it on. One page
   // of each kind: the homepages, a tool page, a frame page, /tools, a post, and the 404 page in English and Spanish.
   ...["/", "/es/", "/compress-image/", "/es/compress-image/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
@@ -149,7 +149,14 @@ const TOOL_STATES = {
   },
   details: async (page) => { await page.click("details.more > summary"); return "details.more[open]"; },
   // QR Code Generator (see OPEN_STATES). A custom colour is set as the native picker would set it.
-  "qr palette open": async (page) => { await page.click("#colorTrigger"); return "#colorPopover"; },
+  // The open palette is scanned with its Hex field shown under its label (and again holding a rejected value).
+  "qr palette open": async (page) => { await page.click("#colorTrigger"); return '#colorPopover label[for="hexInput"] + #hexInput'; },
+  "qr hex invalid": async (page) => {
+    await page.click("#colorTrigger");
+    await page.fill("#hexInput", "zzz");
+    await page.press("#hexInput", "Enter");
+    return '#hexInput[aria-invalid="true"]';
+  },
   "qr soft warning": async (page) => {
     await page.$eval("#colorInput", (e) => { e.value = "#808080"; e.dispatchEvent(new Event("input", { bubbles: true })); });
     return "#colorStatus.is-soft";
