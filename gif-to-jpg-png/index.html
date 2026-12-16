@@ -1190,14 +1190,24 @@ const pngBtn = document.getElementById('pngBtn');
 
 let selectedFile = null;
 let outputFormat = 'jpg';
+// No GIF open: the previous file's name, result and button go, and the frame shows the upload zone again.
+function clearFile() {
+  selectedFile = null;
+  result.innerHTML = '';
+  fileStatus.textContent = '';
+  convertBtn.disabled = true;
+  oFrameState('idle');
+}
 
 jpgBtn.addEventListener('click', () => {
   outputFormat = 'jpg';
+  result.innerHTML = '';
   jpgBtn.classList.add('active'); jpgBtn.setAttribute('aria-pressed', 'true');
   pngBtn.classList.remove('active'); pngBtn.setAttribute('aria-pressed', 'false');
 });
 pngBtn.addEventListener('click', () => {
   outputFormat = 'png';
+  result.innerHTML = '';
   pngBtn.classList.add('active'); pngBtn.setAttribute('aria-pressed', 'true');
   jpgBtn.classList.remove('active'); jpgBtn.setAttribute('aria-pressed', 'false');
 });
@@ -1211,17 +1221,29 @@ dropzone.addEventListener('drop', (e) => {
   if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
 });
 
-function handleFile(file) {
+async function handleFile(file) {
   errorMsg.textContent = '';
-  result.innerHTML = '';
   if (!/\.gif$/i.test(file.name)) {
+    clearFile();
     errorMsg.textContent = 'Please select a valid GIF file.';
     return;
   }
+  // A real GIF starts with GIF87a or GIF89a; anything else can't be read as one.
+  let head = '';
+  try {
+    head = String.fromCharCode(...new Uint8Array(await file.slice(0, 6).arrayBuffer()));
+  } catch (e) { head = ''; }
+  if (head !== 'GIF87a' && head !== 'GIF89a') {
+    clearFile();
+    errorMsg.textContent = 'Could not read this GIF file.';
+    return;
+  }
   selectedFile = file;
+  result.innerHTML = '';
   fileStatus.textContent = `${file.name} selected`;
   convertBtn.disabled = false;
   oFrameState('active');
+  jpgBtn.classList.contains('active') ? jpgBtn.focus() : pngBtn.focus();
 }
 
 convertBtn.addEventListener('click', () => {
@@ -1280,14 +1302,10 @@ convertBtn.addEventListener('click', () => {
 // Start over: back to the empty tool, as on a fresh page: no GIF, no result, no message, JPG chosen again, and
 // focus on the file picker.
 function startOver() {
-  selectedFile = null;
   jpgBtn.click();
-  result.innerHTML = '';
+  clearFile();
   errorMsg.textContent = '';
-  fileStatus.textContent = '';
-  convertBtn.disabled = true;
   fileInput.value = '';
-  oFrameState('idle');
   fileInput.focus();
 }
 startOverBtn.addEventListener('click', startOver);

@@ -1190,9 +1190,25 @@ const resultEl = document.getElementById('result');
 let img = null;
 let originalSize = 0;
 let currentFileName = '';
-let resultUrl = ''; // the compressed image's address, released on Start over
+let resultUrl = ''; // the compressed image's address, released when it is replaced, outdated or cleared
 
-qualitySlider.addEventListener('input', () => { qualityValue.textContent = qualitySlider.value; });
+// A result made with another quality is out of date: it goes, with its address.
+qualitySlider.addEventListener('input', () => { qualityValue.textContent = qualitySlider.value; dropResult(); });
+function dropResult() {
+  if (resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl = '';
+  resultEl.innerHTML = '';
+}
+// No picture open: the previous file's name, result and button go, and the frame shows the upload zone again.
+function clearFile() {
+  img = null;
+  originalSize = 0;
+  currentFileName = '';
+  dropResult();
+  fileStatus.textContent = '';
+  compressBtn.disabled = true;
+  oFrameState('idle');
+}
 
 fileInput.addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -1206,6 +1222,7 @@ dropzone.addEventListener('drop', (e) => {
 function loadFile(file) {
   errorMsg.textContent = '';
   if (!file.type.startsWith('image/')) {
+    clearFile();
     errorMsg.textContent = 'Selecciona un archivo de imagen válido.';
     return;
   }
@@ -1217,8 +1234,14 @@ function loadFile(file) {
     img.onload = () => {
       fileStatus.textContent = `${file.name} cargado (${(originalSize / 1024).toFixed(1)} KB)`;
       compressBtn.disabled = false;
-      resultEl.innerHTML = '';
+      dropResult();
       oFrameState('active');
+      qualitySlider.focus();
+    };
+    // A file that says it is a picture but isn't one: the same message as any other file.
+    img.onerror = () => {
+      clearFile();
+      errorMsg.textContent = 'Selecciona un archivo de imagen válido.';
     };
     img.src = e.target.result;
   };
@@ -1233,18 +1256,19 @@ compressBtn.addEventListener('click', () => {
   canvas.width = img.width;
   canvas.height = img.height;
   const ctx = canvas.getContext('2d');
+  // JPG has no transparency: see-through parts become white, not black.
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0);
-
   canvas.toBlob((blob) => {
     if (!blob) {
       errorMsg.textContent = 'Algo salió mal al comprimir esta imagen.';
       return;
     }
+    dropResult();
     const url = URL.createObjectURL(blob);
     resultUrl = url;
     const savedPct = Math.max(0, Math.round((1 - blob.size / originalSize) * 100));
-
-    resultEl.innerHTML = '';
 
     const card = document.createElement('div');
     card.className = 'result-card';
@@ -1271,19 +1295,11 @@ compressBtn.addEventListener('click', () => {
 // Start over: back to the empty tool, as on a fresh page: no image, no result (its address released), no message,
 // the quality back to its default, and focus on the file picker.
 function startOver() {
-  img = null;
-  originalSize = 0;
-  currentFileName = '';
-  if (resultUrl) URL.revokeObjectURL(resultUrl);
-  resultUrl = '';
-  resultEl.innerHTML = '';
+  clearFile();
   errorMsg.textContent = '';
-  fileStatus.textContent = '';
   qualitySlider.value = qualitySlider.defaultValue;
   qualityValue.textContent = qualitySlider.value;
-  compressBtn.disabled = true;
   fileInput.value = '';
-  oFrameState('idle');
   fileInput.focus();
 }
 startOverBtn.addEventListener('click', startOver);

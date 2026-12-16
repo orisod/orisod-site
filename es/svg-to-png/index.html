@@ -1202,8 +1202,35 @@ let svgText = null;
 let svgWidth = 300;
 let svgHeight = 300;
 let originalFileName = '';
-let previewUrl = ''; // the preview's address and the PNG's, released on Start over
+let previewUrl = ''; // the preview's address and the PNG's, released when replaced, outdated or cleared
 let resultUrl = '';
+// A PNG made at another scale is out of date: it goes, with its address.
+function dropResult() {
+  if (resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl = '';
+  result.innerHTML = '';
+}
+// No SVG open: the previous file's name, preview, size and result go, Convert is off, and the frame shows the
+// upload zone again.
+function clearFile() {
+  svgText = null;
+  svgWidth = 300;
+  svgHeight = 300;
+  originalFileName = '';
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = '';
+  previewImg.onload = null;
+  previewImg.onerror = null;
+  previewImg.removeAttribute('src');
+  previewWrap.style.display = 'none';
+  sizeRow.style.display = 'none';
+  dimsDisplay.textContent = '';
+  dropResult();
+  fileStatus.textContent = '';
+  convertBtn.disabled = true;
+  oFrameState('idle');
+}
+scaleSelect.addEventListener('change', dropResult);
 
 fileInput.addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -1216,7 +1243,7 @@ dropzone.addEventListener('drop', (e) => {
 
 function loadFile(file) {
   errorMsg.textContent = '';
-  result.innerHTML = '';
+  clearFile();
   if (!/\.svg$/i.test(file.name) && file.type !== 'image/svg+xml') {
     errorMsg.textContent = 'Selecciona un archivo SVG válido.';
     return;
@@ -1226,8 +1253,13 @@ function loadFile(file) {
 
   const reader = new FileReader();
   reader.onload = (e) => {
+    // Not an SVG document (no <svg> root, or not well-formed): nothing to show or convert.
+    if (!parseSvgDimensions(e.target.result)) {
+      clearFile();
+      errorMsg.textContent = 'No se pudo procesar este archivo SVG. Puede que no sea válido o que utilice funciones no compatibles.';
+      return;
+    }
     svgText = e.target.result;
-    parseSvgDimensions(svgText);
 
     const blob = new Blob([svgText], { type: 'image/svg+xml' });
     const url = URL.createObjectURL(blob);
@@ -1238,9 +1270,11 @@ function loadFile(file) {
       sizeRow.style.display = 'flex';
       convertBtn.disabled = false;
       oFrameState('active');
+      scaleSelect.focus();
       dimsDisplay.textContent = `Tamaño original: ${svgWidth} × ${svgHeight}px`;
     };
     previewImg.onerror = () => {
+      clearFile();
       errorMsg.textContent = 'No se pudo procesar este archivo SVG. Puede que no sea válido o que utilice funciones no compatibles.';
     };
     previewImg.src = url;
@@ -1249,28 +1283,33 @@ function loadFile(file) {
   reader.readAsText(file);
 }
 
+// The size comes from the root <svg> element only: its width and height (plain or px numbers), else its viewBox,
+// else 300 x 300. A width inside the drawing (a shape's own) never counts. Returns false when the text isn't an
+// SVG document.
 function parseSvgDimensions(text) {
-  const widthMatch = text.match(/width="([\d.]+)/);
-  const heightMatch = text.match(/height="([\d.]+)/);
-  const viewBoxMatch = text.match(/viewBox="[\d.\-]+\s+[\d.\-]+\s+([\d.]+)\s+([\d.]+)/);
-
-  if (widthMatch && heightMatch) {
-    svgWidth = Math.round(parseFloat(widthMatch[1]));
-    svgHeight = Math.round(parseFloat(heightMatch[1]));
-  } else if (viewBoxMatch) {
-    svgWidth = Math.round(parseFloat(viewBoxMatch[1]));
-    svgHeight = Math.round(parseFloat(viewBoxMatch[2]));
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (!root || root.localName !== 'svg' || doc.getElementsByTagName('parsererror').length) return false;
+  const size = (v) => (v && /^\s*[\d.]+(px)?\s*$/.test(v) ? parseFloat(v) : NaN);
+  const w = size(root.getAttribute('width')), h = size(root.getAttribute('height'));
+  const vb = (root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+  if (w > 0 && h > 0) {
+    svgWidth = Math.round(w);
+    svgHeight = Math.round(h);
+  } else if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+    svgWidth = Math.round(vb[2]);
+    svgHeight = Math.round(vb[3]);
   } else {
     svgWidth = 300;
     svgHeight = 300;
   }
+  return true;
 }
 
 convertBtn.addEventListener('click', () => {
   if (!svgText) return;
   errorMsg.textContent = '';
-  result.innerHTML = '';
-
+  dropResult();
   const scale = parseInt(scaleSelect.value, 10);
   const outW = svgWidth * scale;
   const outH = svgHeight * scale;
@@ -1318,6 +1357,7 @@ convertBtn.addEventListener('click', () => {
     }, 'image/png');
   };
   img.onerror = () => {
+    URL.revokeObjectURL(url);
     errorMsg.textContent = 'No se pudo convertir este SVG.';
   };
   img.src = url;
@@ -1326,25 +1366,10 @@ convertBtn.addEventListener('click', () => {
 // Start over: back to the empty tool, as on a fresh page: no SVG, no preview or PNG (their addresses released),
 // no message, the scale back to 2x, and focus on the file picker.
 function startOver() {
-  svgText = null;
-  svgWidth = 300;
-  svgHeight = 300;
-  originalFileName = '';
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  if (resultUrl) URL.revokeObjectURL(resultUrl);
-  previewUrl = '';
-  resultUrl = '';
-  previewImg.removeAttribute('src');
-  previewWrap.style.display = 'none';
-  sizeRow.style.display = 'none';
-  dimsDisplay.textContent = '';
+  clearFile();
   scaleSelect.value = '2';
-  result.innerHTML = '';
   errorMsg.textContent = '';
-  fileStatus.textContent = '';
-  convertBtn.disabled = true;
   fileInput.value = '';
-  oFrameState('idle');
   fileInput.focus();
 }
 startOverBtn.addEventListener('click', startOver);

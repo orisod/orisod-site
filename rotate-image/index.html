@@ -1207,6 +1207,18 @@ let fileName = ''; // the loaded image's name, for the download
 let currentRotation = 0; // 0, 90, 180, 270
 let flipH = false;
 let flipV = false;
+// No picture open: the previous file's name, previews and turns go, and the frame shows the upload zone again.
+function clearFile() {
+  originalImg = null;
+  fileName = '';
+  currentRotation = 0;
+  flipH = false;
+  flipV = false;
+  originalDisplay.removeAttribute('src');
+  previewImg.removeAttribute('src');
+  fileStatus.textContent = '';
+  oFrameState('idle');
+}
 
 fileInput.addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -1220,13 +1232,15 @@ dropzone.addEventListener('drop', (e) => {
 function loadFile(file) {
   errorMsg.textContent = '';
   if (!file.type.startsWith('image/')) {
+    clearFile();
     errorMsg.textContent = 'Please select a valid image file.';
     return;
   }
   const reader = new FileReader();
   reader.onload = (e) => {
-    originalImg = new Image();
-    originalImg.onload = () => {
+    const next = new Image();
+    next.onload = () => {
+      originalImg = next;
       fileName = file.name;
       fileStatus.textContent = `${file.name} loaded`;
       currentRotation = 0;
@@ -1235,8 +1249,14 @@ function loadFile(file) {
       originalDisplay.src = e.target.result;
       oFrameState('active');
       renderPreview();
+      document.getElementById('rotateLeftBtn').focus();
     };
-    originalImg.src = e.target.result;
+    // A file that says it is a picture but isn't one: the same message as any other file.
+    next.onerror = () => {
+      clearFile();
+      errorMsg.textContent = 'Please select a valid image file.';
+    };
+    next.src = e.target.result;
   };
   reader.readAsDataURL(file);
 }
@@ -1306,17 +1326,9 @@ downloadBtn.addEventListener('click', () => {
 // Start over: back to the empty tool, as on a fresh page: no image, no previews, no rotation or flip, no message,
 // and focus on the file picker. (Reset only undoes the rotation and flips of the image that is open.)
 function startOver() {
-  originalImg = null;
-  fileName = '';
-  currentRotation = 0;
-  flipH = false;
-  flipV = false;
-  originalDisplay.removeAttribute('src');
-  previewImg.removeAttribute('src');
+  clearFile();
   errorMsg.textContent = '';
-  fileStatus.textContent = '';
   fileInput.value = '';
-  oFrameState('idle');
   fileInput.focus();
 }
 startOverBtn.addEventListener('click', startOver);

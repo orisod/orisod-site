@@ -1180,6 +1180,20 @@ const resultEl = document.getElementById('result');
 let img = null;
 let ratio = 1;
 let currentFileName = '';
+// A result made with other sizes is out of date: it goes (results are data addresses, nothing to release).
+function dropResult() { resultEl.innerHTML = ''; }
+// No picture open: the previous file's name, sizes, result and button go, and the frame shows the upload zone again.
+function clearFile() {
+  img = null;
+  ratio = 1;
+  currentFileName = '';
+  dropResult();
+  fileStatus.textContent = '';
+  widthInput.value = '';
+  heightInput.value = '';
+  resizeBtn.disabled = true;
+  oFrameState('idle');
+}
 
 fileInput.addEventListener('change', (e) => {
   if (e.target.files[0]) loadFile(e.target.files[0]);
@@ -1195,6 +1209,7 @@ dropzone.addEventListener('drop', (e) => {
 function loadFile(file) {
   errorMsg.textContent = '';
   if (!file.type.startsWith('image/')) {
+    clearFile();
     errorMsg.textContent = 'Selecciona un archivo de imagen válido.';
     return;
   }
@@ -1208,8 +1223,14 @@ function loadFile(file) {
       widthInput.value = img.width;
       heightInput.value = img.height;
       resizeBtn.disabled = false;
-      resultEl.innerHTML = '';
+      dropResult();
       oFrameState('active');
+      widthInput.focus();
+    };
+    // A file that says it is a picture but isn't one: the same message as any other file.
+    img.onerror = () => {
+      clearFile();
+      errorMsg.textContent = 'Selecciona un archivo de imagen válido.';
     };
     img.src = e.target.result;
   };
@@ -1217,16 +1238,19 @@ function loadFile(file) {
 }
 
 widthInput.addEventListener('input', () => {
+  dropResult();
   if (lockRatio.checked && widthInput.value) {
     heightInput.value = Math.round(widthInput.value / ratio);
   }
 });
 heightInput.addEventListener('input', () => {
+  dropResult();
   if (lockRatio.checked && heightInput.value) {
     widthInput.value = Math.round(heightInput.value * ratio);
   }
 });
 
+lockRatio.addEventListener('change', dropResult);
 resizeBtn.addEventListener('click', () => {
   const w = parseInt(widthInput.value, 10);
   const h = parseInt(heightInput.value, 10);
@@ -1243,6 +1267,9 @@ resizeBtn.addEventListener('click', () => {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
+  // JPG has no transparency: see-through parts become white, not black.
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
   ctx.drawImage(img, 0, 0, w, h);
   const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
 
@@ -1271,18 +1298,10 @@ resizeBtn.addEventListener('click', () => {
 // Start over: back to the empty tool, as on a fresh page: no image, no result, no message, empty sizes with the
 // aspect ratio kept, and focus on the file picker.
 function startOver() {
-  img = null;
-  ratio = 1;
-  currentFileName = '';
-  resultEl.innerHTML = '';
+  clearFile();
   errorMsg.textContent = '';
-  fileStatus.textContent = '';
-  widthInput.value = '';
-  heightInput.value = '';
   lockRatio.checked = true;
-  resizeBtn.disabled = true;
   fileInput.value = '';
-  oFrameState('idle');
   fileInput.focus();
 }
 startOverBtn.addEventListener('click', startOver);

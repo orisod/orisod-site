@@ -2669,6 +2669,211 @@ const UPLOAD_FRAME_CASES = Object.entries(UPLOAD_FRAME_TOOLS).map(([slug, tool])
         mustFail("a result left", () => expectIdle({ ...after, result: 1 }, "test"))].join("; ");
   },
 }));
+// Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
+// saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
+// existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
+// replaced, outdated or cleared (counted); a result made with old settings goes when a setting changes; SVG to PNG
+// reads its size from the root element; a broken SVG after a good one clears it; GIF to JPG/PNG checks the GIF
+// signature; focus moves to the first control once a file opens.
+const BATCH3_GIF_UNREADABLE = { en: "Could not read this GIF file.", es: "No se pudo leer este archivo GIF." };
+async function batch3Png(page, transparentLeft) {
+  const b64 = await page.evaluate((clear) => {
+    const c = document.createElement("canvas");
+    c.width = 120; c.height = 90;
+    const x = c.getContext("2d");
+    x.fillStyle = "#2563eb";
+    x.fillRect(clear ? 60 : 0, 0, clear ? 60 : 120, 90);
+    return c.toDataURL("image/png").split(",")[1];
+  }, transparentLeft);
+  return { name: "photo.png", mimeType: "image/png", buffer: Buffer.from(b64, "base64") };
+}
+const BATCH3_NOT_IMAGE = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a picture") };
+const BATCH3_BROKEN_PNG = { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("this is not a PNG at all") };
+async function batch3Urls(page) {
+  await page.evaluate(() => {
+    window.__urls = { made: 0, freed: 0, live: new Set() };
+    const make = URL.createObjectURL, free = URL.revokeObjectURL;
+    URL.createObjectURL = (b) => { const u = make(b); window.__urls.made++; window.__urls.live.add(u); return u; };
+    URL.revokeObjectURL = (u) => { window.__urls.freed++; window.__urls.live.delete(u); return free(u); };
+  });
+  return () => page.evaluate(() => ({ made: window.__urls.made, freed: window.__urls.freed, live: window.__urls.live.size }));
+}
+async function batch3State(page) {
+  return page.evaluate(() => ({
+    frame: document.getElementById("toolFrame").dataset.state, status: document.getElementById("fileStatus").textContent,
+    error: document.getElementById("errorMsg").textContent, result: document.getElementById("result") ? document.getElementById("result").children.length : 0,
+    focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
+  }));
+}
+async function batch3Load(page, file) {
+  await page.setInputFiles("#fileInput", file);
+  await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+  await page.waitForTimeout(100);
+}
+// The top-left pixel of the result's picture (its link's address), read in the page.
+async function batch3Pixel(page) {
+  return page.evaluate(async () => {
+    const img = new Image();
+    img.src = document.querySelector("#result a[download]").href;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext("2d").drawImage(img, 0, 0);
+    return [...c.getContext("2d").getImageData(5, 5, 1, 1).data.slice(0, 3)];
+  });
+}
+async function batch3Result(page, button) {
+  for (let i = 0; i < 40 && !(await page.locator("#result a[download]").count()); i++) {
+    await page.click(button);
+    await page.waitForTimeout(150);
+  }
+  expect(await page.locator("#result a[download]").count() === 1, `no result after ${button}`);
+}
+// After a good file, a refused one: the message shows, the previous file's name, result and button go, the frame is idle.
+async function batch3Refused(page, file, message, button) {
+  await page.setInputFiles("#fileInput", file);
+  await page.waitForFunction((m) => document.getElementById("errorMsg").textContent === m, message, { timeout: 15000 }).catch(() => {});
+  const st = await batch3State(page);
+  const disabled = button ? await page.locator(button).isDisabled() : true;
+  const ok = (s, d) => s.error === message && s.frame === "idle" && s.status === "" && s.result === 0 && d;
+  expect(ok(st, disabled), `${file.name} after a good file: ${JSON.stringify(st)}, ${button} disabled ${disabled}`);
+  return mustFail(`${file.name} leaving the previous file`, () => expect(ok({ ...st, status: "photo.png loaded" }, disabled), "x"));
+}
+const isWhite = ([r, g, b]) => r > 245 && g > 245 && b > 245;
+const BATCH3_FIX_CASES = [
+  ["compress-image", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    await batch3Load(page, await batch3Png(page, true));
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "quality", `focus after the file opened: ${focus}`);
+    await batch3Result(page, "#compressBtn");
+    const px = await batch3Pixel(page);
+    expect(isWhite(px), `a transparent corner saved as JPG is ${px}, not white`);
+    await page.click("#compressBtn");
+    await page.waitForTimeout(400);
+    const again = await urls();
+    expect(again.made === 2 && again.live === 1, `compressed twice: ${JSON.stringify(again)} (the first result's address must be released)`);
+    await page.locator("#quality").fill("40");
+    const stale = { ...(await urls()), result: (await batch3State(page)).result };
+    expect(stale.result === 0 && stale.live === 0, `quality changed after a result: ${JSON.stringify(stale)}`);
+    await page.click("#compressBtn");
+    await page.waitForTimeout(400);
+    const message = lang === "es" ? "Selecciona un archivo de imagen válido." : "Please select a valid image file.";
+    const notes = [await batch3Refused(page, BATCH3_NOT_IMAGE, message, "#compressBtn")];
+    const afterRefused = await urls();
+    expect(afterRefused.live === 0, `a refused file left ${afterRefused.live} address(es)`);
+    await batch3Load(page, await batch3Png(page, true));
+    notes.push(await batch3Refused(page, BATCH3_BROKEN_PNG, message, "#compressBtn"));
+    return `transparent corner saved as rgb(${px}); compressed twice: ${again.made} made, 1 kept; quality change removed the result and released it; ` +
+      `focus on the quality slider once the file opened; a text file and a broken PNG after a good file: "${message}", the frame idle, nothing left; ` +
+      [mustFail("a black corner", () => expect(isWhite([0, 0, 0]), "x")), ...notes].join("; ");
+  }],
+  ["resize-image", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    await batch3Load(page, await batch3Png(page, true));
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "width", `focus after the file opened: ${focus}`);
+    await batch3Result(page, "#resizeBtn");
+    const px = await batch3Pixel(page);
+    expect(isWhite(px), `a transparent corner saved as JPG is ${px}, not white`);
+    const stale = [];
+    for (const [label, act] of [["width", () => page.fill("#width", "100")], ["height", () => page.fill("#height", "50")],
+      ["an empty width", () => page.fill("#width", "")], ["the ratio box", () => page.uncheck("#lockRatio")]]) {
+      await page.fill("#width", "60");
+      await page.fill("#height", "45");
+      await batch3Result(page, "#resizeBtn");
+      await act();
+      const n = (await batch3State(page)).result;
+      expect(n === 0, `after changing ${label} the old result is still shown`);
+      stale.push(label);
+    }
+    const counts = await urls();
+    expect(counts.made === 0, `Resize made ${counts.made} object address(es)`);
+    const message = lang === "es" ? "Selecciona un archivo de imagen válido." : "Please select a valid image file.";
+    await page.check("#lockRatio");
+    await batch3Load(page, await batch3Png(page, true));
+    const notes = [await batch3Refused(page, BATCH3_NOT_IMAGE, message, "#resizeBtn")];
+    expect(await page.inputValue("#width") === "" && await page.inputValue("#height") === "", "the old sizes stayed after a refused file");
+    await batch3Load(page, await batch3Png(page, true));
+    notes.push(await batch3Refused(page, BATCH3_BROKEN_PNG, message, "#resizeBtn"));
+    return `transparent corner saved as rgb(${px}); the result goes when ${stale.join(", ")} change(s); results are data addresses (0 object addresses); ` +
+      `focus on the width field once the file opened; a text file and a broken PNG after a good file: "${message}", sizes emptied, the frame idle; ` +
+      [mustFail("a black corner", () => expect(isWhite([0, 0, 0]), "x")), ...notes].join("; ");
+  }],
+  ["rotate-image", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    await batch3Load(page, await batch3Png(page, false));
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "rotateLeftBtn", `focus after the file opened: ${focus}`);
+    const message = lang === "es" ? "Selecciona un archivo de imagen válido." : "Please select a valid image file.";
+    const notes = [await batch3Refused(page, BATCH3_NOT_IMAGE, message, null)];
+    const previews = await page.evaluate(() => [document.getElementById("originalDisplay").hasAttribute("src"), document.getElementById("previewImg").hasAttribute("src")]);
+    expect(!previews[0] && !previews[1], `previews left after a refused file: ${previews}`);
+    await batch3Load(page, await batch3Png(page, false));
+    notes.push(await batch3Refused(page, BATCH3_BROKEN_PNG, message, null));
+    const counts = await urls();
+    expect(counts.made === 0, `Rotate made ${counts.made} object address(es)`);
+    return `focus on Rotate left once the file opened; a text file and a broken PNG after a good file: "${message}", both previews removed, the frame idle; ` +
+      `previews are data addresses (0 object addresses); ${notes.join("; ")}`;
+  }],
+  ["gif-to-jpg-png", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    const gif = { name: "anim.gif", mimeType: "image/gif", buffer: GIF_FIXTURE };
+    await batch3Load(page, gif);
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "jpgBtn", `focus after the file opened: ${focus}`);
+    await batch3Result(page, "#convertBtn");
+    await page.click("#pngBtn");
+    expect((await batch3State(page)).result === 0, "the JPG result stayed after choosing PNG");
+    const fake = { name: "fake.gif", mimeType: "image/gif", buffer: Buffer.from("\x89PNG not a gif") };
+    const notes = [await batch3Refused(page, fake, BATCH3_GIF_UNREADABLE[lang], "#convertBtn")];
+    const badName = lang === "es" ? "Selecciona un archivo GIF válido." : "Please select a valid GIF file.";
+    await batch3Load(page, gif);
+    notes.push(await batch3Refused(page, BATCH3_NOT_IMAGE, badName, "#convertBtn"));
+    // A GIF87a file is a GIF too.
+    await batch3Load(page, { name: "old.gif", mimeType: "image/gif", buffer: Buffer.concat([Buffer.from("GIF87a"), GIF_FIXTURE.subarray(6)]) });
+    const counts = await urls();
+    expect(counts.made === 0, `GIF made ${counts.made} object address(es)`);
+    return `focus on JPG once the GIF opened; choosing PNG removed the JPG result; a .gif that isn't a GIF: "${BATCH3_GIF_UNREADABLE[lang]}", the frame idle; ` +
+      `a text file after a good GIF: "${badName}"; GIF87a and GIF89a accepted; results are data addresses; ${notes.join("; ")}`;
+  }],
+  ["svg-to-png", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    const svg = (name, text) => ({ name, mimeType: "image/svg+xml", buffer: Buffer.from(text) });
+    // The size from the root: a 200 x 100 viewBox and no outer size, with a shape of its own width inside.
+    await batch3Load(page, svg("box.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect x="0" y="0" width="10" height="10"/></svg>'));
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "scaleSelect", `focus after the file opened: ${focus}`);
+    const dims = await page.locator("#dimsDisplay").textContent();
+    expect(dims.includes("200 × 100"), `a 200 x 100 viewBox shows "${dims}"`);
+    await page.selectOption("#scaleSelect", "1");
+    await batch3Result(page, "#convertBtn");
+    const out = await page.evaluate(async () => { const i = new Image(); i.src = document.querySelector("#result a[download]").href; await i.decode(); return [i.naturalWidth, i.naturalHeight]; });
+    expect(out.join("x") === "200x100", `exported at 1x: ${out.join("x")}`);
+    await page.selectOption("#scaleSelect", "2");
+    const stale = { ...(await urls()), result: (await batch3State(page)).result };
+    expect(stale.result === 0 && stale.live === 1, `scale changed after a result: ${JSON.stringify(stale)} (only the preview's address may stay)`);
+    // A root size beats a smaller shape's own width.
+    await batch3Load(page, svg("sized.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="5" height="5"/></svg>'));
+    const dims2 = await page.locator("#dimsDisplay").textContent();
+    expect(dims2.includes("120 × 60"), `a 120 x 60 root shows "${dims2}"`);
+    const replaced = await urls();
+    expect(replaced.live === 1, `after a new SVG replaced the first: ${JSON.stringify(replaced)} (the old preview's address must be released)`);
+    // A broken SVG after a good one.
+    const message = lang === "es"
+      ? "No se pudo procesar este archivo SVG. Puede que no sea válido o que utilice funciones no compatibles."
+      : "Could not render this SVG file. It may be invalid or use unsupported features.";
+    const notes = [await batch3Refused(page, svg("broken.svg", "<svg xmlns='http://www.w3.org/2000/svg'><rect"), message, "#convertBtn")];
+    const left = await page.evaluate(() => ({ wrap: document.getElementById("previewWrap").style.display, src: document.getElementById("previewImg").hasAttribute("src"), dims: document.getElementById("dimsDisplay").textContent }));
+    expect(left.wrap === "none" && !left.src && left.dims === "", `the old preview after a broken SVG: ${JSON.stringify(left)}`);
+    const end = await urls();
+    expect(end.live === 0, `after a broken SVG: ${JSON.stringify(end)}`);
+    return `a 200 x 100 viewBox with an inner width="10" shows 200 × 100 and exports 200x100 at 1x; a 120 x 60 root with a 5 px shape shows 120 × 60; ` +
+      `focus on the scale once the SVG opened; changing the scale removed the PNG and released it; a new SVG released the old preview; ` +
+      `a broken SVG after a good one: the message once, the old preview, size and name gone, Convert off, the frame idle; ` +
+      `${end.made} object address(es) made, all released; ${notes.join("; ")}`;
+  }],
+].map(([slug, run]) => ({ name: `Frame batch 3 fixes (${slug})`, page: `/${slug}/`, vendor: [], run }));
 const FILE_NAME_IMAGE_CASES = [...IMAGE_EDITORS, ...IMAGE_CONVERTERS].map((row) => ({
   name: `Download file names (${row.tool})`,
   page: `/${row.tool}/`,
@@ -5905,6 +6110,7 @@ const CASES = [
   ...FILE_NAME_CASES,
   ...FILE_NAME_IMAGE_CASES,
   ...UPLOAD_FRAME_CASES,
+  ...BATCH3_FIX_CASES,
   ...FILE_NAME_ZIP_CASES,
   ...FILE_NAME_GEN_CASES,
   ...FILE_NAME_PR6_CASES,
