@@ -1407,7 +1407,7 @@ const RBP_TEXT = {
     signed: "This PDF has a digital signature. Removing pages changes the downloaded copy, so the signature may no longer be valid.",
     notPdf: "Please select a valid PDF file.", replace: "Replace the current PDF? Your page selections will be lost.",
     sensLabel: "Sensitivity", sens: ["Conservative", "Balanced", "More aggressive"], startOver: "Start over", removedKeepAll: "Keep all", save: "Remove pages and download", suffix: "-blanks-removed-orisod.pdf",
-    summary: "Help and details", guide: "/blog/remove-blank-pages-from-pdf/", cards: ["/delete-pdf-pages/", "/pdf-page-organizer/", "/compress-pdf/"] },
+    summary: "Help and details", guide: "/blog/remove-blank-pages-from-pdf/", cards: ["/delete-pdf-pages/", "/pdf-page-organizer/", "/compress-pdf/", "/ocr-pdf/"] },
   es: { url: "https://orisod.com/es/remove-blank-pages/", title: "Eliminar páginas en blanco de PDF",
     doneMany: "Revisión completada. {n} páginas están marcadas para eliminar.", totalMany: "Se eliminarán {n} páginas.", totalOne: "Se eliminará 1 página.", totalNone: "No se eliminará ninguna página.",
     checking: /^Revisando la página \d+ de \d+$/, stopped: "Se detuvo la revisión.", removePage: "Eliminar página {n}", pageNumber: "Página {n}",
@@ -1419,7 +1419,7 @@ const RBP_TEXT = {
     signed: "Este PDF tiene una firma digital. Eliminar páginas cambia la copia descargada, así que la firma podría dejar de ser válida.",
     notPdf: "Selecciona un archivo PDF válido.", replace: "¿Reemplazar el PDF actual? Se perderán las selecciones de páginas que hiciste.",
     sensLabel: "Sensibilidad", sens: ["Conservadora", "Equilibrada", "Más estricta"], startOver: "Empezar de nuevo", removedKeepAll: "Conservar todas", save: "Eliminar páginas y descargar", suffix: "-sin-blancas-orisod.pdf",
-    summary: "Ayuda y detalles", guide: "/es/blog/remove-blank-pages-from-pdf/", cards: ["/es/delete-pdf-pages/", "/es/pdf-page-organizer/", "/es/compress-pdf/"] },
+    summary: "Ayuda y detalles", guide: "/es/blog/remove-blank-pages-from-pdf/", cards: ["/es/delete-pdf-pages/", "/es/pdf-page-organizer/", "/es/compress-pdf/", "/es/ocr-pdf/"] },
 };
 const rbpFill = (text, n) => text.replace("{n}", n);
 // The test PDF: what each page is and what it should be at each sensitivity (true = suggested for removal).
@@ -1510,7 +1510,8 @@ const rbpState = (page) => page.evaluate(() => ({
   startOver: document.getElementById("startOverBtn").checkVisibility() ? document.getElementById("startOverBtn").textContent : null,
   startOverType: document.getElementById("startOverBtn").getAttribute("type"),
   focus: document.activeElement.id || document.activeElement.tagName,
-  dropzone: document.getElementById("dropzoneText").textContent, notes: [...document.querySelectorAll("#pageList .page-note")].length,
+  dropzone: document.getElementById("dropzoneText").textContent, fileStatus: document.getElementById("fileStatus").textContent,
+  frame: document.getElementById("toolFrame").dataset.state, dropzoneShown: document.getElementById("dropzone").checkVisibility(), notes: [...document.querySelectorAll("#pageList .page-note")].length,
 }));
 // Save is disabled, with the reason shown next to it and read with it, exactly when nothing or everything is marked.
 function expectSaveState(st, lang, want) {
@@ -1564,13 +1565,13 @@ const RBP_STRUCTURE = () => {
   const footer = q("footer.o-footer"), details = q("details.more"), guide = q(".how p.guide-link");
   const after = [...document.body.querySelectorAll("*")].filter((el) => (footer.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
     && !footer.contains(el) && !el.contains(footer) && !["SCRIPT", "STYLE", "TEMPLATE"].includes(el.tagName) && el.checkVisibility());
-  const order = ["nav.breadcrumbs", "h1", "p.lead", ".tool", ".how-grid", ".share-tool", "details.more", "footer.o-footer"].map(q);
+  const order = ["nav.breadcrumbs", "h1", "p.lead", ".o-frame-top", ".how-grid", ".share-tool", "details.more", "footer.o-footer"].map(q);
   return { after: after.map((el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")),
     inOrder: order.every((el, i) => el && (i === 0 || (order[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))),
     footerAfterMain: !footer.closest("main") && footer.previousElementSibling?.tagName === "MAIN",
     steps: [...document.querySelectorAll(".how-grid .how > ol > li")].map((li) => li.textContent.trim()),
     guideAfterSteps: !!guide && guide.previousElementSibling === q(".how-grid .how > ol"), guideHref: guide?.querySelector("a")?.getAttribute("href") || "",
-    guideInDetails: !!guide && details.contains(guide), cards: [...document.querySelectorAll(".how-grid .related-aside .related-card")].map((a) => a.getAttribute("href")),
+    guideInDetails: !!guide && details.contains(guide), toolInFrame: !!q(".o-frame-top .o-frame-body .tool"), cards: [...document.querySelectorAll(".how-grid .related-aside a.o-tile")].map((a) => a.getAttribute("href")),
     details: document.querySelectorAll("details.more").length, summaryFirst: details.firstElementChild?.tagName === "SUMMARY", summaryRole: details.querySelector("summary").getAttribute("role"),
     summary: details.querySelector("summary").textContent.trim(), open: details.open,
     shareTools: document.querySelectorAll(".share-tool").length, shareControls: [q("#shareMenu > summary"), q("#shareNative")].filter((el) => el && el.getClientRects().length > 0).length,
@@ -1583,7 +1584,8 @@ const RBP_STRUCTURE = () => {
 function expectRbpStructure(s, lang) {
   const t = RBP_TEXT[lang];
   expect(!s.after.length, `visible elements after the footer: ${s.after.join(", ")}`);
-  expect(s.inOrder, "the page isn't breadcrumb, H1, description, tool, How it works and Related tools, Share this tool, collapsed block, footer");
+  expect(s.inOrder, "the page isn't breadcrumb, H1, description, the tool's frame, How it works and Related tools, Share this tool, collapsed block, footer");
+  expect(s.toolInFrame, "the tool isn't inside the page frame");
   expect(s.footerAfterMain, "the footer isn't right after <main> (outside it)");
   expect(s.steps.length === 3, `${s.steps.length} steps`);
   expect(s.guideAfterSteps && s.guideHref === t.guide && !s.guideInDetails, `the guide link isn't right under the steps (href "${s.guideHref}")`);
@@ -2522,6 +2524,356 @@ const IMAGE_CONVERTERS = [
   { tool: "gif-to-jpg-png", input: "gif", ext: "jpg", mode: "link", button: "#convertBtn" },
   { tool: "svg-to-png", input: "svg", ext: "png", mode: "link", button: "#convertBtn" },
 ];
+// Frame batch 3: the five image upload tools in the page frame. Each case loads a file, checks the idle and active frame
+// states and the result, then Start over: every setting back to its default, no result, preview or message left, every
+// object address released (counted), the frame idle and focus on the file input. Also no sideways scroll at 390 px in
+// each state. Rotate Image: Reset only undoes the rotation and flips; Start over ends the session. Resize Image: with
+// "Keep aspect ratio" checked, editing either field updates the other.
+const UPLOAD_FRAME_TOOLS = {
+  "compress-image": { type: "png", run: "#compressBtn",
+    change: async (page) => { await page.locator("#quality").fill("30"); },
+    settings: () => ({ quality: document.getElementById("quality").value, shown: document.getElementById("qualityValue").textContent }),
+    defaults: { quality: "70", shown: "70" } },
+  "resize-image": { type: "png", run: "#resizeBtn",
+    change: async (page) => { await page.uncheck("#lockRatio"); await page.fill("#width", "50"); },
+    settings: () => ({ width: document.getElementById("width").value, height: document.getElementById("height").value, lock: document.getElementById("lockRatio").checked }),
+    defaults: { width: "", height: "", lock: true } },
+  "rotate-image": { type: "png", run: "#rotateRightBtn",
+    change: async (page) => { await page.click("#flipHBtn"); },
+    settings: () => ({ original: document.getElementById("originalDisplay").hasAttribute("src"), preview: document.getElementById("previewImg").hasAttribute("src") }),
+    defaults: { original: false, preview: false } },
+  "gif-to-jpg-png": { type: "gif", run: "#convertBtn",
+    change: async (page) => { await page.click("#pngBtn"); },
+    settings: () => ({ jpg: document.getElementById("jpgBtn").getAttribute("aria-pressed"), png: document.getElementById("pngBtn").getAttribute("aria-pressed") }),
+    defaults: { jpg: "true", png: "false" } },
+  "svg-to-png": { type: "svg", run: "#convertBtn",
+    change: async (page) => { await page.selectOption("#scaleSelect", "4"); },
+    settings: () => ({ scale: document.getElementById("scaleSelect").value, preview: document.getElementById("previewWrap").style.display,
+      dims: document.getElementById("dimsDisplay").textContent, src: document.getElementById("previewImg").hasAttribute("src") }),
+    defaults: { scale: "2", preview: "none", dims: "", src: false } },
+};
+async function uploadFrameState(page, tool) {
+  return page.evaluate((settingsSrc) => {
+    const frame = document.getElementById("toolFrame"), zone = document.getElementById("dropzone");
+    const result = document.getElementById("result");
+    const d = document.documentElement;
+    return {
+      frame: frame.dataset.state, zoneShown: zone.getClientRects().length > 0,
+      status: document.getElementById("fileStatus").textContent, error: document.getElementById("errorMsg").textContent,
+      result: result ? result.children.length : 0, download: !!document.querySelector("#result a[download]"),
+      focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
+      settings: (0, eval)("(" + settingsSrc + ")")(), overflow: d.scrollWidth - d.clientWidth,
+      urls: window.__urls ? { ...window.__urls } : null,
+    };
+  }, tool.settings.toString());
+}
+const UPLOAD_FRAME_CASES = Object.entries(UPLOAD_FRAME_TOOLS).map(([slug, tool]) => ({
+  name: `Upload tool in the page frame (${slug})`,
+  page: `/${slug}/`,
+  vendor: [],
+  async run(page, lang) {
+    const startOver = FRAME_STRINGS[lang].start_over;
+    await page.evaluate(() => {
+      window.__urls = { made: 0, freed: 0 };
+      const make = URL.createObjectURL, free = URL.revokeObjectURL;
+      URL.createObjectURL = (b) => { window.__urls.made++; return make(b); };
+      URL.revokeObjectURL = (u) => { window.__urls.freed++; return free(u); };
+    });
+    const widths = {};
+    const at390 = async (label) => {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(100);
+      widths[label] = (await uploadFrameState(page, tool)).overflow;
+      await page.setViewportSize(size);
+    };
+    const idle = await uploadFrameState(page, tool);
+    const expectIdle = (st, when) => expect(st.frame === "idle" && st.zoneShown && st.status === "" && st.error === "" && st.result === 0 &&
+      JSON.stringify(st.settings) === JSON.stringify(tool.defaults), `${when}: ${JSON.stringify(st)}`);
+    expectIdle(idle, "on a fresh page");
+    expect(await page.locator("#startOverBtn").textContent() === startOver && await page.locator("#startOverBtn").getAttribute("type") === "button" &&
+      !(await page.locator("#startOverBtn svg").count()) && await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost",
+      "Start over isn't a text-only ghost button with the shared label");
+    await at390("idle");
+    const file = await imageInput(page, tool.type, "batch3");
+    if (tool.type === "svg") file.name = "batch3.svg";
+    await page.setInputFiles("#fileInput", file);
+    await page.waitForFunction((n) => document.getElementById("toolFrame").dataset.state === "active" &&
+      document.getElementById("fileStatus").textContent.includes(n), file.name, { timeout: 30000 });
+    const active = await uploadFrameState(page, tool);
+    expect(active.frame === "active" && !active.zoneShown && active.status.includes(file.name) && active.error === "",
+      `once the file is open: ${JSON.stringify(active)}`);
+    await at390("active");
+    const notes = [];
+    if (slug === "resize-image") {
+      // 120 x 90 picture, ratio kept: width 60 gives height 45, then height 30 gives width 40.
+      await page.fill("#width", "60");
+      const h = await page.inputValue("#height");
+      await page.fill("#height", "30");
+      const w = await page.inputValue("#width");
+      expect(h === "45" && w === "40", `with Keep aspect ratio checked, width 60 gave height ${h} and height 30 gave width ${w}`);
+      notes.push("ratio kept both ways (width 60 gave height 45, height 30 gave width 40)");
+    }
+    if (slug === "rotate-image") {
+      const dims = () => page.evaluate(async () => {
+        const p = document.getElementById("previewImg");
+        if (!p.complete) await new Promise((r) => p.addEventListener("load", r, { once: true }));
+        return [p.naturalWidth, p.naturalHeight];
+      });
+      await page.click("#rotateRightBtn");
+      await page.click("#flipHBtn");
+      const turned = await dims();
+      await page.click("#resetBtn");
+      const reset = await dims();
+      const afterReset = await uploadFrameState(page, tool);
+      expect(turned.join("x") === "90x120" && reset.join("x") === "120x90" && afterReset.frame === "active" && afterReset.status.includes(file.name),
+        `Reset: turned ${turned.join("x")}, after Reset ${reset.join("x")}, frame ${afterReset.frame}, "${afterReset.status}"`);
+      notes.push("Reset undid the rotation and flip (90x120 back to 120x90) and kept the picture open");
+      const icons = await page.$$eval("#controlsRow button", (bs) => bs.map((b) => [b.id, b.querySelector("svg") ? b.querySelector("svg").getAttribute("data-lucide") : null]));
+      const named = icons.filter(([, i]) => i);
+      expect(named.length === 5 && new Set(named.map(([, i]) => i)).size === 5 && icons.find(([id]) => id === "resetBtn")[1] === null,
+        `rotate buttons and icons: ${JSON.stringify(icons)}`);
+      notes.push(`five distinct icons (${named.map(([, i]) => i).join(", ")}), Reset without one`);
+    }
+    await tool.change(page);
+    if (slug !== "rotate-image") {
+      for (let i = 0; i < 40 && !(await page.locator("#result a[download]").count()); i++) {
+        await page.click(tool.run);
+        await page.waitForTimeout(250);
+      }
+      expect(await page.locator("#result a[download]").count() === 1 && (await page.locator("#result a[download]").getAttribute("class")) === "o-btn o-btn-primary",
+        "no result download link (a primary o-btn) after the main action");
+    } else {
+      await page.click(tool.run);
+    }
+    const done = await uploadFrameState(page, tool);
+    await at390("result");
+    await page.click("#startOverBtn");
+    const after = await uploadFrameState(page, tool);
+    expectIdle(after, "after Start over");
+    expect(after.focus === "fileInput" && after.urls.made === after.urls.freed,
+      `after Start over: focus on ${after.focus}, object addresses made ${after.urls.made}, released ${after.urls.freed}`);
+    await at390("after Start over");
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll at 390 px: ${JSON.stringify(widths)}`);
+    // The same file again behaves like a first load.
+    await page.setInputFiles("#fileInput", file);
+    await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+    const again = await uploadFrameState(page, tool);
+    expect(again.status === active.status && again.result === 0, `the same file after Start over: ${JSON.stringify(again)}`);
+    return `idle: upload zone shown, defaults ${JSON.stringify(tool.defaults)}; the file opens the frame (zone hidden, "${active.status}"); ` +
+      (notes.length ? notes.join("; ") + "; " : "") + `result with ${done.result} item(s); Start over ("${startOver}", a text-only ghost button) ` +
+      `puts every setting back, empties the result, previews and messages, released ${after.urls.freed} of ${after.urls.made} object address(es) and focused the file input; ` +
+      `0 px sideways at 390 px idle, active, with a result and after Start over; ` +
+      [mustFail("a setting left changed", () => expectIdle({ ...after, settings: done.settings }, "test")),
+        mustFail("the frame left active", () => expectIdle({ ...after, frame: "active" }, "test")),
+        mustFail("a result left", () => expectIdle({ ...after, result: 1 }, "test"))].join("; ");
+  },
+}));
+// Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
+// saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
+// existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
+// replaced, outdated or cleared (counted); a result made with old settings goes when a setting changes; SVG to PNG
+// reads its size from the root element; a broken SVG after a good one clears it; GIF to JPG/PNG checks the GIF
+// signature; focus moves to the first control once a file opens.
+const BATCH3_GIF_UNREADABLE = { en: "Could not read this GIF file.", es: "No se pudo leer este archivo GIF." };
+async function batch3Png(page, transparentLeft) {
+  const b64 = await page.evaluate((clear) => {
+    const c = document.createElement("canvas");
+    c.width = 120; c.height = 90;
+    const x = c.getContext("2d");
+    x.fillStyle = "#2563eb";
+    x.fillRect(clear ? 60 : 0, 0, clear ? 60 : 120, 90);
+    return c.toDataURL("image/png").split(",")[1];
+  }, transparentLeft);
+  return { name: "photo.png", mimeType: "image/png", buffer: Buffer.from(b64, "base64") };
+}
+const BATCH3_NOT_IMAGE = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a picture") };
+const BATCH3_BROKEN_PNG = { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("this is not a PNG at all") };
+async function batch3Urls(page) {
+  await page.evaluate(() => {
+    window.__urls = { made: 0, freed: 0, live: new Set() };
+    const make = URL.createObjectURL, free = URL.revokeObjectURL;
+    URL.createObjectURL = (b) => { const u = make(b); window.__urls.made++; window.__urls.live.add(u); return u; };
+    URL.revokeObjectURL = (u) => { window.__urls.freed++; window.__urls.live.delete(u); return free(u); };
+  });
+  return () => page.evaluate(() => ({ made: window.__urls.made, freed: window.__urls.freed, live: window.__urls.live.size }));
+}
+async function batch3State(page) {
+  return page.evaluate(() => ({
+    frame: document.getElementById("toolFrame").dataset.state, status: document.getElementById("fileStatus").textContent,
+    error: document.getElementById("errorMsg").textContent, result: document.getElementById("result") ? document.getElementById("result").children.length : 0,
+    focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
+  }));
+}
+async function batch3Load(page, file) {
+  await page.setInputFiles("#fileInput", file);
+  await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+  await page.waitForTimeout(100);
+}
+// The top-left pixel of the result's picture (its link's address), read in the page.
+async function batch3Pixel(page) {
+  return page.evaluate(async () => {
+    const img = new Image();
+    img.src = document.querySelector("#result a[download]").href;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext("2d").drawImage(img, 0, 0);
+    return [...c.getContext("2d").getImageData(5, 5, 1, 1).data.slice(0, 3)];
+  });
+}
+async function batch3Result(page, button) {
+  for (let i = 0; i < 40 && !(await page.locator("#result a[download]").count()); i++) {
+    await page.click(button);
+    await page.waitForTimeout(150);
+  }
+  expect(await page.locator("#result a[download]").count() === 1, `no result after ${button}`);
+}
+// After a good file, a refused one: the message shows, the previous file's name, result and button go, the frame is idle.
+async function batch3Refused(page, file, message, button) {
+  await page.setInputFiles("#fileInput", file);
+  await page.waitForFunction((m) => document.getElementById("errorMsg").textContent === m, message, { timeout: 15000 }).catch(() => {});
+  const st = await batch3State(page);
+  const disabled = button ? await page.locator(button).isDisabled() : true;
+  const ok = (s, d) => s.error === message && s.frame === "idle" && s.status === "" && s.result === 0 && d;
+  expect(ok(st, disabled), `${file.name} after a good file: ${JSON.stringify(st)}, ${button} disabled ${disabled}`);
+  return mustFail(`${file.name} leaving the previous file`, () => expect(ok({ ...st, status: "photo.png loaded" }, disabled), "x"));
+}
+const isWhite = ([r, g, b]) => r > 245 && g > 245 && b > 245;
+const BATCH3_FIX_CASES = [
+  ["compress-image", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    await batch3Load(page, await batch3Png(page, true));
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "quality", `focus after the file opened: ${focus}`);
+    await batch3Result(page, "#compressBtn");
+    const px = await batch3Pixel(page);
+    expect(isWhite(px), `a transparent corner saved as JPG is ${px}, not white`);
+    await page.click("#compressBtn");
+    await page.waitForTimeout(400);
+    const again = await urls();
+    expect(again.made === 2 && again.live === 1, `compressed twice: ${JSON.stringify(again)} (the first result's address must be released)`);
+    await page.locator("#quality").fill("40");
+    const stale = { ...(await urls()), result: (await batch3State(page)).result };
+    expect(stale.result === 0 && stale.live === 0, `quality changed after a result: ${JSON.stringify(stale)}`);
+    await page.click("#compressBtn");
+    await page.waitForTimeout(400);
+    const message = lang === "es" ? "Selecciona un archivo de imagen válido." : "Please select a valid image file.";
+    const notes = [await batch3Refused(page, BATCH3_NOT_IMAGE, message, "#compressBtn")];
+    const afterRefused = await urls();
+    expect(afterRefused.live === 0, `a refused file left ${afterRefused.live} address(es)`);
+    await batch3Load(page, await batch3Png(page, true));
+    notes.push(await batch3Refused(page, BATCH3_BROKEN_PNG, message, "#compressBtn"));
+    return `transparent corner saved as rgb(${px}); compressed twice: ${again.made} made, 1 kept; quality change removed the result and released it; ` +
+      `focus on the quality slider once the file opened; a text file and a broken PNG after a good file: "${message}", the frame idle, nothing left; ` +
+      [mustFail("a black corner", () => expect(isWhite([0, 0, 0]), "x")), ...notes].join("; ");
+  }],
+  ["resize-image", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    await batch3Load(page, await batch3Png(page, true));
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "width", `focus after the file opened: ${focus}`);
+    await batch3Result(page, "#resizeBtn");
+    const px = await batch3Pixel(page);
+    expect(isWhite(px), `a transparent corner saved as JPG is ${px}, not white`);
+    const stale = [];
+    for (const [label, act] of [["width", () => page.fill("#width", "100")], ["height", () => page.fill("#height", "50")],
+      ["an empty width", () => page.fill("#width", "")], ["the ratio box", () => page.uncheck("#lockRatio")]]) {
+      await page.fill("#width", "60");
+      await page.fill("#height", "45");
+      await batch3Result(page, "#resizeBtn");
+      await act();
+      const n = (await batch3State(page)).result;
+      expect(n === 0, `after changing ${label} the old result is still shown`);
+      stale.push(label);
+    }
+    const counts = await urls();
+    expect(counts.made === 0, `Resize made ${counts.made} object address(es)`);
+    const message = lang === "es" ? "Selecciona un archivo de imagen válido." : "Please select a valid image file.";
+    await page.check("#lockRatio");
+    await batch3Load(page, await batch3Png(page, true));
+    const notes = [await batch3Refused(page, BATCH3_NOT_IMAGE, message, "#resizeBtn")];
+    expect(await page.inputValue("#width") === "" && await page.inputValue("#height") === "", "the old sizes stayed after a refused file");
+    await batch3Load(page, await batch3Png(page, true));
+    notes.push(await batch3Refused(page, BATCH3_BROKEN_PNG, message, "#resizeBtn"));
+    return `transparent corner saved as rgb(${px}); the result goes when ${stale.join(", ")} change(s); results are data addresses (0 object addresses); ` +
+      `focus on the width field once the file opened; a text file and a broken PNG after a good file: "${message}", sizes emptied, the frame idle; ` +
+      [mustFail("a black corner", () => expect(isWhite([0, 0, 0]), "x")), ...notes].join("; ");
+  }],
+  ["rotate-image", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    await batch3Load(page, await batch3Png(page, false));
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "rotateLeftBtn", `focus after the file opened: ${focus}`);
+    const message = lang === "es" ? "Selecciona un archivo de imagen válido." : "Please select a valid image file.";
+    const notes = [await batch3Refused(page, BATCH3_NOT_IMAGE, message, null)];
+    const previews = await page.evaluate(() => [document.getElementById("originalDisplay").hasAttribute("src"), document.getElementById("previewImg").hasAttribute("src")]);
+    expect(!previews[0] && !previews[1], `previews left after a refused file: ${previews}`);
+    await batch3Load(page, await batch3Png(page, false));
+    notes.push(await batch3Refused(page, BATCH3_BROKEN_PNG, message, null));
+    const counts = await urls();
+    expect(counts.made === 0, `Rotate made ${counts.made} object address(es)`);
+    return `focus on Rotate left once the file opened; a text file and a broken PNG after a good file: "${message}", both previews removed, the frame idle; ` +
+      `previews are data addresses (0 object addresses); ${notes.join("; ")}`;
+  }],
+  ["gif-to-jpg-png", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    const gif = { name: "anim.gif", mimeType: "image/gif", buffer: GIF_FIXTURE };
+    await batch3Load(page, gif);
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "jpgBtn", `focus after the file opened: ${focus}`);
+    await batch3Result(page, "#convertBtn");
+    await page.click("#pngBtn");
+    expect((await batch3State(page)).result === 0, "the JPG result stayed after choosing PNG");
+    const fake = { name: "fake.gif", mimeType: "image/gif", buffer: Buffer.from("\x89PNG not a gif") };
+    const notes = [await batch3Refused(page, fake, BATCH3_GIF_UNREADABLE[lang], "#convertBtn")];
+    const badName = lang === "es" ? "Selecciona un archivo GIF válido." : "Please select a valid GIF file.";
+    await batch3Load(page, gif);
+    notes.push(await batch3Refused(page, BATCH3_NOT_IMAGE, badName, "#convertBtn"));
+    // A GIF87a file is a GIF too.
+    await batch3Load(page, { name: "old.gif", mimeType: "image/gif", buffer: Buffer.concat([Buffer.from("GIF87a"), GIF_FIXTURE.subarray(6)]) });
+    const counts = await urls();
+    expect(counts.made === 0, `GIF made ${counts.made} object address(es)`);
+    return `focus on JPG once the GIF opened; choosing PNG removed the JPG result; a .gif that isn't a GIF: "${BATCH3_GIF_UNREADABLE[lang]}", the frame idle; ` +
+      `a text file after a good GIF: "${badName}"; GIF87a and GIF89a accepted; results are data addresses; ${notes.join("; ")}`;
+  }],
+  ["svg-to-png", async (page, lang) => {
+    const urls = await batch3Urls(page);
+    const svg = (name, text) => ({ name, mimeType: "image/svg+xml", buffer: Buffer.from(text) });
+    // The size from the root: a 200 x 100 viewBox and no outer size, with a shape of its own width inside.
+    await batch3Load(page, svg("box.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect x="0" y="0" width="10" height="10"/></svg>'));
+    const focus = (await batch3State(page)).focus;
+    expect(focus === "scaleSelect", `focus after the file opened: ${focus}`);
+    const dims = await page.locator("#dimsDisplay").textContent();
+    expect(dims.includes("200 × 100"), `a 200 x 100 viewBox shows "${dims}"`);
+    await page.selectOption("#scaleSelect", "1");
+    await batch3Result(page, "#convertBtn");
+    const out = await page.evaluate(async () => { const i = new Image(); i.src = document.querySelector("#result a[download]").href; await i.decode(); return [i.naturalWidth, i.naturalHeight]; });
+    expect(out.join("x") === "200x100", `exported at 1x: ${out.join("x")}`);
+    await page.selectOption("#scaleSelect", "2");
+    const stale = { ...(await urls()), result: (await batch3State(page)).result };
+    expect(stale.result === 0 && stale.live === 1, `scale changed after a result: ${JSON.stringify(stale)} (only the preview's address may stay)`);
+    // A root size beats a smaller shape's own width.
+    await batch3Load(page, svg("sized.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="5" height="5"/></svg>'));
+    const dims2 = await page.locator("#dimsDisplay").textContent();
+    expect(dims2.includes("120 × 60"), `a 120 x 60 root shows "${dims2}"`);
+    const replaced = await urls();
+    expect(replaced.live === 1, `after a new SVG replaced the first: ${JSON.stringify(replaced)} (the old preview's address must be released)`);
+    // A broken SVG after a good one.
+    const message = lang === "es"
+      ? "No se pudo procesar este archivo SVG. Puede que no sea válido o que utilice funciones no compatibles."
+      : "Could not render this SVG file. It may be invalid or use unsupported features.";
+    const notes = [await batch3Refused(page, svg("broken.svg", "<svg xmlns='http://www.w3.org/2000/svg'><rect"), message, "#convertBtn")];
+    const left = await page.evaluate(() => ({ wrap: document.getElementById("previewWrap").style.display, src: document.getElementById("previewImg").hasAttribute("src"), dims: document.getElementById("dimsDisplay").textContent }));
+    expect(left.wrap === "none" && !left.src && left.dims === "", `the old preview after a broken SVG: ${JSON.stringify(left)}`);
+    const end = await urls();
+    expect(end.live === 0, `after a broken SVG: ${JSON.stringify(end)}`);
+    return `a 200 x 100 viewBox with an inner width="10" shows 200 × 100 and exports 200x100 at 1x; a 120 x 60 root with a 5 px shape shows 120 × 60; ` +
+      `focus on the scale once the SVG opened; changing the scale removed the PNG and released it; a new SVG released the old preview; ` +
+      `a broken SVG after a good one: the message once, the old preview, size and name gone, Convert off, the frame idle; ` +
+      `${end.made} object address(es) made, all released; ${notes.join("; ")}`;
+  }],
+].map(([slug, run]) => ({ name: `Frame batch 3 fixes (${slug})`, page: `/${slug}/`, vendor: [], run }));
 const FILE_NAME_IMAGE_CASES = [...IMAGE_EDITORS, ...IMAGE_CONVERTERS].map((row) => ({
   name: `Download file names (${row.tool})`,
   page: `/${row.tool}/`,
@@ -2534,8 +2886,9 @@ const FILE_NAME_IMAGE_CASES = [...IMAGE_EDITORS, ...IMAGE_CONVERTERS].map((row) 
       await page.evaluate(() => { for (const id of ["result", "results"]) document.getElementById(id)?.replaceChildren(); });
       const file = await imageInput(page, type, stem);
       await page.setInputFiles("#fileInput", file);
-      // Editors say "<name> loaded" once the picture is ready (that's when they keep its name).
-      if (!row.input) await page.waitForFunction((n) => document.getElementById("dropzoneText").textContent.includes(n), file.name, { timeout: 30000 });
+      // Editors say "<name> loaded" once the picture is ready (that's when they keep its name): in the upload zone, or on
+      // frame pages (where the zone hides once a file is open) in the active frame's #fileStatus line.
+      if (!row.input) await page.waitForFunction((n) => (document.getElementById("fileStatus") || document.getElementById("dropzoneText")).textContent.includes(n), file.name, { timeout: 30000 });
       return imageDownload(page, extra ? { ...row, ...extra } : row);
     };
     const first = await once(FILE_NAME_IMAGE_INPUT);
@@ -3441,7 +3794,7 @@ async function footerSwitchCheck(page, lang, path) {
     `no JavaScript: strip shown, switch hidden; no sideways scroll at ${widths.join(", ")}; ${notes.join("; ")}`;
 }
 const FOOTER_SWITCH_CASES = [
-  ["Compress Image (a tool page)", "/compress-image/"],
+  ["PNG to JPG (a tool page without the frame)", "/png-to-jpg/"],
   ["the 404 page", "/ci-smoke-missing-page/", true],
   ["Merge PDF (a frame page)", "/merge-pdf/"],
   ["/tools (a pinned page)", "/tools/"],
@@ -3517,7 +3870,7 @@ async function footerBarCheck(page, lang, path) {
 }
 const FOOTER_BAR_CASES = [
   ["the homepage", "/"],
-  ["Compress Image (a tool page)", "/compress-image/"],
+  ["PNG to JPG (a tool page without the frame)", "/png-to-jpg/"],
 ].map(([label, path]) => ({
   name: `Footer bottom bar layout (${label})`,
   page: path,
@@ -5756,6 +6109,8 @@ const CASES = [
   },
   ...FILE_NAME_CASES,
   ...FILE_NAME_IMAGE_CASES,
+  ...UPLOAD_FRAME_CASES,
+  ...BATCH3_FIX_CASES,
   ...FILE_NAME_ZIP_CASES,
   ...FILE_NAME_GEN_CASES,
   ...FILE_NAME_PR6_CASES,
@@ -7133,7 +7488,7 @@ const CASES = [
   {
     // Every page that hasn't adopted the shared stylesheet stays exactly as it was: no Inter request, no --o- tokens.
     name: "Pages without the shared stylesheet (no Inter, no tokens)",
-    page: "/compress-image/",
+    page: "/png-to-jpg/",
     vendor: [],
     async run(page, lang, ctl) {
       await page.waitForLoadState("networkidle");
@@ -7293,7 +7648,7 @@ const CASES = [
   {
     // Orisod 2.0 step 3: Lucide icons in the nav and the theme button's moon and sun (themeToggleCheck).
     name: "Site menu icons and theme button (Lucide)",
-    page: "/compress-image/",
+    page: "/png-to-jpg/",
     vendor: [],
     run: (page, lang) => themeToggleCheck(page, lang, { noJs: true }),
   },
@@ -8421,14 +8776,16 @@ const CASES = [
       await page.click("#cancelBtn");
       await page.waitForTimeout(800);
       const cancelled = { ...(await rbpState(page)), urls: await page.evaluate(() => window.__urls) };
-      const expectCancelled = (c) => expect(!c.pages.length && !c.progress && !c.actions && c.live === t.stopped && c.urls.made === c.urls.freed,
-        `after cancelling: ${c.pages.length} pages, progress ${c.progress}, live "${c.live}", preview URLs made ${c.urls.made}, freed ${c.urls.freed}`);
+      const expectCancelled = (c) => expect(!c.pages.length && !c.progress && !c.actions && c.live === t.stopped && c.urls.made === c.urls.freed &&
+        c.frame === "idle" && c.dropzoneShown && c.focus === "fileInput" && c.fileStatus === "",
+        `after cancelling: ${c.pages.length} pages, progress ${c.progress}, live "${c.live}", preview URLs made ${c.urls.made}, freed ${c.urls.freed}, frame ${c.frame}, focus ${c.focus}`);
       expectCancelled(cancelled);
       return `password and owner-only encryption refused with the message; a text file refused; the signed warning shown before any page; replace asks first ("${asked}"), dismissing keeps the PDF; ` +
-        `cancelling a 240-page PDF stops it, clears the list and frees all ${cancelled.urls.made} preview URLs; ` +
+        `cancelling a 240-page PDF stops it, clears the list, frees all ${cancelled.urls.made} preview URLs and goes back to the upload zone with focus on it; ` +
         [mustFail("the password message missing", () => expect(results.password.error === "x", "")),
           mustFail("a preview URL not freed", () => expectCancelled({ ...cancelled, urls: { ...cancelled.urls, freed: cancelled.urls.freed - 1 } })),
-          mustFail("pages left after cancelling", () => expectCancelled({ ...cancelled, pages: [{}] }))].join("; ");
+          mustFail("pages left after cancelling", () => expectCancelled({ ...cancelled, pages: [{}] })),
+          mustFail("focus left on the page after cancelling", () => expectCancelled({ ...cancelled, focus: "BODY" }))].join("; ");
     },
   },
   {
@@ -8445,7 +8802,8 @@ const CASES = [
       });
       const empty = await rbpState(page);
       const expectEmpty = (st, when) => expect(st.startOver === null && !st.pages.length && !st.actions && !st.signed && !st.progress && st.error === "" && st.live === "" &&
-        st.sensitivity === "conservative" && st.dropzone === empty.dropzone && st.saveNote === "", `${when}: ${JSON.stringify({ ...st, pages: st.pages.length })}`);
+        st.sensitivity === "conservative" && st.dropzone === empty.dropzone && st.saveNote === "" &&
+        st.frame === "idle" && st.dropzoneShown && st.fileStatus === "", `${when}: ${JSON.stringify({ ...st, pages: st.pages.length })}`);
       expect(empty.startOver === null, "Start over is shown before any PDF");
       // While checking a long PDF: Start over is there, and it stops the checking and empties the page.
       await page.selectOption("#sensitivity", "balanced");
@@ -8463,6 +8821,8 @@ const CASES = [
       await rbpLoad(page);
       await rbpDone(page);
       const fresh = await rbpState(page);
+      expect(fresh.frame === "active" && !fresh.dropzoneShown && fresh.focus === "sensitivity" && fresh.fileStatus.includes("report.pdf"),
+        `a loaded PDF: frame ${fresh.frame}, upload zone shown ${fresh.dropzoneShown}, focus on ${fresh.focus}, "${fresh.fileStatus}"`);
       await page.selectOption("#sensitivity", "aggressive");
       await page.click("#pageCheck1");
       await page.click("#pageCheck2");
@@ -8480,12 +8840,13 @@ const CASES = [
       await rbpLoad(page, "unsigned", "other.pdf");
       await rbpDone(page);
       const other = await rbpState(page);
-      expect(!other.signed && other.dropzone.includes("other.pdf") && !other.dropzone.includes("report.pdf"), `another file after Start over: signed ${other.signed}, "${other.dropzone}"`);
+      expect(!other.signed && other.fileStatus.includes("other.pdf") && !other.fileStatus.includes("report.pdf"), `another file after Start over: signed ${other.signed}, "${other.fileStatus}"`);
       return `Start over hidden with no PDF; there while checking (a real button, Save disabled until done); it stops the checking, empties the page, puts the sensitivity back to ${t.sens[0]}, ` +
-        `focuses the file picker and frees every preview URL; after manual choices and a sensitivity change, loading the same file again is identical to a fresh load; another file carries nothing over; ` +
+        `focuses the file picker and frees every preview URL; a loaded PDF turns the frame active with focus on the sensitivity; after manual choices and a sensitivity change, loading the same file again is identical to a fresh load; another file carries nothing over; ` +
         [mustFail("Start over shown with no PDF", () => expectEmpty({ ...after, startOver: t.startOver }, "test")),
           mustFail("the sensitivity not reset", () => expectEmpty({ ...after, sensitivity: "aggressive" }, "test")),
           mustFail("a page left after Start over", () => expectEmpty({ ...after, pages: [{}] }, "test")),
+          mustFail("the frame still active after Start over", () => expectEmpty({ ...after, frame: "active" }, "test")),
           mustFail("a manual choice surviving Start over", () => expectSame(fresh, { ...again, pages: again.pages.map((p, i) => (i === 0 ? { ...p, state: "manual-remove", checked: true } : p)) }))].join("; ");
     },
   },
@@ -8532,7 +8893,7 @@ const CASES = [
         return { visible, jsonld: graph.find((x) => x["@type"] === "FAQPage").mainEntity.map((x) => [x.name, x.acceptedAnswer.text]) };
       });
       expect(faq.visible.length === 6 && JSON.stringify(faq.visible) === JSON.stringify(faq.jsonld), "the FAQ differs from the FAQPage JSON-LD");
-      return `breadcrumb, H1, description, tool, How it works (3 steps, guide link under them) and 3 Related tools, Share this tool, one closed Help and details, footer last; ` +
+      return `breadcrumb, H1, description, the tool in the page frame, How it works (3 steps, guide link under them) and 4 Related tools tiles, Share this tool, one closed Help and details, footer last; ` +
         `the sensitivity select labelled and described; the page list a plain <ul>; the focused card has a 3px ring and Space marks it; no sideways scroll at 1280, 390 and 320px; works without JavaScript; FAQ equals the JSON-LD; ` +
         [mustFail("the share block after the collapsed block", () => expectRbpStructure({ ...s, inOrder: false }, lang)),
           mustFail("a fourth step", () => expectRbpStructure({ ...s, steps: [...s.steps, "x"] }, lang)),

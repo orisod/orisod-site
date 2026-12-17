@@ -132,13 +132,57 @@ const OPEN_STATES = [
   // message), and a generated code (its image named by its alt text).
   ...["/qr-code-generator/", "/es/qr-code-generator/"].flatMap((path) =>
     ["qr palette open", "qr hex invalid", "qr soft warning", "qr blocked", "qr generated"].map((open) => ({ path, open }))),
+  // Frame batch 3: the image upload tools in the page frame with a file open (the frame active), with a result (Rotate
+  // Image: a rotated preview), and a file refused (the error line, the frame idle). Remove Blank Pages' refused file too.
+  ...["compress-image", "resize-image", "rotate-image", "gif-to-jpg-png", "svg-to-png"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["upload loaded", "upload result", "upload error"].map((open) => ({ path, open }))),
+  ...["/remove-blank-pages/", "/es/remove-blank-pages/"].map((path) => ({ path, open: "upload error" })),
   // The footer's "Highlights" switch turned off (strip hidden, aria-checked="false"); a normal scan sees it on. One page
   // of each kind: the homepages, a tool page, a frame page, /tools, a post, and the 404 page in English and Spanish.
-  ...["/", "/es/", "/compress-image/", "/es/compress-image/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
+  ...["/", "/es/", "/png-to-jpg/", "/es/png-to-jpg/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
     "/blog/what-is-exif-data/", "/404.html", "/es/a11y-check-missing-page/"].map((path) => ({ path, open: "footer strip hidden" })),
 ];
+// Frame batch 3: a small picture for each upload tool (made in the page: a PNG, the 16 x 12 GIF and SVG of the smoke
+// fixtures), and the button that makes its result.
+const UPLOAD_GIF = "R0lGODdhEAAMAIEAAP///wAAAAAAAAAAACwAAAAAEAAMAAAILQADCBwoEIDBgwYJEkSIUOFAhgcdFoQIQGIAihUlYrS4USNFjh89QgQ5UiTDgAA7";
+const UPLOAD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="12"><rect width="8" height="12"/></svg>';
+async function uploadFile(page) {
+  if (page.url().includes("gif-to-jpg-png")) return { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") };
+  if (page.url().includes("svg-to-png")) return { name: "check.svg", mimeType: "image/svg+xml", buffer: Buffer.from(UPLOAD_SVG) };
+  const b64 = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 120; c.height = 90;
+    const x = c.getContext("2d");
+    x.fillStyle = "#2563eb"; x.fillRect(0, 0, 60, 90);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  return { name: "check.png", mimeType: "image/png", buffer: Buffer.from(b64, "base64") };
+}
+const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeBtn", "gif-to-jpg-png": "#convertBtn", "svg-to-png": "#convertBtn" };
+
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
+  "upload loaded": async (page) => {
+    await page.setInputFiles("#fileInput", await uploadFile(page));
+    await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 15000 });
+    return "#startOverBtn";
+  },
+  "upload result": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    const slug = Object.keys(UPLOAD_RUN).find((s) => page.url().includes(s));
+    if (!slug) {
+      await page.click("#rotateRightBtn");
+      return "#previewImg[src]";
+    }
+    await page.click(UPLOAD_RUN[slug]);
+    await page.locator("#result a[download]").waitFor({ timeout: 15000 });
+    return "#result a[download]";
+  },
+  "upload error": async (page) => {
+    await page.setInputFiles("#fileInput", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a picture") });
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent.trim() !== "", null, { timeout: 15000 });
+    return "#errorMsg";
+  },
   // The switch clicked, the strip collapsed; the stored choice is removed again at once, so the other scans in this
   // browser context still load with the strip shown.
   "footer strip hidden": async (page) => {
