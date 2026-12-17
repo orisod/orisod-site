@@ -802,7 +802,6 @@ const resultEl = document.getElementById('result');
 
 let currentFile = null;
 let currentImg = null;
-let currentOrientation = 1;
 
 fileInput.addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -830,7 +829,6 @@ async function loadFile(file) {
   // past its end throws. Treat that as "no metadata found" rather than crash.
   let metadata = null;
   try { metadata = parseExif(arrayBuffer); } catch (e) {}
-  currentOrientation = (metadata && metadata.orientation) || 1;
   showMetadata(metadata);
 
   const reader = new FileReader();
@@ -888,13 +886,12 @@ removeBtn.addEventListener('click', () => {
   errorMsg.textContent = '';
 
   try {
-    const swapDims = currentOrientation >= 5 && currentOrientation <= 8;
+    // The browser has already applied the EXIF orientation tag when it decoded the image: naturalWidth and
+    // naturalHeight are the size as shown and drawImage draws it upright. Applying the tag again turned photos sideways.
     const canvas = document.createElement('canvas');
-    canvas.width = swapDims ? currentImg.naturalHeight : currentImg.naturalWidth;
-    canvas.height = swapDims ? currentImg.naturalWidth : currentImg.naturalHeight;
+    canvas.width = currentImg.naturalWidth;
+    canvas.height = currentImg.naturalHeight;
     const ctx = canvas.getContext('2d');
-
-    applyOrientationTransform(ctx, currentOrientation, currentImg.naturalWidth, currentImg.naturalHeight);
     ctx.drawImage(currentImg, 0, 0);
 
     const isJpeg = /jpe?g$/i.test(currentFile.type) || /\.jpe?g$/i.test(currentFile.name);
@@ -931,20 +928,6 @@ removeBtn.addEventListener('click', () => {
     errorMsg.textContent = 'Something went wrong processing this image: ' + err.message;
   }
 });
-
-// Applies the canvas transform needed to correct for a given EXIF orientation value (1-8).
-function applyOrientationTransform(ctx, orientation, width, height) {
-  switch (orientation) {
-    case 2: ctx.transform(-1, 0, 0, 1, width, 0); break;
-    case 3: ctx.transform(-1, 0, 0, -1, width, height); break;
-    case 4: ctx.transform(1, 0, 0, -1, 0, height); break;
-    case 5: ctx.transform(0, 1, 1, 0, 0, 0); break;
-    case 6: ctx.transform(0, 1, -1, 0, height, 0); break;
-    case 7: ctx.transform(0, -1, -1, 0, height, width); break;
-    case 8: ctx.transform(0, -1, 1, 0, 0, width); break;
-    default: break; // orientation 1 (or unknown) needs no transform
-  }
-}
 
 // Minimal EXIF parser — reads JPEG APP1 segment for common tags.
 function parseExif(arrayBuffer) {

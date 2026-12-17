@@ -5210,6 +5210,125 @@ const COMPACT_TOOL_CASES = [
     },
   },
 ];
+// EXIF Remover keeps photos upright. A camera stores a turned photo as taken and records how to show it in the EXIF
+// orientation tag (1 to 8, with 2, 4, 5 and 7 mirrored); the browser already applies the tag when it decodes an <img>,
+// so the tool must draw what the browser shows and must not apply the tag a second time. Each fixture is one 80 x 48 JPEG
+// stored with a red block in its top-left corner and a blue block in its top-right corner, tagged 1 to 8, plus one with
+// no EXIF at all. EXIF_SHOWN is where the two blocks end up once the tag is applied (computed from the EXIF definition of
+// each value, not read from a browser), and the case checks the page's <img> and the downloaded copy against it, and that
+// the copy carries no EXIF segment, no thumbnail and none of the fixture's text.
+const EXIF_W = 80, EXIF_H = 48;
+const EXIF_SHOWN = {
+  0: { w: EXIF_W, h: EXIF_H, red: "TL", blue: "TR" },
+  1: { w: EXIF_W, h: EXIF_H, red: "TL", blue: "TR" },
+  2: { w: EXIF_W, h: EXIF_H, red: "TR", blue: "TL" },
+  3: { w: EXIF_W, h: EXIF_H, red: "BR", blue: "BL" },
+  4: { w: EXIF_W, h: EXIF_H, red: "BL", blue: "BR" },
+  5: { w: EXIF_H, h: EXIF_W, red: "TL", blue: "BL" },
+  6: { w: EXIF_H, h: EXIF_W, red: "TR", blue: "BR" },
+  7: { w: EXIF_H, h: EXIF_W, red: "BR", blue: "TR" },
+  8: { w: EXIF_H, h: EXIF_W, red: "BL", blue: "TL" },
+};
+// An APP1 Exif segment (little-endian TIFF) with IFD0 holding Make "TestCam" and, unless orientation is 0, the
+// orientation tag.
+function exifSegment(orientation) {
+  const entries = [[0x010f, 2, 8, "make"], ...(orientation ? [[0x0112, 3, 1, orientation]] : [])];
+  const ifdSize = 2 + entries.length * 12 + 4;
+  const tiff = Buffer.alloc(8 + ifdSize + 8);
+  tiff.write("II", 0, "latin1"); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
+  tiff.writeUInt16LE(entries.length, 8);
+  entries.forEach(([tag, type, count, value], i) => {
+    const at = 10 + i * 12;
+    tiff.writeUInt16LE(tag, at); tiff.writeUInt16LE(type, at + 2); tiff.writeUInt32LE(count, at + 4);
+    if (value === "make") { tiff.writeUInt32LE(8 + ifdSize, at + 8); tiff.write("TestCam\0", 8 + ifdSize, "latin1"); }
+    else tiff.writeUInt16LE(value, at + 8);
+  });
+  const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const head = Buffer.from([0xff, 0xe1, 0, 0]);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([head, body]);
+}
+async function exifFixture(page, orientation) {
+  const b64 = await page.evaluate(([w, h]) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#f00"; ctx.fillRect(0, 0, 16, 16);
+    ctx.fillStyle = "#00f"; ctx.fillRect(w - 16, 0, 16, 16);
+    return c.toDataURL("image/jpeg", 0.95).split(",")[1];
+  }, [EXIF_W, EXIF_H]);
+  const jpeg = Buffer.from(b64, "base64");
+  if (!orientation) return jpeg;
+  // After SOI and the APP0 (JFIF) segment if there is one.
+  const at = jpeg[3] === 0xe0 ? 4 + jpeg.readUInt16BE(4) : 2;
+  return Buffer.concat([jpeg.subarray(0, at), exifSegment(orientation), jpeg.subarray(at)]);
+}
+// The APPn segments of a JPEG (marker bytes), and whether a second SOI (an embedded thumbnail) appears after the first.
+function jpegAppSegments(buf) {
+  const apps = [];
+  for (let i = 2; i + 4 <= buf.length && buf[i] === 0xff;) {
+    const m = buf[i + 1];
+    if (m === 0xda) break;
+    if (m >= 0xe0 && m <= 0xef) apps.push(m.toString(16));
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return { apps, thumbnail: buf.indexOf(Buffer.from([0xff, 0xd8, 0xff]), 2) > -1 };
+}
+// Size and the colour at each corner (8 px in) of an image, from a data or blob address: red, blue, white or other.
+function exifCorners(page, src) {
+  return page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const name = ([r, g, b]) => (r > 200 && g < 80 && b < 80 ? "red" : b > 200 && r < 80 && g < 80 ? "blue" : r > 200 && g > 200 && b > 200 ? "white" : `rgb(${r},${g},${b})`);
+    const at = (x, y) => name(ctx.getImageData(x, y, 1, 1).data);
+    return { w, h, TL: at(8, 8), TR: at(w - 9, 8), BL: at(8, h - 9), BR: at(w - 9, h - 9) };
+  }, src);
+}
+function exifMatches(got, want) {
+  const corners = { TL: "white", TR: "white", BL: "white", BR: "white", [want.red]: "red", [want.blue]: "blue" };
+  return got.w === want.w && got.h === want.h && ["TL", "TR", "BL", "BR"].every((k) => got[k] === corners[k]);
+}
+const EXIF_ORIENTATION_CASE = {
+  name: "EXIF Remover keeps photos upright",
+  page: "/exif-remover/",
+  vendor: [],
+  async run(page) {
+    const rows = [], segments = new Set();
+    for (const o of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+      const want = EXIF_SHOWN[o];
+      const input = await exifFixture(page, o);
+      const shown = await exifCorners(page, "data:image/jpeg;base64," + input.toString("base64"));
+      expect(exifMatches(shown, want), `orientation ${o}: the browser shows the input as ${JSON.stringify(shown)}, expected ${JSON.stringify(want)}`);
+      await page.evaluate(() => { document.getElementById("result").innerHTML = ""; });
+      await page.setInputFiles("#fileInput", { name: `turned-${o}.jpg`, mimeType: "image/jpeg", buffer: input });
+      await page.locator("#removeBtn:not([disabled])").waitFor({ timeout: 10000 });
+      await page.click("#removeBtn");
+      const link = page.locator("#result a[download]");
+      await link.waitFor({ timeout: 10000 });
+      const href = await link.getAttribute("href");
+      const out = Buffer.from(await page.evaluate(async (u) => [...new Uint8Array(await (await fetch(u)).arrayBuffer())], href));
+      const got = await exifCorners(page, href);
+      expect(exifMatches(got, want), `orientation ${o}: the clean copy is ${JSON.stringify(got)}, expected ${JSON.stringify(want)} (as the browser shows the input)`);
+      const seg = jpegAppSegments(out);
+      expect(out[0] === 0xff && out[1] === 0xd8, `orientation ${o}: the clean copy isn't a JPEG`);
+      // APP0 is the JFIF header and APP2 the colour profile the browser's encoder writes; APP1 would be EXIF or XMP.
+      expect(!seg.apps.some((m) => m !== "e0" && m !== "e2") && !seg.thumbnail && out.indexOf("Exif") < 0 && out.indexOf("TestCam") < 0 && out.indexOf("http://ns.adobe.com/xap") < 0,
+        `orientation ${o}: the clean copy still carries metadata: segments ${seg.apps.join(",")}, thumbnail ${seg.thumbnail}`);
+      segments.add(seg.apps.join("+"));
+      rows.push(`${o || "none"}: ${got.w}x${got.h} red ${want.red} blue ${want.blue}`);
+    }
+    return `each turned photo (tag 1 to 8, and no EXIF) comes out as the browser shows it, with APP segments ${[...segments].join(" / ")} only (no EXIF or XMP, no thumbnail): ` +
+      rows.join("; ") + "; " + mustFail("a copy turned twice", () => expect(exifMatches({ ...EXIF_SHOWN[6], w: EXIF_W, h: EXIF_H, TL: "white", TR: "white", BL: "white", BR: "white" }, EXIF_SHOWN[6]), "x"));
+  },
+};
+
 const CASES = [
   {
     name: "spark-md5",
@@ -6111,6 +6230,7 @@ const CASES = [
   ...FILE_NAME_IMAGE_CASES,
   ...UPLOAD_FRAME_CASES,
   ...BATCH3_FIX_CASES,
+  EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
   ...FILE_NAME_GEN_CASES,
   ...FILE_NAME_PR6_CASES,
