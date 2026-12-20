@@ -20,3 +20,9 @@ jobs:
 
       - name: Check check_filename.py still catches broken copies and names
         run: python3 scripts/test_check_filename.py
+
+      - name: Check the image output format helper copies and the pages that use them
+        run: python3 scripts/check_format.py
+
+      - name: Check check_format.py and sync_format.py still catch broken copies and pages
+        run: python3 scripts/test_check_format.py
