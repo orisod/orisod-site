@@ -137,6 +137,15 @@ const OPEN_STATES = [
   ...["compress-image", "resize-image", "rotate-image", "gif-to-jpg-png", "svg-to-png"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", "upload result", "upload error"].map((open) => ({ path, open }))),
   ...["/remove-blank-pages/", "/es/remove-blank-pages/"].map((path) => ({ path, open: "upload error" })),
+  // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
+  // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
+  // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
+  // an editor's PNG note and a converter's error.
+  ...["rotate-image", "resize-image"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`]).flatMap((path) => ["format jpg note", "format saving"].map((open) => ({ path, open }))),
+  ...["/crop-image/", "/es/crop-image/", "/exif-remover/", "/es/exif-remover/"].map((path) => ({ path, open: "format gif note" })),
+  ...["/compress-image/", "/es/compress-image/"].map((path) => ({ path, open: "format compress note" })),
+  ...["/watermark-adder/", "/es/watermark-adder/"].map((path) => ({ path, open: "format no webp" })),
+  ...["/png-to-webp/", "/es/png-to-webp/"].map((path) => ({ path, open: "format webp error" })),
   // The footer's "Highlights" switch turned off (strip hidden, aria-checked="false"); a normal scan sees it on. One page
   // of each kind: the homepages, a tool page, a frame page, /tools, a post, and the 404 page in English and Spanish.
   ...["/", "/es/", "/png-to-jpg/", "/es/png-to-jpg/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
@@ -158,6 +167,11 @@ async function uploadFile(page) {
   });
   return { name: "check.png", mimeType: "image/png", buffer: Buffer.from(b64, "base64") };
 }
+const fakeNoWebp = (page) => page.evaluate(() => {
+  const p = HTMLCanvasElement.prototype, blob = p.toBlob, url = p.toDataURL;
+  p.toBlob = function (cb, type, q) { return blob.call(this, cb, type === "image/webp" ? "image/png" : type, q); };
+  p.toDataURL = function (type, q) { return url.call(this, type === "image/webp" ? "image/png" : type, q); };
+});
 const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeBtn", "gif-to-jpg-png": "#convertBtn", "svg-to-png": "#convertBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
@@ -180,6 +194,45 @@ const TOOL_STATES = {
   },
   "upload error": async (page) => {
     await page.setInputFiles("#fileInput", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a picture") });
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent.trim() !== "", null, { timeout: 15000 });
+    return "#errorMsg";
+  },
+  "format jpg note": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    await page.selectOption("#formatSelect", "jpg");
+    await page.waitForFunction(() => document.querySelector("#formatNote p"), null, { timeout: 5000 });
+    return "#formatNote p";
+  },
+  // Writing is held until the scan is done, so the waiting line stays.
+  "format saving": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    await page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = function () {}; });
+    await page.click(page.url().includes("resize-image") ? "#resizeBtn" : "#downloadBtn");
+    await page.waitForFunction(() => document.getElementById("saveStatus").textContent !== "", null, { timeout: 5000 });
+    return "#saveStatus";
+  },
+  "format gif note": async (page) => {
+    await page.setInputFiles("#fileInput", { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") });
+    await page.waitForFunction(() => document.querySelector("#formatNote p"), null, { timeout: 15000 });
+    return "#formatNote p";
+  },
+  "format compress note": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    await page.waitForFunction(() => document.querySelector("#formatNote p"), null, { timeout: 5000 });
+    return "#formatNote p";
+  },
+  // Every way to write an image answers a WEBP request with a PNG, as in a browser that can't write WEBP.
+  "format no webp": async (page) => {
+    const webp = await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 40; c.height = 30; return c.toDataURL("image/webp").split(",")[1]; });
+    await fakeNoWebp(page);
+    await page.setInputFiles("#fileInput", { name: "check.webp", mimeType: "image/webp", buffer: Buffer.from(webp, "base64") });
+    await page.waitForFunction(() => document.querySelector("#formatNote p"), null, { timeout: 15000 });
+    return "#formatNote p";
+  },
+  "format webp error": async (page) => {
+    await fakeNoWebp(page);
+    await page.setInputFiles("#fileInput", await uploadFile(page));
+    await page.click("#convertBtn");
     await page.waitForFunction(() => document.getElementById("errorMsg").textContent.trim() !== "", null, { timeout: 15000 });
     return "#errorMsg";
   },
@@ -476,7 +529,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`OK: all ${results.length} pages passed axe-core in dark and light themes (${AXE_TAGS.join(", ")}), including ${OPEN_STATES.length} scans with the nav menu, search box or a category flyout open, or a tool state shown (the WhatsApp link generator's collapsed block, country list, filled form, emoji picker on each category, Share this tool list, tooltip and lit state, and generated QR code; Remove Blank Pages with pages checked, with nothing to save, its block and its share list; Merge PDF with files loaded, its block and its share list; the Hebrew calendar generator's share list; a Related tools tilt card hovered and focused on the four frame pages; the Contact form with its errors and email row shown; the footer's Highlights switch off on 10 pages); every error line is announced (role="alert").`);
+  console.log(`OK: all ${results.length} pages passed axe-core in dark and light themes (${AXE_TAGS.join(", ")}), including ${OPEN_STATES.length} scans with the nav menu, search box or a category flyout open, or a tool state shown (the WhatsApp link generator's collapsed block, country list, filled form, emoji picker on each category, Share this tool list, tooltip and lit state, and generated QR code; Remove Blank Pages with pages checked, with nothing to save, its block and its share list; Merge PDF with files loaded, its block and its share list; the Hebrew calendar generator's share list; a Related tools tilt card hovered and focused on the four frame pages; the Contact form with its errors and email row shown; the footer's Highlights switch off on 10 pages; the image output format menu, notes, waiting line and WEBP error); every error line is announced (role="alert").`);
   process.exit(0);
 }
 
