@@ -7,10 +7,11 @@
  * locally too after adding or updating a library in assets/vendor, or after
  * changing how a page loads one:
  *
- *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|rest] [case name ...]
+ *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|rest] [case name ...]
  *
  * --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
- * ("Page frame (every frame page) ..."), --group rest the others (CI runs them as three parallel jobs).
+ * ("Page frame (every frame page) ..."), --group image-formats only the image output format cases (FORMAT_CASES), --group
+ * rest the others (CI runs them as four parallel jobs).
  *
  * How it works: a headless Chromium loads each tool page as https://orisod.com/...,
  * and every orisod.com request is answered from the local files, so root-absolute
@@ -3216,6 +3217,8 @@ const FORMAT_OTHER_CASES = [
     },
   },
 ];
+// Run as their own CI job (--group image-formats), so they don't add to the smoke job's time.
+const FORMAT_CASES = [...FORMAT_EDITOR_CASES, ...FORMAT_MENU_CASES, ...FORMAT_OTHER_CASES];
 const FILE_NAME_IMAGE_CASES = [...IMAGE_EDITORS, ...IMAGE_CONVERTERS].map((row) => ({
   name: `Download file names (${row.tool})`,
   page: `/${row.tool}/`,
@@ -6572,9 +6575,7 @@ const CASES = [
   ...FILE_NAME_IMAGE_CASES,
   ...UPLOAD_FRAME_CASES,
   ...BATCH3_FIX_CASES,
-  ...FORMAT_EDITOR_CASES,
-  ...FORMAT_MENU_CASES,
-  ...FORMAT_OTHER_CASES,
+  ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
   ...FILE_NAME_GEN_CASES,
@@ -9836,16 +9837,17 @@ async function runCase(browser, c, lang) {
 }
 
 // --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
-// (FRAME_CASE_PREFIX, one per page in assets/frame/pages.json) and --group rest every other case: CI runs the three
-// groups as parallel jobs (check-smoke.yml). With none, every case runs; case names narrow it further.
+// (FRAME_CASE_PREFIX, one per page in assets/frame/pages.json), --group image-formats only the image output format
+// cases (FORMAT_CASES) and --group rest every other case: CI runs the four groups as parallel jobs (check-smoke.yml). With none, every case runs; case names narrow it further.
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-const GROUPS = ["file-names", "frame", "rest"];
+const GROUPS = ["file-names", "frame", "image-formats", "rest"];
 if (group !== null && !GROUPS.includes(group)) {
   console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
 }
-const groupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame" : "rest");
+const groupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
+  : FORMAT_CASES.includes(c) ? "image-formats" : "rest");
 const pool = group ? CASES.filter((c) => groupOf(c) === group) : CASES;
 const only = process.argv.slice(2);
 const cases = only.length ? pool.filter((c) => only.includes(c.name)) : pool;
