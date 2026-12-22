@@ -3280,6 +3280,174 @@ const PDF_READER_CASES = [
       mustFail("the frame left active", () => expect({ ...after, frame: "active" }.frame === "idle", "x"));
   },
 }));
+// Frame batch 9: Flatten PDF, Edit PDF Metadata, Repair PDF, Extract PDF Text, Add Page Numbers and PDF Header & Footer
+// in the frame (see .claude/docs/frame.md, "One PDF in, Batch 9"). None has a verb: each zone shows the idle upload icon.
+const B9_STATE = () => {
+  const $ = (id) => document.getElementById(id), d = document.documentElement;
+  const shown = (el) => !!el && el.getClientRects().length > 0;
+  const a = document.activeElement;
+  return {
+    frame: $("toolFrame").dataset.state, zone: shown($("dropzone")), error: $("errorMsg").textContent,
+    status: $("fileStatus").textContent,
+    result: $("result") ? $("result").children.length : null,
+    link: $("result") && $("result").querySelector("a[download]") ? $("result").querySelector("a[download]").className : null,
+    info: $("infoMsg") ? $("infoMsg").textContent : null,
+    progress: $("progressMsg") ? $("progressMsg").textContent : null,
+    text: $("textArea") ? $("textArea").value : null,
+    output: $("textOutput") ? shown($("textOutput")) : null,
+    focus: a ? a.id || (a.dataset && a.dataset.pos ? "pos:" + a.dataset.pos : a.tagName) : null,
+    overflow: d.scrollWidth - d.clientWidth,
+  };
+};
+const b9At390 = async (page) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(150);
+  const o = (await page.evaluate(B9_STATE)).overflow;
+  await page.setViewportSize(size);
+  return o;
+};
+const B9_PDF = () => ({ name: "doc.pdf", mimeType: "application/pdf", buffer: fixturePdf("Fixture", ["page 1", "page 2"]) });
+const b9Load = async (page, file) => {
+  await page.setInputFiles("#fileInput", file || B9_PDF());
+  await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+  return page.evaluate(B9_STATE);
+};
+const b9Result = async (page, button) => {
+  await page.click(button);
+  await page.locator("#result a[download]").waitFor({ timeout: 30000 });
+  return page.evaluate(B9_STATE);
+};
+// What each tool's Start over must put back, read from the page.
+const B9_DEFAULTS = {
+  "edit-pdf-metadata": () => ["titleField", "authorField", "subjectField", "keywordsField"].every((id) => document.getElementById(id).value === ""),
+  "repair-pdf": () => { const b = document.getElementById("repairBtn"); return b.hidden && b.className === "o-btn o-btn-primary" && !b.disabled && document.getElementById("diagnosis").textContent === ""; },
+  "extract-pdf-text": () => document.getElementById("textArea").value === "" && document.getElementById("pageCount").textContent === "" &&
+    !!document.querySelector('#copyBtn svg[data-lucide="copy"]'),
+  "add-page-numbers": () => {
+    const on = [...document.querySelectorAll(".position-btn")].filter((b) => b.classList.contains("active") && b.getAttribute("aria-pressed") === "true");
+    return on.length === 1 && on[0].dataset.pos === "bottom-center" && document.querySelectorAll('.position-btn[aria-pressed="true"]').length === 1 &&
+      document.getElementById("startNumberInput").value === "1";
+  },
+  "pdf-header-footer": () => {
+    const $ = (id) => document.getElementById(id);
+    const centred = [...document.querySelectorAll(".align-btn.active")].map((b) => b.dataset.align).join();
+    return !$("headerEnable").checked && $("headerBody").inert && $("headerBody").classList.contains("disabled") && $("headerText").value === "" &&
+      $("footerEnable").checked && !$("footerBody").inert && $("footerText").value === $("footerText").defaultValue &&
+      centred === "center,center" && $("fontSizeInput").value === "10";
+  },
+};
+const B9_TOOLS = {
+  "flatten-pdf": { focus: "startOverBtn", vendor: [PDFLIB] },
+  "edit-pdf-metadata": { focus: "titleField", button: "#saveBtn", vendor: [PDFLIB],
+    settings: (page) => page.fill("#titleField", "Report"), change: (page) => page.fill("#authorField", "Ana") },
+  "repair-pdf": { focus: "repairBtn", button: "#repairBtn", vendor: [PDFLIB, PDFJS, PDFJS_WORKER] },
+  "extract-pdf-text": { focus: "extractBtn", vendor: [PDFJS, PDFJS_WORKER] },
+  "add-page-numbers": { focus: "pos:bottom-center", button: "#addNumbersBtn", vendor: [PDFLIB],
+    change: (page) => page.click('.position-btn[data-pos="top-left"]'), settings: (page) => page.fill("#startNumberInput", "5") },
+  "pdf-header-footer": { focus: "headerEnable", button: "#applyBtn", vendor: [PDFLIB],
+    change: (page) => page.click('.align-btn[data-target="footer"][data-align="left"]'),
+    settings: async (page) => { await page.check("#headerEnable"); await page.fill("#headerText", "Draft"); await page.fill("#fontSizeInput", "14"); } },
+};
+const PDF_ONE_CASES = Object.entries(B9_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 9 PDF tool (${slug})`,
+  page: `/${slug}/`,
+  vendor: tool.vendor,
+  async run(page, lang) {
+    const out = [];
+    const idle = await page.evaluate(B9_STATE);
+    expect(idle.frame === "idle" && idle.zone && idle.error === "" && idle.status === "", `on a fresh page: ${JSON.stringify(idle)}`);
+    expect(await page.locator('#dropzone svg[data-lucide="upload"]').count() === 1 && await page.locator("#dropzone .o-v-vs").count() === 0,
+      "the upload zone doesn't show the idle upload icon alone");
+    expect(await page.locator("#startOverBtn").textContent() === FRAME_STRINGS[lang].start_over &&
+      await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost", "Start over isn't the ghost o-btn");
+    const widths = { idle: await b9At390(page) };
+    // A file of the wrong kind on the empty tool: the message, still idle.
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    const refused = await page.evaluate(B9_STATE);
+    expect(refused.frame === "idle" && refused.zone && refused.error !== "", `a text file on the empty tool: ${JSON.stringify(refused)}`);
+    const flatten = slug === "flatten-pdf";
+    const file = flatten ? { name: "form.pdf", mimeType: "application/pdf", buffer: await formPdf(page) } : B9_PDF();
+    const active = await b9Load(page, file);
+    if (flatten) await page.locator("#result a[download]").waitFor({ timeout: 30000 });
+    const loaded = await page.evaluate(B9_STATE);
+    expect(loaded.frame === "active" && !loaded.zone && loaded.focus === tool.focus && loaded.error === "" && loaded.status.includes(file.name) && !/[✅📄]/.test(loaded.status),
+      `once the PDF opens: ${JSON.stringify(loaded)}`);
+    out.push(`a text file left it idle ("${refused.error}"); the PDF opened the frame ("${loaded.status}", focus on ${loaded.focus})`);
+    widths.active = await b9At390(page);
+    if (slug === "repair-pdf") {
+      const cls = await page.locator("#repairBtn").getAttribute("class");
+      expect(cls === "o-btn o-btn-secondary" && await page.locator("#repairBtn").isVisible(), `a clean PDF's repair button is "${cls}"`);
+    }
+    if (tool.settings) await tool.settings(page);
+    let done;
+    if (slug === "extract-pdf-text") {
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => document.getElementById("textArea").value.includes("Fixture page 2"), null, { timeout: 30000 });
+      done = await page.evaluate(B9_STATE);
+      expect(done.output && done.focus === "extractBtn", `after extracting: ${JSON.stringify(done)}`);
+      for (const [id, icon] of [["copyBtn", "copy"], ["downloadBtn", "download"]]) {
+        const b = page.locator(`#${id}`);
+        expect(await b.getAttribute("class") === "o-btn o-btn-secondary" && await b.getAttribute("type") === "button" &&
+          await b.locator(`svg[data-lucide="${icon}"]`).count() === 1 && !/[📋⬇]/.test(await b.textContent()), `#${id} isn't a secondary o-btn with the ${icon} icon`);
+      }
+      const saved = await savedFrom(page, () => page.click("#downloadBtn"));
+      expect(saved.bytes.toString("utf-8").includes("Fixture page 1"), `${saved.name} lacks the text`);
+      out.push(`extracted both pages; Copy and Download carry their icons; ${saved.name} saved`);
+    } else {
+      done = flatten ? loaded : await b9Result(page, tool.button);
+      expect(done.link === "o-btn o-btn-primary", `the download link is "${done.link}"`);
+      // The button disabled itself while it saved; it has focus again once the result shows.
+      if (tool.button) expect(done.focus === tool.button.slice(1), `focus after saving is on ${done.focus}`);
+      const pdf = await savedFrom(page, () => page.click("#result a[download]"));
+      expect(pdf.bytes.subarray(0, 5).toString() === "%PDF-", `${pdf.name} isn't a PDF`);
+      if (slug === "add-page-numbers") expect(/\n5\n/.test("\n" + pdfText(pdf.bytes)) && /\n6\n/.test(pdfText(pdf.bytes)), `${pdf.name} isn't numbered from 5`);
+      if (slug === "pdf-header-footer") expect(pdfText(pdf.bytes).includes("Draft"), `${pdf.name} has no "Draft" header`);
+      out.push(`${pdf.name} saved from an o-btn link`);
+      widths.result = await b9At390(page);
+      if (tool.change) {
+        await tool.change(page);
+        const changed = await page.evaluate(B9_STATE);
+        expect(changed.result === 0 && changed.link === null, `a changed setting left the result: ${JSON.stringify(changed)}`);
+        out.push("a changed setting dropped the result");
+      }
+    }
+    // Start over: the empty tool again, every setting back, focus on the file picker.
+    await page.click("#startOverBtn");
+    const after = await page.evaluate(B9_STATE);
+    const defaults = B9_DEFAULTS[slug] ? await page.evaluate(B9_DEFAULTS[slug]) : true;
+    expect(after.frame === "idle" && after.zone && after.status === "" && (after.result === null || after.result === 0) && after.error === "" &&
+      after.focus === "fileInput" && (after.text === null || after.text === "") && defaults, `after Start over: ${JSON.stringify(after)}, defaults ${defaults}`);
+    widths.after = await b9At390(page);
+    out.push("Start over emptied the tool and put its settings back with focus on the file picker");
+    // A text file after a good PDF clears it and shows the message.
+    await b9Load(page, file);
+    if (flatten) await page.locator("#result a[download]").waitFor({ timeout: 30000 });
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent !== "", null, { timeout: 10000 });
+    const second = await page.evaluate(B9_STATE);
+    expect(second.frame === "idle" && second.status === "" && (second.result === null || second.result === 0), `a text file after a good PDF: ${JSON.stringify(second)}`);
+    out.push("a text file after a good PDF cleared it");
+    if (flatten) {
+      // A PDF without form fields: the frame stays open on the tool's note, with Start over.
+      await b9Load(page, B9_PDF());
+      await page.waitForFunction(() => document.getElementById("infoMsg").textContent !== "", null, { timeout: 30000 });
+      const note = await page.evaluate(B9_STATE);
+      expect(note.frame === "active" && note.result === 0 && note.focus === "startOverBtn", `a PDF without fields: ${JSON.stringify(note)}`);
+      out.push(`a PDF without fields kept the frame open with "${note.info}"`);
+    }
+    if (slug === "repair-pdf") {
+      // A file too damaged to parse: the diagnosis, no repair button, focus on Start over.
+      const junk = await b9Load(page, { name: "junk.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf at all") });
+      const hidden = await page.locator("#repairBtn").isHidden();
+      expect(hidden && junk.focus === "startOverBtn", `a damaged file: ${JSON.stringify(junk)}, repair hidden ${hidden}`);
+      out.push("a file too damaged to parse showed its diagnosis with focus on Start over");
+    }
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll at 390 px: ${JSON.stringify(widths)}`);
+    out.push("0 px sideways at 390 px");
+    return out.join("; ") + "; " + mustFail("the frame left active after Start over", () => expect({ ...after, frame: "active" }.frame === "idle", "x"));
+  },
+}));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -7195,6 +7363,7 @@ const CASES = [
   ...EDITOR7_FRAME_CASES,
   ...PDF_BUILDER_CASES,
   ...PDF_READER_CASES,
+  ...PDF_ONE_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -10461,7 +10630,7 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
 const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];
