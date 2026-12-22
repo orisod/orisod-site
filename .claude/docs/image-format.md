@@ -22,16 +22,17 @@ Added on `orisod-2` in the "output formats" PR 1 (2026-12-20). Owner rule: **an 
 - **Saving is asynchronous.** While a file is written the waiting line shows "Processing..." / "Procesando..." (the existing string of PDF Color Filters' button), as a polite status. A second click while saving does nothing (the button isn't disabled, so it keeps the focus). A save is dropped, with nothing downloaded or shown, when Start over, a new file, a changed setting that removes the result (Resize, Compress) or a refused file comes first. Results shown on the page (Resize, Compress, EXIF Remover) use object addresses, released when replaced, outdated or cleared; a direct download's address is released 10 seconds after its click.
 - WEBP converters (PNG and JPG to WEBP) call `orisodCanWriteWebp()` once before the loop: where WEBP can't be written they show "This browser can't save images as WEBP. Try another browser." in `#errorMsg` and make no rows and no Download All. A file that fails otherwise (broken, or over 16,383 px) gives "Could not convert NAME." / "No se pudo convertir NAME.". Their quality slider (default 80) stays.
 
-## The Format menu (Rotate and Resize Image only, for now)
+## The Format menu (Rotate, Resize, Crop, Social Media Crop and Add Border)
 
 - `<label for="formatSelect">Format</label>` and `<select id="formatSelect" aria-describedby="formatNote">` in its own row above the `.action-row`, the notes right under it. Options: `auto` (first), JPG, PNG, WEBP (left out where WEBP can't be written). The first option reads "Same as original" when the original can be written, otherwise "Automatic (PNG)" or "Automatic (JPG)" (what `auto` gives).
 - Changing it: Resize drops its result; Rotate redraws its preview (on white when JPG). Focus stays on the menu. Rotate's Reset keeps it (it isn't a rotation). Start over and a refused file put it back to the first option and clear the notes. After a load, focus still goes to Rotate left / the width field.
-- On pages without the menu the notes sit just above the `.note` line (EXIF Remover: under its button).
+- Crop Image, Social Media Crop and Add Border to Image got it in frame batch 6 (2026-12-22, stacked PR), with the same row, notes and rules; nothing to drop when it changes (they download straight away), and focus after a load goes to the menu on Crop and Social Media Crop (their picture is chosen with the mouse) and to the width slider on Add Border, whose first option reads "Automatic (PNG)" while the corner radius is above 0.
+- On pages without the menu the notes sit just above the `.note` line (EXIF Remover: under its button; Round Image Corners: above its note).
 
 ## Pending (later PRs)
 
 - PR 2: the visible "Format" labels on the AVIF, BMP and GIF converters and Collage Maker.
-- The menu on the six editors outside the frame (Crop, Social Media Crop, Image Color Filters, Watermark Adder, Blur Area Tool, Add Border), as they move into the frame. For Add Border, the first option will read "Automatic (PNG)" while the radius is above 0.
+- The menu on the three editors still outside the frame (Image Color Filters, Watermark Adder, Blur Area Tool), as they move into the frame (frame batch 7).
 - The text pass: EXIF Remover's claims, "other common image formats" vs HEIC, the WEBP to JPG quality sentence, Add Border's corner-fill sentence, Round Corners' PNG sentences.
 
 ## Tests

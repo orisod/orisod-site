@@ -11,7 +11,7 @@
  *
  * --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
  * ("Page frame (every frame page) ..."), --group image-formats only the image output format cases (FORMAT_CASES), --group
- * frame-tools the behaviour cases of the tools in the frame (FRAME_TOOL_CASES), --group share the "Share this tool (every
+ * frame-tools the behaviour cases of the tools in the frame (FRAME_TOOL_CASES and every "Frame batch ..." case), --group share the "Share this tool (every
  * page that carries it) ..." cases, --group rest the others (CI runs them as six parallel jobs).
  *
  * How it works: a headless Chromium loads each tool page as https://orisod.com/...,
@@ -2951,6 +2951,108 @@ const UTILITY_FRAME_CASES = Object.entries(UTILITY_FRAME_TOOLS).map(([slug, tool
         mustFail("a result kept after a refused file", () => expect(isIdle({ ...refused, status: withResult.status }), "x"))].join("; ");
   },
 }));
+// Frame batch 6: the four image editors in the frame (see .claude/docs/frame.md, "Image editors, Batch 6"). Each case:
+// idle on a fresh page (the Crop verb, or Add Border's upload icon; Social Media Crop's presets shown before a picture);
+// a PNG opens the frame with focus on the first control; the Format menu (Crop, Social Media Crop, Add Border) set to JPG
+// shows the transparency note and saves a JPG; a setting changed from its default; Start over puts every setting, the
+// menu and the notes back and focuses the file input; a text file and a broken PNG after a good picture clear it; 0 px
+// sideways at 390 px.
+const EDITOR_FRAME_TOOLS = {
+  "crop-image": { focus: "formatSelect", button: "#cropBtn", menu: true, verb: true, prep: (page) => dragOnCanvas(page) },
+  "social-media-crop": { focus: "formatSelect", button: "#cropBtn", menu: true, verb: true, prep: (page) => dragOnCanvas(page),
+    change: (page) => page.locator(".preset-btn").nth(1).click(),
+    setting: () => document.querySelectorAll(".preset-btn")[0].getAttribute("aria-pressed") },
+  "round-image-corners": { focus: "roundedBtn", button: "#downloadBtn", menu: false, verb: true,
+    change: (page) => page.click("#circleBtn"),
+    setting: () => [document.getElementById("roundedBtn").getAttribute("aria-pressed"), document.getElementById("radiusSlider").value].join(",") },
+  "add-border-to-image": { focus: "widthSlider", button: "#downloadBtn", menu: true, verb: false,
+    change: (page) => page.locator("#widthSlider").fill("40"),
+    setting: () => [document.getElementById("widthSlider").value, document.getElementById("colorInput").value, document.getElementById("radiusSlider").value].join(",") },
+};
+const EDITOR_FRAME_CASES = Object.entries(EDITOR_FRAME_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 6 editor (${slug})`,
+  page: `/${slug}/`,
+  vendor: [],
+  async run(page, lang) {
+    const T = FORMAT_TEXT[lang];
+    const startOver = FRAME_STRINGS[lang].start_over;
+    const state = () => page.evaluate((settingSrc) => {
+      const d = document.documentElement, $ = (id) => document.getElementById(id);
+      const setting = settingSrc ? new Function(`return (${settingSrc})()`)() : null;
+      return {
+        frame: $("toolFrame").dataset.state, zoneShown: $("dropzone").getClientRects().length > 0, status: $("fileStatus").textContent,
+        error: $("errorMsg").textContent, editor: $("editor").getClientRects().length > 0,
+        menu: $("formatSelect") ? $("formatSelect").value : null, first: $("formatSelect") ? $("formatSelect").options[0].textContent : null,
+        notes: Array.from($("formatNote").children, (p) => p.textContent), setting,
+        presets: document.querySelectorAll(".preset-btn").length ? document.getElementById("presetGrid").getClientRects().length > 0 : null,
+        focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
+        overflow: d.scrollWidth - d.clientWidth,
+      };
+    }, tool.setting ? tool.setting.toString() : null);
+    const widths = {};
+    const at390 = async (label) => {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(150);
+      widths[label] = (await state()).overflow;
+      await page.setViewportSize(size);
+    };
+    const idle = await state();
+    const isIdle = (st) => st.frame === "idle" && st.zoneShown && st.status === "" && !st.editor && st.notes.length === 0 &&
+      (st.menu === null || (st.menu === "auto" && st.first === T.same)) && st.setting === idle.setting;
+    expect(isIdle(idle) && idle.error === "" && (slug !== "social-media-crop" || idle.presets), `on a fresh page: ${JSON.stringify(idle)}`);
+    expect(await page.locator("#formatSelect").count() === (tool.menu ? 1 : 0), `${slug} has ${await page.locator("#formatSelect").count()} Format menu(s)`);
+    expect(await page.locator("#dropzone .o-v-vs").count() === (tool.verb ? 1 : 0) && await page.locator("#dropzone svg.o-icon").count() === (tool.verb ? 0 : 1),
+      "the upload zone's verb or idle icon isn't as expected");
+    expect(await page.locator("#startOverBtn").textContent() === startOver && await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost" &&
+      await page.locator(tool.button).getAttribute("class") === "o-btn o-btn-primary", "Start over or the main button isn't the expected o-btn");
+    await at390("idle");
+    const photo = await batch3Png(page, true);
+    await batch3Load(page, photo);
+    await page.waitForFunction(() => document.getElementById("fileStatus").textContent.includes("photo.png"), null, { timeout: 15000 });
+    const active = await state();
+    expect(!active.zoneShown && active.editor && active.error === "" && active.focus === tool.focus && !/✅/.test(active.status),
+      `once a picture opens: ${JSON.stringify(active)} (focus expected on ${tool.focus})`);
+    await at390("active");
+    // The menu set to JPG for a PNG: the transparency note, and a JPG saved.
+    let saved;
+    if (tool.menu) {
+      await page.selectOption("#formatSelect", "jpg");
+      await page.waitForFunction((n) => Array.from(document.getElementById("formatNote").children, (p) => p.textContent).includes(n), T.jpg_note, { timeout: 5000 });
+    }
+    if (tool.change) await tool.change(page);
+    if (tool.prep) await tool.prep(page);
+    saved = await savedFrom(page, () => page.click(tool.button));
+    const wantExt = tool.menu ? "jpg" : "png";
+    expect(bytesFormat(saved.bytes) === wantExt && saved.name.endsWith("." + wantExt), `saved ${saved.name} as ${bytesFormat(saved.bytes)}, not ${wantExt}`);
+    const changed = await state();
+    if (tool.change) expect(changed.setting !== idle.setting, `the setting didn't change: ${changed.setting}`);
+    // Start over: everything back, focus on the file input.
+    await page.click("#startOverBtn");
+    const after = await state();
+    expect(isIdle(after) && after.error === "" && after.focus === "fileInput", `after Start over: ${JSON.stringify(after)} (settings were ${idle.setting})`);
+    await at390("after Start over");
+    // A text file, then a broken PNG, after a good picture.
+    const refusals = [];
+    for (const bad of [BATCH3_NOT_IMAGE, BATCH3_BROKEN_PNG]) {
+      await batch3Load(page, photo);
+      await page.setInputFiles("#fileInput", bad);
+      await page.waitForFunction(() => document.getElementById("errorMsg").textContent !== "", null, { timeout: 10000 });
+      await page.waitForTimeout(200);
+      const st = await state();
+      expect(st.frame === "idle" && st.status === "" && !st.editor && st.notes.length === 0, `${bad.name} after a good picture: ${JSON.stringify(st)}`);
+      refusals.push(`${bad.name}: "${st.error}"`);
+    }
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll at 390 px: ${JSON.stringify(widths)}`);
+    return `idle with ${tool.verb ? "the Crop verb" : "the upload icon"}${slug === "social-media-crop" ? " and the presets" : ""}; a PNG opens the frame ` +
+      `("${active.status}", focus on ${active.focus}); ${tool.menu ? "the menu set to JPG showed the transparency note and " : ""}saved ${saved.name}; ` +
+      `Start over put the settings${tool.menu ? ", menu and notes" : ""} back and focused the file input; ${refusals.join(", ")} cleared the picture; ` +
+      `0 px sideways at 390 px; ` +
+      [...(tool.menu ? [mustFail("the menu left on JPG", () => expect(isIdle({ ...after, menu: "jpg" }), "x"))] : []),
+        mustFail("a setting left changed", () => expect(isIdle({ ...after, setting: "changed" }), "x")),
+        mustFail("the frame left active", () => expect(isIdle({ ...after, frame: "active" }), "x"))].join("; ");
+  },
+}));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -3237,7 +3339,11 @@ const slowSaving = (page) => page.evaluate(() => {
 const formatBusy = (page, T) => page.waitForFunction((w) => document.getElementById("saveStatus").textContent === w && window.__begun > window.__writes, T.waiting, { timeout: 5000 });
 const FORMAT_EDITORS = [...IMAGE_EDITORS.filter((e) => e.tool !== "compress-image"),
   { tool: "crop-image", mode: "auto", button: "#cropBtn", prep: dragOnCanvas }];
-const FORMAT_MENU = ["rotate-image", "resize-image"];
+// The editors with the Format menu (frame batch 6 added Crop, Social Media Crop and Add Border, as they moved into the frame).
+const FORMAT_MENU = ["rotate-image", "resize-image", "crop-image", "social-media-crop", "add-border-to-image"];
+// "Format menu (TOOL)" goes through the menu in depth on the first two (it uses Resize's width field and their fixtures);
+// the other three are covered by "Output format (TOOL)" and "Frame batch 6 editor (TOOL)".
+const FORMAT_MENU_DEEP = ["rotate-image", "resize-image"];
 // What each picture becomes, and the note it brings.
 const FORMAT_TABLE = [["jpg", "jpg"], ["png", "png"], ["webp", "webp"], ["png named .jpg", "png"], ["gif", "png", "gif_note"], ["svg", "png"],
   ["bmp", "png"], ["avif", "jpg"], ["clear avif", "png"]];
@@ -3307,7 +3413,7 @@ const FORMAT_EDITOR_CASES = FORMAT_EDITORS.map((row) => ({
         mustFail("PNG bytes named .jpg", () => expectFormat({ ...last, format: "png", name: "x.jpg" }, "png", "test"))].join("; ");
   },
 }));
-const FORMAT_MENU_CASES = FORMAT_MENU.map((slug) => ({
+const FORMAT_MENU_CASES = FORMAT_MENU_DEEP.map((slug) => ({
   name: `Format menu (${slug})`,
   page: `/${slug}/`,
   vendor: [],
@@ -6762,7 +6868,7 @@ const CASES = [
       const png = await fixtureImage(page, 400, 300, "image/png");
       const crop = async (fileName) => {
         await page.setInputFiles("#fileInput", { name: fileName, mimeType: "image/png", buffer: png });
-        await page.waitForFunction((n) => document.getElementById("dropzoneText").textContent.includes(n), fileName, { timeout: 30000 });
+        await page.waitForFunction((n) => (document.getElementById("fileStatus") || document.getElementById("dropzoneText")).textContent.includes(n), fileName, { timeout: 30000 });
         await page.locator("#sourceCanvas").scrollIntoViewIfNeeded();
         const box = await page.locator("#sourceCanvas").boundingBox();
         await page.mouse.move(box.x + 10, box.y + 10);
@@ -6856,6 +6962,7 @@ const CASES = [
   ...BATCH3_FIX_CASES,
   ...CONVERTER_FRAME_CASES,
   ...UTILITY_FRAME_CASES,
+  ...EDITOR_FRAME_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -10122,7 +10229,7 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
 const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "rest"];
@@ -10131,7 +10238,7 @@ if (group !== null && !GROUPS.includes(group)) {
   process.exit(2);
 }
 const groupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
-  : FORMAT_CASES.includes(c) ? "image-formats" : FRAME_TOOL_CASES.includes(c) ? "frame-tools"
+  : FORMAT_CASES.includes(c) ? "image-formats" : FRAME_TOOL_CASES.includes(c) || c.name.startsWith("Frame batch ") ? "frame-tools"
   : c.name.startsWith("Share this tool (every page that carries it)") ? "share" : "rest");
 const pool = group ? CASES.filter((c) => groupOf(c) === group) : CASES;
 const only = process.argv.slice(2);
