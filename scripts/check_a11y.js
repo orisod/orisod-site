@@ -232,7 +232,7 @@ const TOOL_STATES = {
     }
     await page.click(UPLOAD_RUN[slug]);
     await page.locator("#result a[download], #results a[download]").first().waitFor({ timeout: 15000 });
-    return page.url().includes("-to-") && !/gif-to|svg-to/.test(page.url()) ? "#results a[download]" : "#result a[download]";
+    return page.url().includes("-to-") && !/gif-to|svg-to|-to-pdf/.test(page.url()) ? "#results a[download]" : "#result a[download]";
   },
   "color picked": async (page) => {
     await TOOL_STATES["upload loaded"](page);

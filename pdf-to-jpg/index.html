@@ -1722,6 +1722,9 @@ function addResultCard(item) {
   thumb.alt = name;
   const label = document.createElement('div');
   label.textContent = name;
+  // The checkbox is named by the page's file name shown under it.
+  label.id = `pageName${item.page}`;
+  checkbox.setAttribute('aria-labelledby', label.id);
   card.append(thumb, label);
 
   const link = document.createElement('a');
