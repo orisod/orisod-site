@@ -1338,7 +1338,7 @@ async function updatePreview() {
     (numBlanks > 0 ? ` (incluye ${numBlanks} página${numBlanks === 1 ? '' : 's'} en blanco de relleno)` : '');
 
   if (numSheets > LONG_DOC_SHEET_WARNING) {
-    warnNote.textContent = `Este folleto tiene ${numSheets} hojas de grosor. Un folleto de este tamaño puede no doblarse ni grapar bien a mano.`;
+    warnNote.textContent = `⚠️ Este folleto tiene ${numSheets} hojas de grosor. Un folleto de este tamaño puede no doblarse ni grapar bien a mano.`;
     warnNote.style.display = 'block';
   } else {
     warnNote.style.display = 'none';

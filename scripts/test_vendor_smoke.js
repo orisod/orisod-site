@@ -3754,7 +3754,12 @@ const PDF_LAYOUT_CASES = Object.entries(B11_TOOLS).map(([slug, tool]) => ({
       await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost", "Start over isn't the ghost o-btn");
     expect(await page.locator(tool.button).getAttribute("class") === "o-btn o-btn-primary" && await page.locator(tool.button).getAttribute("type") === "button",
       `${tool.button} isn't a primary o-btn`);
-    expect(await page.locator("main").evaluate((m) => !/[✅📁⚠ℹ]/u.test(m.querySelector(".o-frame-top").textContent)), "an emoji is left in the frame");
+    // The notes (.disclaimer, .rasterize-note, .warn-note) keep their emoji, as on every frame page; the rest of the frame has none.
+    expect(await page.locator("main").evaluate((m) => {
+      const top = m.querySelector(".o-frame-top").cloneNode(true);
+      top.querySelectorAll(".disclaimer, .rasterize-note, .warn-note").forEach((n) => n.remove());
+      return !/[✅📁⚠ℹ]/u.test(top.textContent);
+    }), "an emoji is left in the frame outside the notes");
     const widths = { idle: await b11At(page), idle320: await b11At(page, 320) };
     // A file of the wrong kind on the empty tool: the message, still idle.
     await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
