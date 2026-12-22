@@ -156,6 +156,10 @@ const OPEN_STATES = [
   // Frame batch 7: the same states for Image Color Filters, Watermark Adder and Blur Area Tool, all three with the menu.
   ...["image-color-filters", "watermark-adder", "blur-area-tool"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", "upload error", "format jpg note"].map((open) => ({ path, open }))),
+  // Frame batch 8: the PDF builders and PDF to JPG with a file open, with their result, and a file refused; Extract
+  // Images from PDF with a PDF open and a file refused.
+  ...["jpg-to-pdf", "image-to-pdf", "pdf-to-jpg", "extract-images-from-pdf"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["upload loaded", ...(path.includes("extract-images") ? [] : ["upload result"]), "upload error"].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -174,12 +178,25 @@ const OPEN_STATES = [
 // fixtures), and the button that makes its result.
 const UPLOAD_GIF = "R0lGODdhEAAMAIEAAP///wAAAAAAAAAAACwAAAAAEAAMAAAILQADCBwoEIDBgwYJEkSIUOFAhgcdFoQIQGIAihUlYrS4USNFjh89QgQ5UiTDgAA7";
 const UPLOAD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="12"><rect width="8" height="12"/></svg>';
+// A one-page PDF with one line of text, for the PDF tools in the frame.
+function uploadPdf() {
+  const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    "<< /Length 36 >>\nstream\nBT /F1 12 Tf 20 50 Td (Check) Tj ET\nendstream", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+  let out = "%PDF-1.4\n";
+  const offsets = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offsets.map((o) => String(o).padStart(10, "0") + " 00000 n \n").join("");
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return { name: "check.pdf", mimeType: "application/pdf", buffer: Buffer.from(out, "latin1") };
+}
 async function uploadFile(page) {
+  if (/pdf-to-jpg|extract-images-from-pdf/.test(page.url())) return uploadPdf();
   if (page.url().includes("gif-to-jpg-png")) return { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") };
   if (page.url().includes("svg-to-png")) return { name: "check.svg", mimeType: "image/svg+xml", buffer: Buffer.from(UPLOAD_SVG) };
   // Frame batch 4 converters: the type each one takes (AVIF, BMP and HEIC only by name: the scan never converts them).
   const url = page.url();
-  const type = /webp-to-/.test(url) ? "webp" : /jpg-to-webp/.test(url) ? "jpeg" : "png";
+  const type = /webp-to-/.test(url) ? "webp" : /jpg-to-webp|jpg-to-pdf/.test(url) ? "jpeg" : "png";
   const ext = /avif-to/.test(url) ? "avif" : /bmp-to/.test(url) ? "bmp" : /heic-to/.test(url) ? "heic" : type === "jpeg" ? "jpg" : type;
   const b64 = await page.evaluate((t) => {
     const c = document.createElement("canvas");
@@ -197,7 +214,7 @@ const fakeNoWebp = (page) => page.evaluate(() => {
 });
 const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeBtn", "gif-to-jpg-png": "#convertBtn", "svg-to-png": "#convertBtn",
   "png-to-jpg": "#convertBtn", "webp-to-jpg": "#convertBtn", "webp-to-png": "#convertBtn", "png-to-webp": "#convertBtn", "jpg-to-webp": "#convertBtn",
-  "exif-remover": "#removeBtn" };
+  "exif-remover": "#removeBtn", "jpg-to-pdf": "#convertBtn", "image-to-pdf": "#convertBtn", "pdf-to-jpg": "#convertBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
