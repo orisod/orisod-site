@@ -4367,6 +4367,221 @@ const HTML_FRAME_CASES = [{
     return out.join("; ") + "; " + mustFail("a result left after Clear", () => expect({ ...after, result: 1 }.result === 0, "x"));
   },
 }];
+// Frame batch 14: Alternate & Mix Pages and Compare PDFs, the first tools with two upload zones (see .claude/docs/frame.md,
+// "Two upload zones, Batch 14"). Neither has a verb: each zone shows the idle upload icon.
+const B14_STATE = () => {
+  const $ = (id) => document.getElementById(id), d = document.documentElement;
+  const shown = (el) => !!el && el.getClientRects().length > 0;
+  const a = document.activeElement;
+  const link = $("result") ? $("result").querySelector("a[download]") : null;
+  const main = $("interleaveBtn") || $("compareBtn");
+  const opt = $("reverseCheckbox") || $("ignoreWsCheckbox");
+  return {
+    frame: $("toolFrame").dataset.state, zoneA: shown($("dropzoneA")), zoneB: shown($("dropzoneB")),
+    textA: $("dropzoneTextA").textContent.trim(), textB: $("dropzoneTextB").textContent.trim(),
+    inputA: $("fileInputA").value, inputB: $("fileInputB").value,
+    error: $("errorMsg").textContent, status: $("fileStatus").textContent, statusHtml: $("fileStatus").innerHTML,
+    result: $("result") ? $("result").children.length : null, link: link ? link.className : null, linkText: link ? link.textContent : null,
+    rows: $("orderLines") ? $("orderLines").children.length : null, diff: $("diffOutput") ? $("diffOutput").style.display : null,
+    diffRows: $("diffLines") ? $("diffLines").children.length : null, summary: $("diffSummary") ? $("diffSummary").textContent : null,
+    warn: { display: $("warnNote").style.display, text: $("warnNote").textContent },
+    progress: $("progressMsg").textContent, main: { disabled: main.disabled, label: main.textContent }, opt: opt.checked,
+    focus: a ? a.id || a.tagName : null, overflow: d.scrollWidth - d.clientWidth,
+  };
+};
+const b14At = async (page, width = 390) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width, height: 844 });
+  await page.waitForTimeout(150);
+  const o = (await page.evaluate(B14_STATE)).overflow;
+  await page.setViewportSize(size);
+  return o;
+};
+// Where the two zones start and end on a 390 x 844 phone, scrolled to the top (the second zone stacks under the first).
+const b14Fold = async (page) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(150);
+  const r = await page.evaluate(() => ["dropzoneA", "dropzoneB"].map((id) => { const b = document.getElementById(id).getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; }));
+  await page.setViewportSize(size);
+  return r;
+};
+// No emoji in the frame outside the notes, buttons and links (they keep theirs; main session decision for the chain).
+const b14NoEmoji = (page) => page.locator("main").evaluate((m) => {
+  const top = m.querySelector(".o-frame-top").cloneNode(true);
+  top.querySelectorAll(".warn-note, .note, button, a").forEach((n) => n.remove());
+  return !/[✅📁🔒⚠ℹ⬇]/u.test(top.textContent);
+});
+// Reads of a file named "slow..." wait 1200 ms, others 100 ms; every run's reads wait when all is true.
+const b14Slow = (page, all = false) => page.evaluate((every) => {
+  if (!window.__b14Read) window.__b14Read = Blob.prototype.arrayBuffer;
+  const read = window.__b14Read;
+  Blob.prototype.arrayBuffer = function () {
+    const ms = every ? 600 : this.name && this.name.startsWith("slow") ? 1200 : 100;
+    return new Promise((r) => setTimeout(r, ms)).then(() => read.call(this));
+  };
+}, all);
+const b14Fast = (page) => page.evaluate(() => { if (window.__b14Read) Blob.prototype.arrayBuffer = window.__b14Read; });
+const b14Revokes = (page) => page.evaluate(() => {
+  if (!window.__b14Revoke) window.__b14Revoke = URL.revokeObjectURL;
+  const r = window.__b14Revoke;
+  window.__b14Revoked = [];
+  URL.revokeObjectURL = (u) => { window.__b14Revoked.push(u); r.call(URL, u); };
+});
+const b14Pdf = (name, label, lines) => ({ name, mimeType: "application/pdf", buffer: fixturePdf(label, lines) });
+const b14Words = (lang) => lang === "es"
+  ? { file: "Archivo", pages: (n) => `${n} página${n === 1 ? "" : "s"}` }
+  : { file: "File", pages: (n) => `${n} page${n === 1 ? "" : "s"}` };
+const b14WaitText = (page, id, text) => page.waitForFunction(([i, t]) => document.getElementById(i).textContent.trim() === t, [id, text], { timeout: 30000 });
+const b14Active = (page) => page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+const B14_TOOLS = {
+  "alternate-mix-pages": { main: "#interleaveBtn", opt: "#reverseCheckbox", vendor: [PDFJS, PDFJS_WORKER, PDFLIB] },
+  "compare-pdfs": { main: "#compareBtn", opt: "#ignoreWsCheckbox", vendor: [PDFJS, PDFJS_WORKER] },
+};
+const TWO_ZONE_CASES = Object.entries(B14_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 14 two zones (${slug})`,
+  page: `/${slug}/`,
+  vendor: tool.vendor,
+  worker: PDFJS_WORKER,
+  async run(page, lang) {
+    const out = [];
+    const w = b14Words(lang);
+    const alt = slug === "alternate-mix-pages";
+    const idle = await page.evaluate(B14_STATE);
+    const zoneLabel = idle.textA;
+    expect(idle.frame === "idle" && idle.zoneA && idle.zoneB && idle.textB === zoneLabel && idle.error === "" && idle.status === "", `on a fresh page: ${JSON.stringify(idle)}`);
+    const icons = await page.evaluate(() => ["A", "B"].map((s) => ({ upload: document.querySelectorAll(`#dropzone${s} svg[data-lucide="upload"]`).length,
+      verb: document.querySelectorAll(`#dropzone${s} .o-v-vs`).length, idle: document.getElementById(`dropzone${s}`).closest(".dropzone-col").classList.contains("o-when-idle"),
+      named: document.getElementById(`fileInput${s}`).getAttribute("aria-labelledby"), slot: document.getElementById(`slotLabel${s}`).textContent })));
+    expect(icons.every((z, i) => z.upload === 1 && z.verb === 0 && z.idle && z.named === `slotLabel${"AB"[i]} dropzoneText${"AB"[i]}` && z.slot.startsWith(`${w.file} ${"AB"[i]}`)),
+      `the two zones: ${JSON.stringify(icons)}`);
+    expect(await page.locator("#startOverBtn").textContent() === FRAME_STRINGS[lang].start_over &&
+      await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost", "Start over isn't the ghost o-btn");
+    expect(await page.locator(tool.main).getAttribute("class") === "o-btn o-btn-primary" && await page.locator(tool.main).getAttribute("type") === "button",
+      `${tool.main} isn't a primary o-btn`);
+    if (!alt) {
+      const dl = await page.evaluate(() => { const b = document.getElementById("downloadDiffBtn"); return { cls: b.className, type: b.type, text: b.textContent }; });
+      expect(dl.cls === "o-btn o-btn-secondary" && dl.type === "button" && dl.text.startsWith("⬇️"), `Download Diff: ${JSON.stringify(dl)}`);
+    }
+    expect(await b14NoEmoji(page), "an emoji is left in the frame outside the notes, buttons and links");
+    const fold = await b14Fold(page);
+    const widths = { idle: await b14At(page), idle320: await b14At(page, 320) };
+    // A text file in File A's zone on the empty tool: the message, still idle.
+    await page.setInputFiles("#fileInputA", BATCH3_NOT_IMAGE);
+    const refused = await page.evaluate(B14_STATE);
+    expect(refused.frame === "idle" && refused.zoneA && refused.error !== "" && refused.textA === zoneLabel && refused.inputA === "", `a text file in File A: ${JSON.stringify(refused)}`);
+    // One file keeps the frame idle; its zone shows it, without an emoji.
+    const fileA = b14Pdf("first.pdf", "Line", ["one", "two"]);
+    await page.setInputFiles("#fileInputA", fileA);
+    await b14WaitText(page, "dropzoneTextA", `first.pdf (${w.pages(2)})`);
+    const one = await page.evaluate(B14_STATE);
+    expect(one.frame === "idle" && one.zoneA && one.zoneB && one.error === "" && one.textB === zoneLabel && one.status === "", `one file open: ${JSON.stringify(one)}`);
+    // A text file in File B's zone clears only File B's zone: File A stays open (owner decision, Batch 14).
+    await page.setInputFiles("#fileInputB", BATCH3_NOT_IMAGE);
+    const refusedB = await page.evaluate(B14_STATE);
+    expect(refusedB.frame === "idle" && refusedB.error !== "" && refusedB.textA === one.textA && refusedB.textB === zoneLabel && refusedB.inputB === "",
+      `a text file in File B with File A open: ${JSON.stringify(refusedB)}`);
+    out.push(`a text file left it idle ("${refused.error}"); first.pdf alone kept it idle ("${one.textA}"); a text file in File B kept File A`);
+    // Both files open the frame: the status names both, one line each; focus on the setting.
+    const fileB = b14Pdf("second.pdf", "Line", ["one", "three", "four"]);
+    await page.setInputFiles("#fileInputB", fileB);
+    await b14Active(page);
+    const both = await page.evaluate(B14_STATE);
+    const lineA = `${w.file} A: first.pdf (${w.pages(2)})`, lineB = `${w.file} B: second.pdf (${w.pages(3)})`;
+    expect(both.frame === "active" && !both.zoneA && !both.zoneB && both.status === lineA + lineB && both.statusHtml.includes("<br>") &&
+      both.focus === tool.opt.slice(1) && both.error === "" && !/[✅📁]/u.test(both.status), `both files open: ${JSON.stringify(both)}`);
+    if (alt) expect(both.rows === 5 && both.warn.display === "block" && both.warn.text.startsWith("⚠️"), `the order preview: ${JSON.stringify(both)}`);
+    out.push(`both opened the frame ("${lineA}" / "${lineB}", focus on ${tool.opt})`);
+    widths.active = await b14At(page);
+    // The main action and its result.
+    await page.click(tool.main);
+    let saved;
+    if (alt) {
+      await page.locator("#result a[download]").waitFor({ timeout: 60000 });
+      await page.waitForFunction(() => !document.getElementById("interleaveBtn").disabled, null, { timeout: 10000 });
+      const done = await page.evaluate(B14_STATE);
+      expect(done.link === "o-btn o-btn-primary" && done.focus === "interleaveBtn" && done.error === "", `after Interleave: ${JSON.stringify(done)}`);
+      saved = await savedFrom(page, () => page.click("#result a[download]"));
+      expect(saved.bytes.subarray(0, 5).toString() === "%PDF-" && pdfPageCount(saved.bytes) === 5, `${saved.name} hasn't 5 pages`);
+      out.push(`${saved.name} (5 pages) saved from an o-btn link ("${done.linkText}"), focus back on Interleave`);
+      // A changed order drops the result made with the old one, and releases its address.
+      const url = await page.locator("#result a[download]").getAttribute("href");
+      await b14Revokes(page);
+      await page.check("#reverseCheckbox");
+      const changed = await page.evaluate(B14_STATE);
+      const gone = await page.evaluate((u) => window.__b14Revoked.includes(u), url);
+      expect(changed.result === 0 && changed.rows === 5 && gone, `after reversing File B: ${JSON.stringify(changed)}, released ${gone}`);
+      out.push("reversing File B dropped the result and released its address");
+      await page.click(tool.main);
+      await page.locator("#result a[download]").waitFor({ timeout: 60000 });
+    } else {
+      await page.waitForFunction(() => document.getElementById("diffOutput").style.display === "block", null, { timeout: 60000 });
+      const done = await page.evaluate(B14_STATE);
+      expect(done.diffRows > 0 && done.focus === "compareBtn" && done.error === "" && done.summary.includes("+"), `after Compare: ${JSON.stringify(done)}`);
+      await b14Revokes(page);
+      saved = await savedFrom(page, () => page.click("#downloadDiffBtn"));
+      const lines = saved.bytes.toString("utf-8").split("\n");
+      expect(lines.includes("  Line one") && lines.includes("- Line two") && lines.includes("+ Line three"), `the diff file:\n${lines.join("\n")}`);
+      await page.waitForTimeout(10500);
+      const released = await page.evaluate(() => window.__b14Revoked.length);
+      expect(released === 1, `the diff file's address released ${released} times 10 s after the download`);
+      out.push(`${saved.name} saved ("${done.summary}"), its address released after 10 s, focus back on Compare`);
+      // The setting re-runs the comparison.
+      await page.check("#ignoreWsCheckbox");
+      await page.waitForFunction(() => document.getElementById("diffOutput").style.display === "block" && !document.getElementById("compareBtn").disabled, null, { timeout: 30000 });
+    }
+    widths.result = await b14At(page);
+    // Start over: both zones empty, the setting back, no result, focus on File A's picker.
+    const url = alt ? await page.locator("#result a[download]").getAttribute("href") : null;
+    await b14Revokes(page);
+    await page.click("#startOverBtn");
+    const after = await page.evaluate(B14_STATE);
+    const revoked = alt ? await page.evaluate((u) => window.__b14Revoked.includes(u), url) : true;
+    expect(after.frame === "idle" && after.zoneA && after.zoneB && after.textA === zoneLabel && after.textB === zoneLabel && after.inputA === "" && after.inputB === "" &&
+      after.status === "" && after.error === "" && after.progress === "" && !after.opt && after.focus === "fileInputA" && after.warn.display === "none" && after.warn.text === "" &&
+      !after.main.disabled && revoked && (alt ? after.result === 0 && after.rows === 0 : after.diff === "none" && after.diffRows === 0 && after.summary === ""),
+      `after Start over: ${JSON.stringify(after)}, released ${revoked}`);
+    widths.after = await b14At(page);
+    out.push("Start over emptied both zones, the setting and the result, and put focus on File A's picker");
+    // The same files open again; a run under way when Start over is clicked writes nothing.
+    await page.setInputFiles("#fileInputA", fileA);
+    await page.setInputFiles("#fileInputB", fileB);
+    await b14Active(page);
+    await b14Slow(page, true);
+    await page.click(tool.main);
+    await page.click("#startOverBtn");
+    await page.waitForTimeout(2500);
+    await b14Fast(page);
+    const late = await page.evaluate(B14_STATE);
+    expect(late.frame === "idle" && late.progress === "" && late.error === "" && !late.main.disabled && late.main.label === both.main.label &&
+      (alt ? late.result === 0 : late.diff === "none" && late.diffRows === 0), `a run under way after Start over: ${JSON.stringify(late)}`);
+    out.push("a run under way when Start over was clicked wrote nothing");
+    // A PDF read that ends after another was chosen in the same zone is dropped.
+    await b14Slow(page);
+    await page.setInputFiles("#fileInputA", b14Pdf("slow.pdf", "Line", ["one", "two", "three", "four"]));
+    await page.setInputFiles("#fileInputA", fileA);
+    await page.waitForTimeout(1800);
+    await b14Fast(page);
+    const raced = await page.evaluate(B14_STATE);
+    expect(raced.textA === `first.pdf (${w.pages(2)})` && raced.frame === "idle", `a second PDF in File A during the first one's read: ${JSON.stringify(raced)}`);
+    out.push("a second PDF in File A's zone during the first one's read replaced it");
+    // A text file in one zone after both were open closes the frame and clears only that zone.
+    await page.setInputFiles("#fileInputB", fileB);
+    await b14Active(page);
+    await page.setInputFiles("#fileInputB", BATCH3_NOT_IMAGE);
+    const reopened = await page.evaluate(B14_STATE);
+    expect(reopened.frame === "idle" && reopened.textA === `first.pdf (${w.pages(2)})` && reopened.textB === zoneLabel && reopened.status === "" && reopened.error !== "",
+      `a text file in File B with both open: ${JSON.stringify(reopened)}`);
+    out.push("a text file in File B with both open closed the frame and kept File A");
+    expect(Object.values(widths).every((x) => x === 0), `sideways scroll: ${JSON.stringify(widths)}`);
+    expect(fold[0][0] < 844, `File A's zone starts below the fold on a 390 x 844 phone: ${JSON.stringify(fold)}`);
+    out.push(`0 px sideways at 390 px (and 320 px idle); at 390 x 844 File A's zone spans ${fold[0][0]}-${fold[0][1]} px, File B's ${fold[1][0]}-${fold[1][1]} px`);
+    return out.join("; ") + "; " + mustFail("the frame left active after Start over", () => expect({ ...after, frame: "active" }.frame === "idle", "x")) +
+      "; " + mustFail("File A kept after a text file in File B", () => expect({ ...reopened, textA: zoneLabel }.textA !== zoneLabel, "x")) +
+      "; " + mustFail("one file opening the frame", () => expect({ ...one, frame: "active" }.frame === "idle", "x"));
+  },
+}));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -5383,10 +5598,13 @@ const FILE_NAME_GEN_CASES = [
       const word = lang === "es" ? "intercalado" : "mixed";
       const pdfA = { name: FILE_NAME_PHOTO + ".PDF", mimeType: "application/pdf", buffer: fixturePdf("A", ["1", "2"]) };
       const pdfB = { name: "Segunda.pdf", mimeType: "application/pdf", buffer: fixturePdf("B", ["1", "2"]) };
-      const mix = async (a, b) => {
+      // The frame opens once both files are open; Start over empties it between runs (Frame batch 14).
+      const mix = async (a, b, reverse = false) => {
+        if (await page.locator("#startOverBtn").isVisible()) await page.click("#startOverBtn");
         await page.setInputFiles("#fileInputA", a);
         await page.setInputFiles("#fileInputB", b);
-        await page.locator("#interleaveBtn").waitFor({ state: "visible", timeout: 30000 });
+        await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+        if (reverse) await page.check("#reverseCheckbox");
         await page.click("#interleaveBtn");
         const link = page.locator("#result a[download]");
         await link.waitFor({ timeout: 30000 });
@@ -5395,8 +5613,7 @@ const FILE_NAME_GEN_CASES = [
         return name;
       };
       const first = await mix(pdfA, pdfB);
-      await page.check("#reverseCheckbox");
-      const swapped = await mix(pdfB, pdfA);
+      const swapped = await mix(pdfB, pdfA, true);
       expect(first === `${FILE_NAME_PHOTO}-${word}-orisod.pdf`, `File A ${pdfA.name} gave ${first}`);
       expect(swapped === `Segunda-${word}-orisod.pdf`, `with the files swapped (and B reversed) it gave ${swapped}`);
       return `${first}; swapped, with File B reversed: ${swapped}`;
@@ -5410,10 +5627,12 @@ const FILE_NAME_GEN_CASES = [
       const word = lang === "es" ? "comparado" : "compared";
       const pdfA = { name: FILE_NAME_PHOTO + ".PDF", mimeType: "application/pdf", buffer: fixturePdf("Line", ["one"]) };
       const pdfB = { name: "Segunda.pdf", mimeType: "application/pdf", buffer: fixturePdf("Line", ["two"]) };
+      // The frame opens once both files are open; Start over empties it between runs (Frame batch 14).
       const compare = async (a, b) => {
+        if (await page.locator("#startOverBtn").isVisible()) await page.click("#startOverBtn");
         await page.setInputFiles("#fileInputA", a);
         await page.setInputFiles("#fileInputB", b);
-        await page.locator("#compareBtn").waitFor({ state: "visible", timeout: 30000 });
+        await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
         await page.click("#compareBtn");
         await page.locator("#downloadDiffBtn").waitFor({ state: "visible", timeout: 30000 });
         return savedFrom(page, () => page.click("#downloadDiffBtn"));
@@ -8290,6 +8509,7 @@ const CASES = [
   ...PDF_OVERLAY_CASES,
   ...DOC_CONVERTER_CASES,
   ...HTML_FRAME_CASES,
+  ...TWO_ZONE_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -11557,7 +11777,7 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES, ...TWO_ZONE_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
 const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];
