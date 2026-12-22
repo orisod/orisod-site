@@ -2477,15 +2477,27 @@ async function imageInput(page, type, stem) {
   return { name: stem + ".PNG", mimeType: "image/png", buffer: await fixtureImage(page, 120, 90, "image/png") };
 }
 const imageExt = { avif: "AVIF", gif: "GIF", bmp: "BMP", heic: "HEIC", svg: "", webp: "WEBP", jpg: "JPG", png: "PNG" };
-// Drags a selection on the tool's canvas (Blur Area Tool, Social Media Crop).
+// Drags a selection on the tool's canvas (Blur Area Tool, Social Media Crop). The format notes fill in just after the
+// picture opens and can move the canvas, so it waits for the canvas to stay put, and on Social Media Crop it drags
+// again if no selection box showed (a drag that started off the canvas, seen on slow CI machines).
 async function dragOnCanvas(page) {
   const canvas = page.locator("#sourceCanvas");
-  await canvas.scrollIntoViewIfNeeded();
-  const b = await canvas.boundingBox();
-  await page.mouse.move(b.x + 5, b.y + 5);
-  await page.mouse.down();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
-  await page.mouse.up();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await canvas.scrollIntoViewIfNeeded();
+    let b = await canvas.boundingBox();
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(100);
+      const next = await canvas.boundingBox();
+      if (next.x === b.x && next.y === b.y && next.width === b.width && next.height === b.height) break;
+      b = next;
+    }
+    await page.mouse.move(b.x + 5, b.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const box = page.locator("#selectionBox");
+    if (!(await box.count()) || (await box.isVisible())) return;
+  }
 }
 // "auto": the button itself saves the file. "link": the button makes a result link (in #result or #results), clicked here.
 async function imageDownload(page, row) {
