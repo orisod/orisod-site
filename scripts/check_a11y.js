@@ -142,6 +142,13 @@ const OPEN_STATES = [
   ...["png-to-jpg", "webp-to-jpg", "webp-to-png", "avif-to-jpg-png", "bmp-to-jpg-png", "png-to-webp", "jpg-to-webp", "heic-to-jpg"]
     .flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => [...(/avif|bmp|heic/.test(path) ? [] : ["upload result"]), "upload loaded", "upload error"].map((open) => ({ path, open }))),
+  // Frame batch 5: the single-image utilities with a picture open and a file refused (Image to Base64's error line is
+  // its own, so it has a decoded picture instead); EXIF Remover with its clean copy, Color Picker with a colour picked.
+  ...["image-dimension-checker", "image-metadata-viewer", "image-to-base64", "color-picker-from-image", "exif-remover", "favicon-generator"]
+    .flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["upload loaded", path.includes("image-to-base64") ? "base64 decoded" : "upload error",
+      ...(path.includes("exif-remover") ? ["upload result"] : []), ...(path.includes("color-picker-from-image") ? ["color picked"] : [])]
+      .map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -182,7 +189,8 @@ const fakeNoWebp = (page) => page.evaluate(() => {
   p.toDataURL = function (type, q) { return url.call(this, type === "image/webp" ? "image/png" : type, q); };
 });
 const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeBtn", "gif-to-jpg-png": "#convertBtn", "svg-to-png": "#convertBtn",
-  "png-to-jpg": "#convertBtn", "webp-to-jpg": "#convertBtn", "webp-to-png": "#convertBtn", "png-to-webp": "#convertBtn", "jpg-to-webp": "#convertBtn" };
+  "png-to-jpg": "#convertBtn", "webp-to-jpg": "#convertBtn", "webp-to-png": "#convertBtn", "png-to-webp": "#convertBtn", "jpg-to-webp": "#convertBtn",
+  "exif-remover": "#removeBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
@@ -201,6 +209,22 @@ const TOOL_STATES = {
     await page.click(UPLOAD_RUN[slug]);
     await page.locator("#result a[download], #results a[download]").first().waitFor({ timeout: 15000 });
     return page.url().includes("-to-") && !/gif-to|svg-to/.test(page.url()) ? "#results a[download]" : "#result a[download]";
+  },
+  "color picked": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    const box = await page.locator("#imgCanvas").boundingBox();
+    await page.mouse.click(box.x + box.width / 4, box.y + box.height / 2);
+    await page.waitForFunction(() => document.getElementById("hexValue").textContent !== "", null, { timeout: 5000 });
+    return "#colorResult";
+  },
+  "base64 decoded": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    const out = await page.inputValue("#base64Output");
+    await page.click("#decodeTab");
+    await page.fill("#base64Input", out);
+    await page.click("#decodeBtn");
+    await page.locator("#decodeResult a[download]").waitFor({ timeout: 10000 });
+    return "#decodeResult a[download]";
   },
   "upload error": async (page) => {
     await page.setInputFiles("#fileInput", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a picture") });
