@@ -3460,6 +3460,190 @@ const PDF_ONE_CASES = Object.entries(B9_TOOLS).map(([slug, tool]) => ({
     return out.join("; ") + "; " + mustFail("the frame left active after Start over", () => expect({ ...after, frame: "active" }.frame === "idle", "x"));
   },
 }));
+// Frame batch 10: Split PDF, Delete PDF Pages, Rotate PDF Pages and PDF Page Organizer in the frame (see
+// .claude/docs/frame.md, "PDF pages, Batch 10"). Split PDF and Rotate PDF Pages show their verbs (split, rotate); Delete
+// PDF Pages and PDF Page Organizer the idle upload icon.
+const B10_STATE = () => {
+  const $ = (id) => document.getElementById(id), d = document.documentElement;
+  const shown = (el) => !!el && el.getClientRects().length > 0;
+  const a = document.activeElement;
+  const link = $("result") && $("result").querySelector("a[download]");
+  return {
+    frame: $("toolFrame").dataset.state, zone: shown($("dropzone")), error: $("errorMsg").textContent,
+    status: $("fileStatus").textContent,
+    result: $("result") ? $("result").children.length : null,
+    link: link ? link.className : null, file: link ? link.getAttribute("download") : null,
+    progress: $("progressMsg").textContent,
+    cards: $("pagesGrid") ? $("pagesGrid").children.length : null,
+    focus: a ? a.id || (a.dataset && a.dataset.angle ? "angle:" + a.dataset.angle : a.className || a.tagName) : null,
+    overflow: d.scrollWidth - d.clientWidth,
+  };
+};
+const b10At390 = async (page) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(150);
+  const o = (await page.evaluate(B10_STATE)).overflow;
+  await page.setViewportSize(size);
+  return o;
+};
+const B10_PDF = (name = "doc.pdf", n = 3) => ({ name, mimeType: "application/pdf", buffer: fixturePdf("Fixture", Array.from({ length: n }, (_, i) => `page ${i + 1}`)) });
+const b10Load = async (page, file) => {
+  await page.setInputFiles("#fileInput", file || B10_PDF());
+  await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+  // The Organizer's Save waits for every thumbnail.
+  if (await page.locator("#pagesGrid").count()) await page.locator("#saveBtn:not([disabled])").waitFor({ timeout: 30000 });
+  return page.evaluate(B10_STATE);
+};
+const b10Link = async (page, button) => {
+  await page.click(button);
+  await page.locator("#result a[download]").waitFor({ timeout: 30000 });
+  return page.evaluate(B10_STATE);
+};
+const b10Pages = (bytes) => pdfText(bytes).trim().split("\n").join("|");
+// What each tool's Start over must put back, read from the page.
+const B10_DEFAULTS = {
+  "split-pdf": () => {
+    const $ = (id) => document.getElementById(id);
+    return $("rangeInput").value === "" && $("rangeError").textContent === "" && !$("rangeInput").hasAttribute("aria-invalid") &&
+      $("pageInfo").textContent === "" && !$("extractBtn").disabled && !$("splitAllBtn").disabled &&
+      $("extractBtn").textContent === $("extractBtn").dataset.label && $("splitAllBtn").textContent === $("splitAllBtn").dataset.label;
+  },
+  "delete-pdf-pages": () => {
+    const $ = (id) => document.getElementById(id);
+    return $("rangeField").value === "" && $("rangePreview").textContent === "" && !$("rangePreview").classList.contains("warn") &&
+      $("saveBtn").disabled && $("saveBtn").textContent === $("saveBtn").dataset.label && $("pageCount").textContent === "";
+  },
+  "rotate-pdf": () => {
+    const $ = (id) => document.getElementById(id);
+    const on = [...document.querySelectorAll(".angle-btn")].filter((b) => b.classList.contains("active") && b.getAttribute("aria-pressed") === "true");
+    return on.length === 1 && on[0].dataset.angle === "90" && document.querySelectorAll('.angle-btn[aria-pressed="true"]').length === 1 &&
+      $("pagesInput").value === "" && !$("originalDisplay").hasAttribute("src") && !$("previewImg").hasAttribute("src") &&
+      $("pageInfo").textContent === "" && !$("rotateBtn").disabled && $("rotateBtn").textContent === $("rotateBtn").dataset.label;
+  },
+  "pdf-page-organizer": () => {
+    const $ = (id) => document.getElementById(id);
+    return $("pagesGrid").children.length === 0 && $("saveBtn").disabled && $("saveBtn").textContent === $("saveBtn").dataset.label;
+  },
+};
+const B10_TOOLS = {
+  "split-pdf": { focus: "rangeInput", verb: true, vendor: [PDFLIB, JSZIP] },
+  "delete-pdf-pages": { focus: "rangeField", verb: false, vendor: [PDFLIB] },
+  "rotate-pdf": { focus: "angle:90", verb: true, vendor: [PDFLIB, PDFJS, PDFJS_WORKER] },
+  "pdf-page-organizer": { focus: "saveBtn", verb: false, vendor: [PDFJS, PDFJS_WORKER, PDFLIB] },
+};
+const PDF_PAGES_CASES = Object.entries(B10_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 10 PDF pages (${slug})`,
+  page: `/${slug}/`,
+  vendor: tool.vendor,
+  async run(page, lang) {
+    const out = [];
+    // Each button's first label, kept to compare after Start over.
+    await page.evaluate(() => { for (const id of ["extractBtn", "splitAllBtn", "saveBtn", "rotateBtn"]) { const b = document.getElementById(id); if (b) b.dataset.label = b.textContent; } });
+    const idle = await page.evaluate(B10_STATE);
+    expect(idle.frame === "idle" && idle.zone && idle.error === "" && idle.status === "", `on a fresh page: ${JSON.stringify(idle)}`);
+    const icons = { upload: await page.locator('#dropzone svg[data-lucide="upload"]').count(), verb: await page.locator("#dropzone .o-v-vs").count() };
+    expect(tool.verb ? icons.verb === 1 && icons.upload === 0 : icons.upload === 1 && icons.verb === 0, `the upload zone shows ${JSON.stringify(icons)}`);
+    expect(await page.locator("#startOverBtn").textContent() === FRAME_STRINGS[lang].start_over &&
+      await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost", "Start over isn't the ghost o-btn");
+    for (const id of ["extractBtn", "splitAllBtn", "saveBtn", "rotateBtn"]) {
+      const b = page.locator(`#${id}`);
+      if (await b.count()) expect(await b.getAttribute("class") === "o-btn o-btn-primary" && await b.getAttribute("type") === "button", `#${id} isn't a primary o-btn`);
+    }
+    const widths = { idle: await b10At390(page) };
+    // A file of the wrong kind on the empty tool: the message, still idle.
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    const refused = await page.evaluate(B10_STATE);
+    expect(refused.frame === "idle" && refused.zone && refused.error !== "", `a text file on the empty tool: ${JSON.stringify(refused)}`);
+    const file = B10_PDF();
+    const loaded = await b10Load(page, file);
+    expect(loaded.frame === "active" && !loaded.zone && loaded.focus === tool.focus && loaded.error === "" && loaded.status.includes(file.name) && !/[✅📁]/.test(loaded.status),
+      `once the PDF opens: ${JSON.stringify(loaded)}`);
+    out.push(`a text file left it idle ("${refused.error}"); the PDF opened the frame ("${loaded.status}", focus on ${loaded.focus})`);
+    widths.active = await b10At390(page);
+    if (slug === "split-pdf") {
+      await page.fill("#rangeInput", "3, 1");
+      const done = await b10Link(page, "#extractBtn");
+      expect(done.link === "o-btn o-btn-primary" && done.focus === "extractBtn", `after extracting: ${JSON.stringify(done)}`);
+      const pdf = await savedFrom(page, () => page.click("#result a[download]"));
+      expect(b10Pages(pdf.bytes) === "Fixture page 3|Fixture page 1", `${pdf.name} holds ${b10Pages(pdf.bytes)}`);
+      widths.result = await b10At390(page);
+      await page.fill("#rangeInput", "2");
+      const changed = await page.evaluate(B10_STATE);
+      expect(changed.result === 0, `a changed range left the extracted PDF: ${JSON.stringify(changed)}`);
+      const zip = await b10Link(page, "#splitAllBtn");
+      expect(zip.link === "o-btn o-btn-primary" && /\.zip$/.test(zip.file) && zip.focus === "splitAllBtn", `after Split All: ${JSON.stringify(zip)}`);
+      await page.fill("#rangeInput", "1");
+      const kept = await page.evaluate(B10_STATE);
+      expect(kept.result > 0 && kept.file === zip.file, `a changed range dropped the ZIP of every page: ${JSON.stringify(kept)}`);
+      out.push(`pages 3, 1 gave ${pdf.name} in that order from an o-btn link; a changed range dropped it; the ZIP stayed when the range changed`);
+    } else if (slug === "delete-pdf-pages") {
+      await page.fill("#rangeField", "2");
+      const done = await b10Link(page, "#saveBtn");
+      expect(done.link === "o-btn o-btn-primary" && done.focus === "saveBtn", `after deleting: ${JSON.stringify(done)}`);
+      const pdf = await savedFrom(page, () => page.click("#result a[download]"));
+      expect(b10Pages(pdf.bytes) === "Fixture page 1|Fixture page 3", `${pdf.name} holds ${b10Pages(pdf.bytes)}`);
+      widths.result = await b10At390(page);
+      await page.fill("#rangeField", "3");
+      const changed = await page.evaluate(B10_STATE);
+      expect(changed.result === 0 && !(await page.locator("#saveBtn").isDisabled()), `a changed range: ${JSON.stringify(changed)}`);
+      out.push(`page 2 deleted, ${pdf.name} holds pages 1 and 3, from an o-btn link; a changed range dropped it`);
+    } else if (slug === "rotate-pdf") {
+      const ring = await page.evaluate(() => [...document.styleSheets].some((s) => { try { return [...s.cssRules].some((r) => r.selectorText === ".angle-btn:focus-visible" && r.cssText.includes("outline: 2px solid")); } catch { return false; } }));
+      expect(ring, "the angle buttons have no focus ring");
+      await page.click('.angle-btn[data-angle="-90"]');
+      await page.fill("#pagesInput", "1");
+      const pdf = await savedFrom(page, () => page.click("#rotateBtn"));
+      await page.waitForFunction(() => document.getElementById("progressMsg").textContent !== "" && !document.getElementById("rotateBtn").disabled, null, { timeout: 30000 });
+      const done = await page.evaluate(B10_STATE);
+      expect(pdf.bytes.subarray(0, 5).toString() === "%PDF-" && pdfPageCount(pdf.bytes) === 3, `${pdf.name} isn't the 3-page PDF`);
+      expect(done.focus === "rotateBtn" && done.progress.includes("1"), `after rotating: ${JSON.stringify(done)}`);
+      widths.result = await b10At390(page);
+      out.push(`90° Left on page 1 saved ${pdf.name} ("${done.progress}"); the angle buttons have a focus ring`);
+    } else {
+      expect(loaded.cards === 3, `${loaded.cards} thumbnails, not 3`);
+      expect(await page.locator('#pagesGrid .delete-btn[type="button"]').count() === 3, "the remove buttons aren't type=button");
+      await page.locator("#pagesGrid .page-card").nth(1).locator(".delete-btn").click();
+      const removed = await page.evaluate(() => ({ focus: document.activeElement.closest(".page-card")?.querySelector("img").alt, cards: document.getElementById("pagesGrid").children.length }));
+      expect(removed.cards === 2 && /3$/.test(removed.focus || ""), `after removing page 2: ${JSON.stringify(removed)}`);
+      const done = await b10Link(page, "#saveBtn");
+      expect(done.link === "o-btn o-btn-primary" && done.focus === "saveBtn", `after saving: ${JSON.stringify(done)}`);
+      const pdf = await savedFrom(page, () => page.click("#result a[download]"));
+      expect(b10Pages(pdf.bytes) === "Fixture page 1|Fixture page 3", `${pdf.name} holds ${b10Pages(pdf.bytes)}`);
+      widths.result = await b10At390(page);
+      await page.locator("#pagesGrid .page-card").nth(1).locator(".delete-btn").click();
+      const changed = await page.evaluate(B10_STATE);
+      expect(changed.result === 0 && changed.cards === 1 && /delete-btn/.test(changed.focus), `removing a page after saving: ${JSON.stringify(changed)}`);
+      out.push(`page 2 removed (focus on page 3's remove button), ${pdf.name} holds pages 1 and 3; removing another page dropped it`);
+    }
+    // Start over: the empty tool again, every setting back, focus on the file picker.
+    await page.click("#startOverBtn");
+    const after = await page.evaluate(B10_STATE);
+    const defaults = await page.evaluate(B10_DEFAULTS[slug]);
+    expect(after.frame === "idle" && after.zone && after.status === "" && (after.result === null || after.result === 0) && after.error === "" &&
+      after.progress === "" && after.focus === "fileInput" && defaults, `after Start over: ${JSON.stringify(after)}, defaults ${defaults}`);
+    widths.after = await b10At390(page);
+    out.push("Start over emptied the tool and put its settings back with focus on the file picker");
+    // A text file after a good PDF clears it and shows the message.
+    await b10Load(page, file);
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent !== "", null, { timeout: 10000 });
+    const second = await page.evaluate(B10_STATE);
+    expect(second.frame === "idle" && second.status === "" && (second.cards === null || second.cards === 0), `a text file after a good PDF: ${JSON.stringify(second)}`);
+    out.push("a text file after a good PDF cleared it");
+    // A PDF chosen while the first is still loading wins: nothing of the first is left (the Organizer used to mix both
+    // files' thumbnails).
+    await page.setInputFiles("#fileInput", B10_PDF("long.pdf", 12));
+    const last = await b10Load(page, B10_PDF("short.pdf", 2));
+    await page.waitForTimeout(400);
+    const settled = await page.evaluate(B10_STATE);
+    expect(last.status.includes("short.pdf") && settled.status === last.status && (settled.cards === null || settled.cards === 2), `a second PDF during the first one's load: ${JSON.stringify(settled)}`);
+    out.push(`a second PDF chosen during the first one's load replaced it ("${settled.status}")`);
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll at 390 px: ${JSON.stringify(widths)}`);
+    out.push("0 px sideways at 390 px");
+    return out.join("; ") + "; " + mustFail("the frame left active after Start over", () => expect({ ...after, frame: "active" }.frame === "idle", "x"));
+  },
+}));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -6892,7 +7076,7 @@ const CASES = [
     async run(page, lang) {
       const pdf = fixturePdf("Fixture", ["page 1", "page 2", "page 3"]);
       await page.setInputFiles("#fileInput", { name: "three.pdf", mimeType: "application/pdf", buffer: pdf });
-      await page.locator("#saveBtn").waitFor({ state: "visible", timeout: 30000 });
+      await page.locator("#saveBtn:not([disabled])").waitFor({ timeout: 30000 });
       const thumbs = await page.evaluate(async () => {
         const out = [];
         for (const img of document.querySelectorAll("#pagesGrid .page-card img")) {
@@ -7080,7 +7264,7 @@ const CASES = [
       const t = FILE_NAME_WORDS[lang];
       const rotate = async (fileName) => {
         await page.setInputFiles("#fileInput", { name: fileName, mimeType: "application/pdf", buffer: fixturePdf("Rotate me", ["page 1", "page 2"]) });
-        await page.waitForFunction((n) => document.getElementById("dropzoneText").textContent.includes(n), fileName, { timeout: 30000 });
+        await page.waitForFunction((n) => (document.getElementById("fileStatus") || document.getElementById("dropzoneText")).textContent.includes(n), fileName, { timeout: 30000 });
         await page.locator("#editor").waitFor({ state: "visible", timeout: 30000 });
         const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.click("#rotateBtn")]);
         return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
@@ -7207,14 +7391,16 @@ const CASES = [
       const typed = await state();
       expect(typed.error === "" && typed.invalid === null && typed.described === "rangeHint", `after typing: ${JSON.stringify(typed)}`);
 
-      // Keyboard only: Tab from the last angle button to the field, type, Tab to Rotate, Enter.
+      // Keyboard only: Tab from the last angle button to the field, type, Tab past Start over to Rotate, Enter.
       await page.fill("#pagesInput", "");
       await page.focus('.angle-btn[data-angle="180"]');
       await page.keyboard.press("Tab");
       expect(await page.evaluate(() => document.activeElement.id) === "pagesInput", "Tab from the last angle button doesn't reach the pages field");
       await page.keyboard.type("11");
       await page.keyboard.press("Tab");
-      expect(await page.evaluate(() => document.activeElement.id) === "rotateBtn", "Tab from the pages field doesn't reach Rotate");
+      expect(await page.evaluate(() => document.activeElement.id) === "startOverBtn", "Tab from the pages field doesn't reach Start over");
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => document.activeElement.id) === "rotateBtn", "Tab from Start over doesn't reach Rotate");
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => document.getElementById("rangeError").textContent, null, { timeout: 10000 });
       expect(await page.textContent("#rangeError") === MSG.page("11"), "Enter on Rotate doesn't show the error");
@@ -7376,6 +7562,7 @@ const CASES = [
   ...PDF_BUILDER_CASES,
   ...PDF_READER_CASES,
   ...PDF_ONE_CASES,
+  ...PDF_PAGES_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -7908,11 +8095,12 @@ const CASES = [
       const afterZip = await state();
       expect(zipNames.length === 10 && afterZip.error === "" && afterZip.fileError === "", `ZIP: ${zipNames.length} files, range error ${JSON.stringify(afterZip.error)}`);
 
-      // Keyboard only: Tab from the file picker to the field, type, Tab to Extract, Enter.
+      // Keyboard only: Tab from the breadcrumb to the field (in the frame, the file picker hides with the upload zone once
+      // a PDF is open), type, Tab to Extract, Enter.
       await page.fill("#rangeInput", "");
-      await page.focus("#fileInput");
+      await page.focus(".breadcrumbs li:nth-child(2) a");
       await page.keyboard.press("Tab");
-      expect(await page.evaluate(() => document.activeElement.id) === "rangeInput", "Tab from the file picker doesn't reach the range field");
+      expect(await page.evaluate(() => document.activeElement.id) === "rangeInput", "Tab from the breadcrumb doesn't reach the range field");
       await page.keyboard.type("11");
       await page.keyboard.press("Tab");
       expect(await page.evaluate(() => document.activeElement.id) === "extractBtn", "Tab from the range field doesn't reach Extract");
@@ -10642,7 +10830,7 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
 const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];
