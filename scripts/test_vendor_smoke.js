@@ -4107,6 +4107,266 @@ const PDF_OVERLAY_CASES = Object.entries(B12_TOOLS).map(([slug, tool]) => ({
       "; " + mustFail("a result left after a changed setting", () => expect({ ...changed, result: 2 }.result === 0, "x"));
   },
 }));
+// Frame batch 13: Word to PDF, Excel to PDF, PowerPoint to PDF, PDF to Word and HTML to PDF in the frame (see
+// .claude/docs/frame.md, "Document converters, Batch 13"). None has a verb: each zone shows the idle upload icon.
+const B13_STATE = () => {
+  const $ = (id) => document.getElementById(id), d = document.documentElement;
+  const shown = (el) => !!el && el.getClientRects().length > 0;
+  const a = document.activeElement;
+  const link = $("result").querySelector("a[download]");
+  const warn = $("warnNote");
+  return {
+    frame: $("toolFrame").dataset.state, zone: shown($("dropzone")), note: shown(document.querySelector(".disclaimer")),
+    error: $("errorMsg").textContent, status: $("fileStatus") ? $("fileStatus").textContent : null,
+    zoneText: $("dropzoneText").textContent.trim(), count: $("pageCount") ? $("pageCount").textContent : null,
+    result: $("result").children.length, link: link ? link.className : null, linkText: link ? link.textContent : null,
+    file: link ? link.getAttribute("download") : null, progress: $("progressMsg").textContent,
+    warn: warn ? { display: warn.style.display, text: warn.textContent } : null,
+    convert: { disabled: $("convertBtn").disabled, label: $("convertBtn").textContent },
+    render: $("renderTarget") ? $("renderTarget").querySelectorAll(".docx-content").length : null,
+    focus: a ? a.id || a.tagName : null,
+    overflow: d.scrollWidth - d.clientWidth,
+  };
+};
+const b13At = async (page, width = 390) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width, height: 844 });
+  await page.waitForTimeout(150);
+  const o = (await page.evaluate(B13_STATE)).overflow;
+  await page.setViewportSize(size);
+  return o;
+};
+// No emoji in the frame outside the notes, buttons and links (they keep theirs; main session decision for the chain).
+const b13NoEmoji = (page) => page.locator("main").evaluate((m) => {
+  const top = m.querySelector(".o-frame-top").cloneNode(true);
+  top.querySelectorAll(".disclaimer, .warn-note, .note, button, a").forEach((n) => n.remove());
+  return !/[✅📁🔒⚠ℹ⬇]/u.test(top.textContent);
+});
+// Every run waits 600 ms before reading its file, so Start over or Clear comes while it is still going.
+const b13Slow = (page) => page.evaluate(() => {
+  const read = Blob.prototype.arrayBuffer;
+  Blob.prototype.arrayBuffer = function () { return new Promise((r) => setTimeout(r, 600)).then(() => read.call(this)); };
+  window.__b13Read = read;
+});
+const b13Fast = (page) => page.evaluate(() => { Blob.prototype.arrayBuffer = window.__b13Read; });
+const b13Revokes = (page) => page.evaluate(() => {
+  const r = URL.revokeObjectURL;
+  window.__b13Revoked = [];
+  URL.revokeObjectURL = (u) => { window.__b13Revoked.push(u); r.call(URL, u); };
+});
+const B13_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const B13_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const B13_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const B13_TOOLS = {
+  "word-to-pdf": { file: () => ({ name: "letter.docx", mimeType: B13_DOCX, buffer: fixtureDocx(["Frame batch heading", "A first paragraph", "A second paragraph"]) }), ext: "pdf",
+    vendor: ["/assets/vendor/mammoth/1.12.1/mammoth.browser.min.js", "/assets/vendor/html2canvas/1.4.1/html2canvas.min.js", JSPDF] },
+  "excel-to-pdf": { file: () => ({ name: "fruit.xlsx", mimeType: B13_XLSX, buffer: fixtureXlsx([["Item", "Qty"], ["Apple", 3], ["Pear", 5]]) }), ext: "pdf", vendor: [JSPDF],
+    unsupported: () => ({ name: "arabic.xlsx", mimeType: B13_XLSX, buffer: fixtureXlsx([["مرحبا بالعالم", "x"]]) }) },
+  "powerpoint-to-pdf": { file: () => ({ name: "deck.pptx", mimeType: B13_PPTX, buffer: fixturePptx([["Frame deck", "First point"], ["Second slide", "Last point"]]) }), ext: "pdf",
+    vendor: [JSZIP, JSPDF], unsupported: () => ({ name: "arabic.pptx", mimeType: B13_PPTX, buffer: fixturePptx([["مرحبا بالعالم"]]) }) },
+  "pdf-to-word": { file: (name = "words.pdf", n = 2) => ({ name, mimeType: "application/pdf", buffer: fixturePdf("Fixture", Array.from({ length: n }, (_, i) => `line ${i + 1}`)) }),
+    ext: "docx", vendor: [PDFJS, PDFJS_WORKER, "/assets/vendor/docx/9.7.1/index.iife.js"], worker: PDFJS_WORKER },
+};
+const b13Load = async (page, file) => {
+  await page.setInputFiles("#fileInput", file);
+  await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+  return page.evaluate(B13_STATE);
+};
+const DOC_CONVERTER_CASES = Object.entries(B13_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 13 converter (${slug})`,
+  page: `/${slug}/`,
+  vendor: tool.vendor,
+  ...(tool.worker ? { worker: tool.worker } : {}),
+  async run(page, lang) {
+    const out = [];
+    const idle = await page.evaluate(B13_STATE);
+    expect(idle.frame === "idle" && idle.zone && idle.note && idle.error === "" && idle.status === "", `on a fresh page: ${JSON.stringify(idle)}`);
+    const icons = { upload: await page.locator('#dropzone svg[data-lucide="upload"]').count(), verb: await page.locator("#dropzone .o-v-vs").count() };
+    expect(icons.upload === 1 && icons.verb === 0, `the upload zone shows ${JSON.stringify(icons)}`);
+    expect(await page.locator("#startOverBtn").textContent() === FRAME_STRINGS[lang].start_over &&
+      await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost", "Start over isn't the ghost o-btn");
+    expect(await page.locator("#convertBtn").getAttribute("class") === "o-btn o-btn-primary" && await page.locator("#convertBtn").getAttribute("type") === "button",
+      "#convertBtn isn't a primary o-btn");
+    expect(await b13NoEmoji(page), "an emoji is left in the frame outside the notes, buttons and links");
+    // The note on what the conversion keeps sits above the zone, with its emoji, in both states.
+    const note = await page.evaluate(() => { const n = document.querySelector(".o-frame-top .disclaimer"); return { first: n === document.querySelector(".tool").firstElementChild, text: n.textContent.trim() }; });
+    expect(note.first && note.text.startsWith("ℹ️"), `the note: ${JSON.stringify(note)}`);
+    expect(await page.locator("#pageCount").count() === (slug === "pdf-to-word" ? 1 : 0), "an empty page count line on a page that never writes it");
+    const widths = { idle: await b13At(page), idle320: await b13At(page, 320) };
+    // A file of the wrong kind on the empty tool: the message, still idle.
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    const refused = await page.evaluate(B13_STATE);
+    expect(refused.frame === "idle" && refused.zone && refused.error !== "", `a text file on the empty tool: ${JSON.stringify(refused)}`);
+    const file = tool.file();
+    const loaded = await b13Load(page, file);
+    expect(loaded.frame === "active" && !loaded.zone && loaded.note && loaded.focus === "convertBtn" && loaded.error === "" && loaded.status.includes(file.name) &&
+      !/[✅📁]/u.test(loaded.status) && (slug !== "pdf-to-word" || /\b2 p(age|ágina)s/.test(loaded.count)), `once the file opens: ${JSON.stringify(loaded)}`);
+    out.push(`a text file left it idle ("${refused.error}"); ${file.name} opened the frame ("${loaded.status}"${loaded.count ? `, "${loaded.count}"` : ""}, focus on Convert)`);
+    widths.active = await b13At(page);
+    await page.click("#convertBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 60000 });
+    await page.waitForFunction(() => !document.getElementById("convertBtn").disabled, null, { timeout: 10000 });
+    const done = await page.evaluate(B13_STATE);
+    expect(done.link === "o-btn o-btn-primary" && done.linkText.startsWith("⬇️") && done.focus === "convertBtn" && done.error === "", `after Convert: ${JSON.stringify(done)}`);
+    const saved = await savedFrom(page, () => page.click("#result a[download]"));
+    if (tool.ext === "pdf") {
+      expect(saved.bytes.subarray(0, 5).toString() === "%PDF-" && pdfPageCount(saved.bytes) >= 1, `${saved.name} isn't a PDF`);
+    } else {
+      const names = zipEntries(saved.bytes).map((f) => f.name);
+      expect(names.includes("word/document.xml"), `${saved.name} has no word/document.xml`);
+    }
+    expect(saved.name === file.name.replace(/\.\w+$/, `-orisod.${tool.ext}`), `the download is ${saved.name}`);
+    if (slug === "word-to-pdf") expect(done.render === 1, `the document's copy for the PDF: ${done.render}`);
+    out.push(`${saved.name} saved from an o-btn link ("${done.linkText}"), focus back on Convert`);
+    widths.result = await b13At(page);
+    // Start over: the empty tool again, the result's address released, focus on the file picker.
+    const url = await page.locator("#result a[download]").getAttribute("href");
+    await b13Revokes(page);
+    await page.click("#startOverBtn");
+    const after = await page.evaluate(B13_STATE);
+    const revoked = await page.evaluate((u) => window.__b13Revoked.includes(u), url);
+    expect(after.frame === "idle" && after.zone && after.status === "" && after.result === 0 && after.error === "" && after.progress === "" &&
+      after.focus === "fileInput" && after.warn.display === "none" && after.warn.text === "" && !after.convert.disabled && revoked &&
+      (slug !== "word-to-pdf" || after.render === 0) && (slug !== "pdf-to-word" || after.count === ""), `after Start over: ${JSON.stringify(after)}, released ${revoked}`);
+    widths.after = await b13At(page);
+    out.push("Start over emptied the tool, released the result's address and put focus on the file picker");
+    // A conversion still going when Start over is clicked writes nothing and leaves Convert enabled.
+    await b13Load(page, file);
+    await b13Slow(page);
+    await page.click("#convertBtn");
+    await page.click("#startOverBtn");
+    await page.waitForTimeout(1500);
+    await b13Fast(page);
+    const late = await page.evaluate(B13_STATE);
+    expect(late.frame === "idle" && late.result === 0 && late.progress === "" && late.error === "" && !late.convert.disabled, `a run under way after Start over: ${JSON.stringify(late)}`);
+    out.push("a conversion under way when Start over was clicked wrote nothing");
+    // A text file after a good one clears it and shows the message.
+    await b13Load(page, file);
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent !== "", null, { timeout: 10000 });
+    const second = await page.evaluate(B13_STATE);
+    expect(second.frame === "idle" && second.status === "" && second.result === 0, `a text file after a good one: ${JSON.stringify(second)}`);
+    out.push("a text file after a good one cleared it");
+    if (tool.unsupported) {
+      // The scan for characters the PDF can't show, still going when a refused file comes, writes no note.
+      await b13Slow(page);
+      await page.setInputFiles("#fileInput", tool.unsupported());
+      await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+      await page.waitForTimeout(1500);
+      await b13Fast(page);
+      const scan = await page.evaluate(B13_STATE);
+      expect(scan.frame === "idle" && scan.warn.display === "none" && scan.warn.text === "", `a scan after a refused file: ${JSON.stringify(scan)}`);
+      // The same file left open: its note shows, with its emoji.
+      await b13Load(page, tool.unsupported());
+      await page.waitForFunction(() => document.getElementById("warnNote").style.display === "block", null, { timeout: 15000 });
+      const warned = await page.evaluate(B13_STATE);
+      expect(warned.warn.text.startsWith("⚠️"), `the unsupported-characters note: ${JSON.stringify(warned.warn)}`);
+      out.push("a scan still going when a refused file came wrote no note; left open, the note shows with its ⚠️");
+    }
+    if (slug === "pdf-to-word") {
+      // A PDF chosen while the first is still loading wins: nothing of the first is left.
+      await page.setInputFiles("#fileInput", tool.file("long.pdf", 12));
+      const last = await b13Load(page, tool.file("short.pdf", 2));
+      await page.waitForTimeout(500);
+      const settled = await page.evaluate(B13_STATE);
+      expect(last.status.includes("short.pdf") && settled.status === last.status && /\b2 p(age|ágina)s/.test(settled.count), `a second PDF during the first one's load: ${JSON.stringify(settled)}`);
+      out.push(`a second PDF chosen during the first one's load replaced it ("${settled.status}", "${settled.count}")`);
+    }
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll: ${JSON.stringify(widths)}`);
+    out.push("0 px sideways at 390 px (and 320 px idle)");
+    return out.join("; ") + "; " + mustFail("the frame left active after Start over", () => expect({ ...after, frame: "active" }.frame === "idle", "x")) +
+      "; " + mustFail("a result left after Start over", () => expect({ ...after, result: 2 }.result === 0, "x"));
+  },
+}));
+// HTML to PDF works without a file (the Hash pattern): the frame stays idle, the zone only fills the box, Clear empties it.
+const HTML_FRAME_CASES = [{
+  name: "Frame batch 13 HTML to PDF (html-to-pdf)",
+  page: "/html-to-pdf/",
+  vendor: ["/assets/vendor/html2canvas/1.4.1/html2canvas.min.js", JSPDF],
+  async run(page, lang) {
+    const out = [];
+    const es = lang === "es";
+    const idle = await page.evaluate(B13_STATE);
+    expect(idle.frame === "idle" && idle.zone && idle.error === "" && idle.result === 0, `on a fresh page: ${JSON.stringify(idle)}`);
+    const zoneLabel = idle.zoneText;
+    expect(await page.locator('#dropzone svg[data-lucide="upload"]').count() === 1, "no idle upload icon in the zone");
+    expect(await page.locator("#convertBtn").getAttribute("class") === "o-btn o-btn-primary" && await page.locator("#convertBtn").getAttribute("type") === "button",
+      "#convertBtn isn't a primary o-btn");
+    const clear = await page.evaluate(() => { const b = document.getElementById("clearBtn"); return { cls: b.className, type: b.type, text: b.textContent, icon: !!b.querySelector('svg[data-lucide="trash-2"]') }; });
+    expect(clear.cls === "o-btn o-btn-secondary" && clear.type === "button" && clear.text === (es ? "Borrar" : "Clear") && clear.icon, `the Clear button: ${JSON.stringify(clear)}`);
+    expect(await b13NoEmoji(page), "an emoji is left in the frame outside the notes, buttons and links");
+    // The sample is written with entities in the page: one H1 in <main>, and the box holds the markup as before.
+    const sample = await page.evaluate(() => ({ h1: document.querySelectorAll("main h1").length, value: document.getElementById("htmlInput").value }));
+    expect(sample.h1 === 1 && sample.value.startsWith('<h1 style="color:#2563eb;">') && sample.value.endsWith("</ul>") && !sample.value.includes("&lt;"),
+      `the sample: ${JSON.stringify(sample)}`);
+    const widths = { idle: await b13At(page), idle320: await b13At(page, 320) };
+    // The sample converts as it is.
+    await page.waitForFunction(() => !!document.getElementById("previewFrame").contentDocument.querySelector("h1"), null, { timeout: 10000 });
+    await page.click("#convertBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 60000 });
+    await page.waitForFunction(() => !document.getElementById("convertBtn").disabled, null, { timeout: 10000 });
+    const done = await page.evaluate(B13_STATE);
+    expect(done.frame === "idle" && done.zone && done.link === "o-btn o-btn-primary" && done.file === "html-orisod.pdf" && done.focus === "convertBtn", `after Convert: ${JSON.stringify(done)}`);
+    const saved = await savedFrom(page, () => page.click("#result a[download]"));
+    expect(saved.bytes.subarray(0, 5).toString() === "%PDF-" && pdfPageCount(saved.bytes) === 1, `${saved.name} isn't a one-page PDF`);
+    out.push(`the sample (one <h1> in the page) converted to ${saved.name}, focus back on Convert`);
+    widths.result = await b13At(page);
+    // A file fills the box; the zone stays, saying so without an emoji.
+    await page.setInputFiles("#fileInput", { name: "page.html", mimeType: "text/html", buffer: Buffer.from("<p>From a file</p>") });
+    await page.waitForFunction(() => document.getElementById("htmlInput").value === "<p>From a file</p>", null, { timeout: 10000 });
+    const filled = await page.evaluate(B13_STATE);
+    expect(filled.frame === "idle" && filled.zone && filled.zoneText === (es ? "page.html cargado" : "page.html loaded"), `after a file: ${JSON.stringify(filled)}`);
+    // A refused file changes nothing but the message, and the same file can be chosen again.
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    const refused = await page.evaluate(() => ({ error: document.getElementById("errorMsg").textContent, value: document.getElementById("htmlInput").value, input: document.getElementById("fileInput").value }));
+    expect(refused.error !== "" && refused.value === "<p>From a file</p>" && refused.input === "", `a refused file: ${JSON.stringify(refused)}`);
+    out.push(`a file filled the box ("${filled.zoneText}"); a text file only showed "${refused.error}"`);
+    // Clear: an empty box and preview, no file name, result or message, the page size and orientation kept, focus in the box.
+    await page.selectOption("#sizeSelect", "letter");
+    await page.selectOption("#orientationSelect", "landscape");
+    const url = await page.locator("#result a[download]").getAttribute("href");
+    await b13Revokes(page);
+    await page.click("#clearBtn");
+    await page.waitForTimeout(200);
+    const cleared = await page.evaluate(() => ({ value: document.getElementById("htmlInput").value, input: document.getElementById("fileInput").value,
+      preview: document.getElementById("previewFrame").contentDocument.body ? document.getElementById("previewFrame").contentDocument.body.innerHTML : "",
+      size: document.getElementById("sizeSelect").value, orientation: document.getElementById("orientationSelect").value }));
+    const after = await page.evaluate(B13_STATE);
+    const revoked = await page.evaluate((u) => window.__b13Revoked.includes(u), url);
+    expect(cleared.value === "" && cleared.input === "" && cleared.preview === "" && cleared.size === "letter" && cleared.orientation === "landscape" &&
+      after.result === 0 && after.error === "" && after.progress === "" && after.zoneText === zoneLabel && after.focus === "htmlInput" && revoked,
+      `after Clear: ${JSON.stringify({ ...cleared, ...after })}, released ${revoked}`);
+    out.push("Clear emptied the box, preview, file name, result and message, kept Letter and Landscape, released the address and put focus in the box");
+    // A file read that ends after Clear writes nothing.
+    await page.evaluate(() => {
+      const read = FileReader.prototype.readAsText;
+      FileReader.prototype.readAsText = function (f) { setTimeout(() => read.call(this, f), 600); };
+    });
+    await page.setInputFiles("#fileInput", { name: "late.html", mimeType: "text/html", buffer: Buffer.from("<p>Late</p>") });
+    await page.click("#clearBtn");
+    await page.waitForTimeout(1200);
+    const lateRead = await page.evaluate(B13_STATE);
+    const lateValue = await page.inputValue("#htmlInput");
+    expect(lateValue === "" && lateRead.zoneText === zoneLabel, `a file read after Clear: ${lateValue} / ${lateRead.zoneText}`);
+    // A conversion still going when Clear is clicked writes nothing; Convert gets its label back.
+    await page.fill("#htmlInput", "<p>Slow</p>");
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      const draw = window.html2canvas;
+      window.html2canvas = (...a) => new Promise((r) => setTimeout(r, 600)).then(() => draw(...a));
+    });
+    await page.click("#convertBtn");
+    await page.click("#clearBtn");
+    await page.waitForTimeout(1500);
+    const late = await page.evaluate(B13_STATE);
+    expect(late.result === 0 && late.progress === "" && !late.convert.disabled && late.convert.label === (es ? "Convertir a PDF" : "Convert to PDF"), `a run under way after Clear: ${JSON.stringify(late)}`);
+    out.push("a file read and a conversion still going when Clear was clicked wrote nothing");
+    widths.after = await b13At(page);
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll: ${JSON.stringify(widths)}`);
+    out.push("0 px sideways at 390 px (and 320 px idle)");
+    return out.join("; ") + "; " + mustFail("a result left after Clear", () => expect({ ...after, result: 1 }.result === 0, "x"));
+  },
+}];
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -8028,6 +8288,8 @@ const CASES = [
   ...PDF_PAGES_CASES,
   ...PDF_LAYOUT_CASES,
   ...PDF_OVERLAY_CASES,
+  ...DOC_CONVERTER_CASES,
+  ...HTML_FRAME_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -11295,7 +11557,7 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
 const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];
