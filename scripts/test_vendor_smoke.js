@@ -7,10 +7,11 @@
  * locally too after adding or updating a library in assets/vendor, or after
  * changing how a page loads one:
  *
- *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|rest] [case name ...]
+ *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|rest] [case name ...]
  *
  * --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
- * ("Page frame (every frame page) ..."), --group rest the others (CI runs them as three parallel jobs).
+ * ("Page frame (every frame page) ..."), --group image-formats only the image output format cases (FORMAT_CASES), --group
+ * rest the others (CI runs them as four parallel jobs).
  *
  * How it works: a headless Chromium loads each tool page as https://orisod.com/...,
  * and every orisod.com request is answered from the local files, so root-absolute
@@ -2536,15 +2537,15 @@ async function imageDownload(page, row) {
 }
 const IMAGE_EDITORS = [
   { tool: "add-border-to-image", words: ["bordered", "con-borde"], ext: "png", mode: "auto", button: "#downloadBtn" },
-  { tool: "blur-area-tool", words: ["blurred", "difuminada"], ext: "jpg", mode: "auto", button: "#applyBtn", prep: dragOnCanvas },
+  { tool: "blur-area-tool", words: ["blurred", "difuminada"], ext: "png", mode: "auto", button: "#applyBtn", prep: dragOnCanvas },
   { tool: "compress-image", words: ["compressed", "comprimida"], ext: "jpg", mode: "link", button: "#compressBtn", showsInput: true },
-  { tool: "image-color-filters", words: ["filtered", "filtrada"], ext: "jpg", mode: "auto", button: "#downloadBtn" },
-  { tool: "resize-image", words: ["resized", "redimensionada"], ext: "jpg", mode: "link", button: "#resizeBtn", showsInput: true },
+  { tool: "image-color-filters", words: ["filtered", "filtrada"], ext: "png", mode: "auto", button: "#downloadBtn" },
+  { tool: "resize-image", words: ["resized", "redimensionada"], ext: "png", mode: "link", button: "#resizeBtn", showsInput: true },
   { tool: "rotate-image", words: ["rotated", "girada"], ext: "png", mode: "auto", button: "#downloadBtn" },
   { tool: "round-image-corners", words: ["rounded", "redondeada"], ext: "png", mode: "auto", button: "#downloadBtn",
     also: { words: ["circle", "circulo"], prep: (page) => page.click("#circleBtn") } },
-  { tool: "watermark-adder", words: ["watermarked", "marca-de-agua"], ext: "jpg", mode: "auto", button: "#downloadBtn" },
-  { tool: "social-media-crop", words: ["instagram-post", "publicacion-de-instagram"], ext: "jpg", mode: "auto", button: "#cropBtn", prep: dragOnCanvas },
+  { tool: "watermark-adder", words: ["watermarked", "marca-de-agua"], ext: "png", mode: "auto", button: "#downloadBtn" },
+  { tool: "social-media-crop", words: ["instagram-post", "publicacion-de-instagram"], ext: "png", mode: "auto", button: "#cropBtn", prep: dragOnCanvas },
   { tool: "exif-remover", words: ["no-exif", "sin-exif"], ext: "png", mode: "link", button: "#removeBtn" },
 ];
 const IMAGE_CONVERTERS = [
@@ -2570,13 +2571,15 @@ const UPLOAD_FRAME_TOOLS = {
     settings: () => ({ quality: document.getElementById("quality").value, shown: document.getElementById("qualityValue").textContent }),
     defaults: { quality: "70", shown: "70" } },
   "resize-image": { type: "png", run: "#resizeBtn",
-    change: async (page) => { await page.uncheck("#lockRatio"); await page.fill("#width", "50"); },
-    settings: () => ({ width: document.getElementById("width").value, height: document.getElementById("height").value, lock: document.getElementById("lockRatio").checked }),
-    defaults: { width: "", height: "", lock: true } },
+    change: async (page) => { await page.uncheck("#lockRatio"); await page.fill("#width", "50"); await page.selectOption("#formatSelect", "webp"); },
+    settings: () => ({ width: document.getElementById("width").value, height: document.getElementById("height").value, lock: document.getElementById("lockRatio").checked,
+      format: document.getElementById("formatSelect").value }),
+    defaults: { width: "", height: "", lock: true, format: "auto" } },
   "rotate-image": { type: "png", run: "#rotateRightBtn",
-    change: async (page) => { await page.click("#flipHBtn"); },
-    settings: () => ({ original: document.getElementById("originalDisplay").hasAttribute("src"), preview: document.getElementById("previewImg").hasAttribute("src") }),
-    defaults: { original: false, preview: false } },
+    change: async (page) => { await page.click("#flipHBtn"); await page.selectOption("#formatSelect", "jpg"); },
+    settings: () => ({ original: document.getElementById("originalDisplay").hasAttribute("src"), preview: document.getElementById("previewImg").hasAttribute("src"),
+      format: document.getElementById("formatSelect").value }),
+    defaults: { original: false, preview: false, format: "auto" } },
   "gif-to-jpg-png": { type: "gif", run: "#convertBtn",
     change: async (page) => { await page.click("#pngBtn"); },
     settings: () => ({ jpg: document.getElementById("jpgBtn").getAttribute("aria-pressed"), png: document.getElementById("pngBtn").getAttribute("aria-pressed") }),
@@ -2754,7 +2757,7 @@ async function batch3Pixel(page) {
     const c = document.createElement("canvas");
     c.width = img.naturalWidth; c.height = img.naturalHeight;
     c.getContext("2d").drawImage(img, 0, 0);
-    return [...c.getContext("2d").getImageData(5, 5, 1, 1).data.slice(0, 3)];
+    return [...c.getContext("2d").getImageData(5, 5, 1, 1).data];
   });
 }
 async function batch3Result(page, button) {
@@ -2799,7 +2802,7 @@ const BATCH3_FIX_CASES = [
     expect(afterRefused.live === 0, `a refused file left ${afterRefused.live} address(es)`);
     await batch3Load(page, await batch3Png(page, true));
     notes.push(await batch3Refused(page, BATCH3_BROKEN_PNG, message, "#compressBtn"));
-    return `transparent corner saved as rgb(${px}); compressed twice: ${again.made} made, 1 kept; quality change removed the result and released it; ` +
+    return `transparent corner saved as rgb(${px.slice(0, 3)}); compressed twice: ${again.made} made, 1 kept; quality change removed the result and released it; ` +
       `focus on the quality slider once the file opened; a text file and a broken PNG after a good file: "${message}", the frame idle, nothing left; ` +
       [mustFail("a black corner", () => expect(isWhite([0, 0, 0]), "x")), ...notes].join("; ");
   }],
@@ -2808,6 +2811,11 @@ const BATCH3_FIX_CASES = [
     await batch3Load(page, await batch3Png(page, true));
     const focus = (await batch3State(page)).focus;
     expect(focus === "width", `focus after the file opened: ${focus}`);
+    await batch3Result(page, "#resizeBtn");
+    const kept = await batch3Pixel(page);
+    expect(kept[3] === 0, `a transparent corner of a PNG is ${kept}, not transparent`);
+    await page.selectOption("#formatSelect", "jpg");
+    expect((await batch3State(page)).result === 0, "after changing the format the old result is still shown");
     await batch3Result(page, "#resizeBtn");
     const px = await batch3Pixel(page);
     expect(isWhite(px), `a transparent corner saved as JPG is ${px}, not white`);
@@ -2823,7 +2831,7 @@ const BATCH3_FIX_CASES = [
       stale.push(label);
     }
     const counts = await urls();
-    expect(counts.made === 0, `Resize made ${counts.made} object address(es)`);
+    expect(counts.made === 6 && counts.live === 0, `six results, all out of date: ${JSON.stringify(counts)} (each address must be released)`);
     const message = lang === "es" ? "Selecciona un archivo de imagen válido." : "Please select a valid image file.";
     await page.check("#lockRatio");
     await batch3Load(page, await batch3Png(page, true));
@@ -2831,7 +2839,7 @@ const BATCH3_FIX_CASES = [
     expect(await page.inputValue("#width") === "" && await page.inputValue("#height") === "", "the old sizes stayed after a refused file");
     await batch3Load(page, await batch3Png(page, true));
     notes.push(await batch3Refused(page, BATCH3_BROKEN_PNG, message, "#resizeBtn"));
-    return `transparent corner saved as rgb(${px}); the result goes when ${stale.join(", ")} change(s); results are data addresses (0 object addresses); ` +
+    return `transparent corner kept in a PNG, saved as rgb(${px.slice(0, 3)}) in a JPG; the result goes when ${stale.join(", ")} change(s); ${counts.made} object addresses made, all released; ` +
       `focus on the width field once the file opened; a text file and a broken PNG after a good file: "${message}", sizes emptied, the frame idle; ` +
       [mustFail("a black corner", () => expect(isWhite([0, 0, 0]), "x")), ...notes].join("; ");
   }],
@@ -2909,6 +2917,343 @@ const BATCH3_FIX_CASES = [
       `${end.made} object address(es) made, all released; ${notes.join("; ")}`;
   }],
 ].map(([slug, run]) => ({ name: `Frame batch 3 fixes (${slug})`, page: `/${slug}/`, vendor: [], run }));
+// Image output format (.claude/docs/image-format.md): what each editor saves for each kind of picture, read from the
+// downloaded bytes; the notes; the Format menu of Rotate and Resize Image; a browser that can't write WEBP (faked by
+// answering with a PNG, as such a browser does); saving that is dropped. The texts are the approved ones, typed here on
+// purpose and not read from assets/format/strings.json.
+const FORMAT_TEXT = {
+  en: { label: "Format", same: "Same as original", png: "Automatic (PNG)", jpg: "Automatic (JPG)", waiting: "Processing...",
+    jpg_note: "JPG has no transparency, so transparent areas become white.",
+    compress_note: "This tool saves JPG, so transparent areas become white.",
+    gif_note: "Only the first frame of an animated image is saved.",
+    webp_note: "This browser can't save images as WEBP, so your download will be a PNG.",
+    webp_error: "This browser can't save images as WEBP. Try another browser.",
+    failed: "Something went wrong processing this image. Please try a different file.",
+    converting: (name) => `Could not convert ${name}.`, refused: "Please select a valid image file." },
+  es: { label: "Formato", same: "Igual que el original", png: "Automático (PNG)", jpg: "Automático (JPG)", waiting: "Procesando...",
+    jpg_note: "JPG no admite transparencia, así que las zonas transparentes quedan en blanco.",
+    compress_note: "Esta herramienta guarda en JPG, así que las zonas transparentes quedan en blanco.",
+    gif_note: "Solo se guarda el primer fotograma de una imagen animada.",
+    webp_note: "Este navegador no puede guardar imágenes como WEBP, así que la descarga será un PNG.",
+    webp_error: "Este navegador no puede guardar imágenes como WEBP. Prueba con otro navegador.",
+    failed: "Ocurrió un error al procesar esta imagen. Prueba con otro archivo.",
+    converting: (name) => `No se pudo convertir ${name}.`, refused: "Selecciona un archivo de imagen válido." },
+};
+// 120x90 pictures, blue left half, made once with Pillow 12.3.0: an opaque AVIF, an AVIF with a transparent right half, a GIF.
+const AVIF_SOLID = Buffer.from("AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAQQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAeAAAAFoAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAASW1kYXQSAAoJGBm72WiAhoNCMjJEeHh4YhhJJJJlAAAAAMIQKaHz2Y3LXjJkW5lt8QOm2TBcgmVpVge5LnuNQUnfEiuCgA==", "base64");
+const AVIF_CLEAR = Buffer.from("AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAGGbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAACxpbG9jAAAAAEQAAAIAAQAAAAEAAAHQAAAAQAACAAAAAQAAAa4AAAAiAAAAQmlpbmYAAAAAAAIAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAABppbmZlAgAAAAACAABhdjAxQWxwaGEAAAAAGmlyZWYAAAAAAAAADmF1eGwAAgABAAEAAADDaXBycAAAAJ1pcGNvAAAAFGlzcGUAAAAAAAAAeAAAAFoAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAAA5waXhpAAAAAAEIAAAADGF2MUOBABwAAAAAOGF1eEMAAAAAdXJuOm1wZWc6bXBlZ0I6Y2ljcDpzeXN0ZW1zOmF1eGlsaWFyeTphbHBoYQAAAAAeaXBtYQAAAAAAAAACAAEEAQKDBAACBAEFhgcAAABqbWRhdBIACgYYGbvZYVAyFkRkAYYQtQY7p+HUTOd53NtcUdDWv6ASAAoJGBm72WiAhoNCMjFEeHh4YhhJJJJlAAAAAMIQKaHz2Y3LXjJkW5lt5rMQM7oHRQdWDcK5NjMx+FU1iTL5", "base64");
+const GIF_LARGE = Buffer.from("R0lGODdheABaAIEAACVj6////wAAAAAAACwAAAAAeABaAEAI/wABCBxIsKDBgwgTKiwYoKHDhxAjSpxIsSLEhRgzalRosaPHjxU3ihyJEaTJkx1Jqlw5EKXLlw5ZyhwJs+bJmTgz2tzpMafPhDyDUvxJlKHQow+LKgWAtGmApUWdIoVKVOpRqj+tCsXqU2tQrjm98gSLU+xOsjPN2kQrU21NtizdwoS7Uu5LuirtusRLUi9KvjT9mgQsUvBgwhoNg0ScWHFPxiUdp4S8UPJkykAth8ScWfNEzp09RwSNUPRn0gZNS0SdWvVF1gRdv4YtUHZS2rVtN8SdWzdvprqf8g4uHDfx38eHB0e+XLlv57aZPzfenPp02smtR4cuW/p27d25u1j2Hh78ePGqyZ83nx69afXt2b93Lxr+fPn16Xu2nx//fv2a8feffwECaJmABRJ4oIGSIbiggg0y6JiDEUI4oYSKUXihhRliaJiGHXL4oYeCgTiiiCWS6FdAADs=", "base64");
+const FORMAT_MIME = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
+async function formatInput(page, type) {
+  if (type === "png named .jpg") return { name: "mislabeled.jpg", mimeType: "image/jpeg", buffer: await fixtureImage(page, 120, 90, "image/png") };
+  if (type === "clear avif") return { name: "clear.avif", mimeType: "image/avif", buffer: AVIF_CLEAR };
+  if (type === "avif") return { name: "solid.avif", mimeType: "image/avif", buffer: AVIF_SOLID };
+  if (type === "gif") return { name: "moving.gif", mimeType: "image/gif", buffer: GIF_LARGE };
+  if (type === "bmp") return { name: "plain.bmp", mimeType: "image/bmp", buffer: fixtureBmp(120, 90) };
+  if (type === "svg") return { name: "drawing.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90"><rect width="60" height="90"/></svg>') };
+  return { name: `photo-${type}.${type}`, mimeType: FORMAT_MIME[type], buffer: await fixtureImage(page, 120, 90, FORMAT_MIME[type], { transparent: type !== "jpg" }) };
+}
+const bytesFormat = (b) => (b.subarray(0, 3).toString("hex") === "ffd8ff" ? "jpg" : b.subarray(0, 4).toString("hex") === "89504e47" ? "png"
+  : b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP" ? "webp" : "something else");
+async function formatLoad(page, file) {
+  await page.setInputFiles("#fileInput", file);
+  await page.waitForFunction((n) => (document.getElementById("fileStatus") || document.getElementById("dropzoneText")).textContent.includes(n), file.name, { timeout: 30000 });
+}
+const formatNotes = (page) => page.$$eval("#formatNote p", (ps) => ps.map((p) => p.textContent));
+async function expectFormatNotes(page, want, what) {
+  await page.waitForFunction((w) => JSON.stringify(Array.from(document.querySelectorAll("#formatNote p"), (p) => p.textContent)) === w, JSON.stringify(want), { timeout: 5000 }).catch(() => {});
+  // Notes are filled just after the tool shows (50 ms), so "none" is read once that has passed.
+  if (!want.length) await page.waitForTimeout(120);
+  const got = await formatNotes(page);
+  expect(JSON.stringify(got) === JSON.stringify(want), `${what}: the notes are ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+}
+async function formatSave(page, row) {
+  await page.evaluate(() => document.getElementById("result")?.replaceChildren());
+  const r = await imageDownload(page, row);
+  return { name: r.name, bytes: r.bytes, format: bytesFormat(r.bytes) };
+}
+function expectFormat(r, want, what) {
+  expect(r.format === want, `${what} was saved as ${r.format}, not ${want}`);
+  expect(r.name.endsWith("." + want), `${what}: ${want} bytes in a file called ${r.name}`);
+}
+// Every way to write an image answers a WEBP request with a PNG, as in a browser that can't write WEBP.
+const withoutWebp = (page) => page.evaluate(() => {
+  const p = HTMLCanvasElement.prototype, blob = p.toBlob, url = p.toDataURL;
+  p.toBlob = function (cb, type, q) { return blob.call(this, cb, type === "image/webp" ? "image/png" : type, q); };
+  p.toDataURL = function (type, q) { return url.call(this, type === "image/webp" ? "image/png" : type, q); };
+});
+// Writing takes 400 ms, so a check can act meanwhile. window.__begun and window.__writes count the pictures whose writing
+// has started and ended.
+const slowSaving = (page) => page.evaluate(() => {
+  const p = HTMLCanvasElement.prototype, blob = p.toBlob;
+  window.__writes = window.__begun = 0;
+  p.toBlob = function (cb, ...a) { window.__begun++; return blob.call(this, (b) => setTimeout(() => { window.__writes++; cb(b); }, 400), ...a); };
+});
+// A file is being written: the waiting line shows and toBlob has been called but hasn't answered.
+const formatBusy = (page, T) => page.waitForFunction((w) => document.getElementById("saveStatus").textContent === w && window.__begun > window.__writes, T.waiting, { timeout: 5000 });
+const FORMAT_EDITORS = [...IMAGE_EDITORS.filter((e) => e.tool !== "compress-image"),
+  { tool: "crop-image", mode: "auto", button: "#cropBtn", prep: dragOnCanvas }];
+const FORMAT_MENU = ["rotate-image", "resize-image"];
+// What each picture becomes, and the note it brings.
+const FORMAT_TABLE = [["jpg", "jpg"], ["png", "png"], ["webp", "webp"], ["png named .jpg", "png"], ["gif", "png", "gif_note"], ["svg", "png"],
+  ["bmp", "png"], ["avif", "jpg"], ["clear avif", "png"]];
+const FORMAT_EDITOR_CASES = FORMAT_EDITORS.map((row) => ({
+  name: `Output format (${row.tool})`,
+  page: `/${row.tool}/`,
+  vendor: [],
+  async run(page, lang) {
+    const T = FORMAT_TEXT[lang], seen = [];
+    let last;
+    for (const [type, auto, note] of FORMAT_TABLE) {
+      const want = row.tool === "round-image-corners" ? "png" : auto;
+      await formatLoad(page, await formatInput(page, type));
+      await expectFormatNotes(page, note ? [T[note]] : [], `${row.tool}, ${type}`);
+      last = await formatSave(page, row);
+      expectFormat(last, want, `${row.tool}: ${type}`);
+      seen.push(`${type} to ${want}`);
+    }
+    const menu = await page.locator("#formatSelect").count();
+    expect(menu === (FORMAT_MENU.includes(row.tool) ? 1 : 0), `${row.tool} has ${menu} Format menu(s)`);
+    const notes = [];
+    if (row.tool === "add-border-to-image") {
+      // Rounded corners are transparent: PNG while the radius is above 0, the picture's own format again at 0.
+      const jpg = await formatInput(page, "jpg");
+      await formatLoad(page, jpg);
+      await page.locator("#radiusSlider").fill("20");
+      expectFormat(await formatSave(page, row), "png", "a JPG with rounded corners");
+      await page.locator("#radiusSlider").fill("0");
+      expectFormat(await formatSave(page, row), "jpg", "a JPG with the radius back at 0");
+      notes.push("a JPG with a corner radius is a PNG, and a JPG again at radius 0");
+    }
+    // JPG written by the shared helper: see-through parts on white, half-transparent ones mixed with it.
+    const px = await page.evaluate(async () => {
+      const c = document.createElement("canvas");
+      c.width = 32; c.height = 16;
+      const x = c.getContext("2d");
+      x.fillStyle = "rgba(0,0,0,0.5)"; x.fillRect(16, 0, 16, 16);
+      const out = await orisodEncode(c, "jpg");
+      const bmp = await createImageBitmap(out.blob);
+      const d = document.createElement("canvas").getContext("2d");
+      d.drawImage(bmp, 0, 0);
+      return { clear: [...d.getImageData(4, 8, 1, 1).data], half: [...d.getImageData(26, 8, 1, 1).data] };
+    });
+    expect(isWhite(px.clear) && px.half.slice(0, 3).every((v) => v > 120 && v < 136), `on JPG: transparent is ${px.clear}, half-transparent black ${px.half}`);
+    // A browser that can't write WEBP: PNG, named .png, with the note (Round Image Corners: PNG anyway, no note).
+    const round = row.tool === "round-image-corners";
+    await page.reload({ waitUntil: "load" });
+    const webpFile = await formatInput(page, "webp");
+    await withoutWebp(page);
+    await formatLoad(page, webpFile);
+    await expectFormatNotes(page, round ? [] : [T.webp_note], `${row.tool}, WEBP not writable`);
+    expectFormat(await formatSave(page, row), "png", `${row.tool}: a WEBP where WEBP can't be written`);
+    // A picture too large to write (the browser answers with nothing): the message, no file.
+    await page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = function (cb) { setTimeout(() => cb(null), 0); }; document.getElementById("result")?.replaceChildren(); });
+    let downloads = 0;
+    const count = () => { downloads++; };
+    page.on("download", count);
+    if (row.prep) await row.prep(page);
+    await page.click(row.button);
+    await page.waitForFunction((m) => Array.from(document.querySelectorAll(".error"), (e) => e.textContent).includes(m), T.failed, { timeout: 10000 });
+    const wait = await page.locator("#saveStatus").textContent();
+    expect(wait === "" && !downloads && !(await page.locator("#result a[download]").count()), `nothing written: waiting line "${wait}", ${downloads} download(s)`);
+    page.off("download", count);
+    return `${seen.join(", ")}; ${notes.map((n) => n + "; ").join("")}transparent parts of a JPG rgb(${px.clear.slice(0, 3)}), half-transparent black rgb(${px.half.slice(0, 3)}); ` +
+      `no WEBP writing: PNG${round ? ", no note" : ' with "' + T.webp_note + '"'}; nothing written: "${T.failed}", no file; ` +
+      [mustFail("JPG bytes named .png", () => expectFormat({ ...last, format: "jpg" }, "png", "test")),
+        mustFail("PNG bytes named .jpg", () => expectFormat({ ...last, format: "png", name: "x.jpg" }, "png", "test"))].join("; ");
+  },
+}));
+const FORMAT_MENU_CASES = FORMAT_MENU.map((slug) => ({
+  name: `Format menu (${slug})`,
+  page: `/${slug}/`,
+  vendor: [],
+  async run(page, lang) {
+    const T = FORMAT_TEXT[lang], rotate = slug === "rotate-image";
+    const row = FORMAT_EDITORS.find((e) => e.tool === slug), run = row.button, firstControl = rotate ? "rotateLeftBtn" : "width";
+    const state = () => page.evaluate(() => {
+      const s = document.getElementById("formatSelect");
+      return { label: s.labels[0].textContent, options: Array.from(s.options, (o) => [o.value, o.textContent]), value: s.value,
+        described: s.getAttribute("aria-describedby"), role: document.getElementById("formatNote").getAttribute("role"), focus: document.activeElement.id };
+    });
+    const expectMenu = (s, first, value, what) => expect(s.label === T.label && s.value === value && s.described === "formatNote" && s.role === "status" &&
+      JSON.stringify(s.options) === JSON.stringify([["auto", first], ["jpg", "JPG"], ["png", "PNG"], ["webp", "WEBP"]]), `${what}: ${JSON.stringify(s)}`);
+    for (const [type, first] of [["jpg", T.same], ["png", T.same], ["webp", T.same], ["gif", T.png], ["svg", T.png], ["avif", T.jpg], ["clear avif", T.png]]) {
+      await formatLoad(page, await formatInput(page, type));
+      const s = await state();
+      expectMenu(s, first, "auto", type);
+      expect(s.focus === firstControl, `focus after ${type} opened: ${s.focus}`);
+    }
+    // Chosen by keyboard: PNG to JPG, the note, focus still on the menu, the transparent half white in the file.
+    await formatLoad(page, await formatInput(page, "png"));
+    if (!rotate) await formatSave(page, row);
+    await page.focus("#formatSelect");
+    await page.keyboard.press("ArrowDown");
+    await expectFormatNotes(page, [T.jpg_note], "JPG chosen for a PNG");
+    const picked = await state();
+    expectMenu(picked, T.same, "jpg", "JPG chosen");
+    expect(picked.focus === "formatSelect", `focus after the choice: ${picked.focus}`);
+    expect(rotate || !(await page.locator("#result").innerHTML()), "the PNG result stayed after choosing JPG");
+    const rightPixel = (src) => page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src || document.getElementById("previewImg").src;
+      await img.decode();
+      const x = document.createElement("canvas").getContext("2d");
+      x.drawImage(img, 0, 0);
+      return [...x.getImageData(100, 45, 1, 1).data];
+    }, src);
+    if (rotate) expect(isWhite(await rightPixel()), "the preview of a JPG doesn't show the white background");
+    const jpg = await formatSave(page, row);
+    expectFormat(jpg, "jpg", "JPG chosen for a PNG");
+    const white = await rightPixel("data:image/jpeg;base64," + jpg.bytes.toString("base64"));
+    expect(isWhite(white), `the transparent half saved as JPG is ${white}`);
+    await page.selectOption("#formatSelect", "webp");
+    await expectFormatNotes(page, [], "WEBP chosen for a PNG");
+    const webp = await formatSave(page, row);
+    expectFormat(webp, "webp", "WEBP chosen for a PNG");
+    const clear = await rightPixel("data:image/webp;base64," + webp.bytes.toString("base64"));
+    expect(clear[3] === 0, `the transparent half saved as WEBP is ${clear}`);
+    if (rotate) {
+      await page.click("#resetBtn");
+      expectMenu(await state(), T.same, "webp", "after Reset (the format isn't a rotation)");
+    }
+    // A GIF as JPG brings both notes. Start over and a refused file put everything back.
+    await formatLoad(page, await formatInput(page, "gif"));
+    await page.selectOption("#formatSelect", "jpg");
+    await expectFormatNotes(page, [T.jpg_note, T.gif_note], "JPG chosen for a GIF");
+    await page.click("#startOverBtn");
+    expectMenu(await state(), T.same, "auto", "after Start over");
+    await expectFormatNotes(page, [], "after Start over");
+    await formatLoad(page, await formatInput(page, "gif"));
+    await page.selectOption("#formatSelect", "jpg");
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    await page.waitForFunction((m) => document.getElementById("errorMsg").textContent === m, T.refused, { timeout: 10000 });
+    expectMenu(await state(), T.same, "auto", "after a refused file");
+    await expectFormatNotes(page, [], "after a refused file");
+    // Wider than a WEBP can be (16,383 px): the whole picture as PNG, with the note before saving.
+    const wide = { name: "wide.png", mimeType: "image/png", buffer: await fixtureImage(page, rotate ? 16400 : 400, 4, "image/png") };
+    await formatLoad(page, wide);
+    await page.selectOption("#formatSelect", "webp");
+    if (!rotate) await page.fill("#width", "16400");
+    await expectFormatNotes(page, [T.webp_note], "a WEBP 16,400 px wide");
+    const big = await formatSave(page, row);
+    expectFormat(big, "png", "a WEBP 16,400 px wide");
+    expect(pngSize(big.bytes)[0] === 16400, `saved ${pngSize(big.bytes)[0]} px wide, not 16,400`);
+    // Where WEBP can't be written the menu doesn't offer it.
+    await page.reload({ waitUntil: "load" });
+    const webpFile = await formatInput(page, "webp");
+    await withoutWebp(page);
+    await formatLoad(page, webpFile);
+    const none = await state();
+    expect(none.options.map((o) => o[0]).join() === "auto,jpg,png" && none.options[0][1] === T.png, `without WEBP writing: ${JSON.stringify(none.options)}`);
+    // Saving: the waiting line, a second click ignored with the focus kept, and Start over, which drops the file.
+    await slowSaving(page);
+    let downloads = 0;
+    page.on("download", () => { downloads++; });
+    const busy = async () => {
+      await formatBusy(page, T);
+      return page.evaluate(() => ({ role: document.getElementById("saveStatus").getAttribute("role"), focus: document.activeElement.id, writes: window.__writes }));
+    };
+    const start = async () => { await page.focus(run); await page.keyboard.press("Enter"); return busy(); };
+    const saving = await start();
+    await page.keyboard.press("Enter");
+    expect(saving.role === "status" && saving.focus === run.slice(1), `while saving: ${JSON.stringify(saving)}`);
+    await page.waitForFunction(() => document.getElementById("saveStatus").textContent === "" && window.__writes === 1, null, { timeout: 5000 });
+    await start();
+    await page.click("#startOverBtn");
+    expect(await page.locator("#saveStatus").textContent() === "", "the waiting line stayed after Start over");
+    await page.waitForFunction(() => window.__writes === 2, null, { timeout: 5000 });
+    await page.waitForTimeout(150); // a late download would have started by now
+    const late = await page.evaluate(() => ({ frame: document.getElementById("toolFrame").dataset.state, result: document.getElementById("result") ? document.getElementById("result").children.length : 0 }));
+    expect(late.frame === "idle" && late.result === 0 && downloads === (rotate ? 1 : 0), `Start over while saving: ${JSON.stringify(late)}, ${downloads} download(s)`);
+    return `"${T.label}": ${[T.same, T.png, T.jpg].join(", ")} by file; JPG by keyboard: the note, transparency rgb(${white.slice(0, 3)}), focus kept; WEBP keeps transparency; ` +
+      `${rotate ? "Reset keeps the format; " : "changing the format removes the old result; "}Start over and a refused file put it back; 16,400 px wide saved whole as PNG with the note; ` +
+      `"${T.waiting}" while saving, a second press ignored, Start over drops the file; ` +
+      mustFail("a menu with another label", () => expectMenu({ ...picked, label: "Type" }, T.same, "jpg", "test"));
+  },
+}));
+const FORMAT_OTHER_CASES = [
+  ...["png-to-webp", "jpg-to-webp"].map((slug) => ({
+    name: `WEBP that can't be written (${slug})`,
+    page: `/${slug}/`,
+    vendor: [],
+    async run(page, lang) {
+      const T = FORMAT_TEXT[lang], type = slug.slice(0, 3);
+      const good = await formatInput(page, type);
+      const broken = { name: `broken.${type}`, mimeType: good.mimeType, buffer: Buffer.from("not a picture") };
+      const state = () => page.evaluate(() => ({ error: document.getElementById("errorMsg").textContent, rows: document.getElementById("results").children.length,
+        all: document.getElementById("downloadAllWrap").style.display }));
+      const convert = async () => {
+        const label = await page.locator("#convertBtn").textContent();
+        await page.click("#convertBtn");
+        await page.waitForFunction((l) => { const b = document.getElementById("convertBtn"); return !b.disabled && b.textContent === l; }, label, { timeout: 20000 });
+        return state();
+      };
+      await page.setInputFiles("#fileInput", [good, broken]);
+      const mixed = await convert();
+      expect(mixed.error === T.converting(broken.name) && mixed.rows === 1, `one good file and a broken one: ${JSON.stringify(mixed)}`);
+      await page.reload({ waitUntil: "load" });
+      await withoutWebp(page);
+      await page.setInputFiles("#fileInput", [good, { ...good, name: "second." + type }]);
+      const none = await convert();
+      const ok = (s) => s.error === T.webp_error && s.rows === 0 && s.all !== "block";
+      expect(ok(none), `without WEBP writing: ${JSON.stringify(none)}`);
+      return `a broken file: "${mixed.error}", the good one converted; WEBP not writable: "${none.error}", no results and no Download All; ` +
+        mustFail("a PNG offered as WEBP", () => expect(ok({ ...none, rows: 2 }), "x"));
+    },
+  })),
+  {
+    name: "Compress Image transparency and GIF notes",
+    page: "/compress-image/",
+    vendor: [],
+    async run(page, lang) {
+      const T = FORMAT_TEXT[lang];
+      for (const [type, want] of [["jpg", []], ["bmp", []], ["png", [T.compress_note]], ["webp", [T.compress_note]], ["svg", [T.compress_note]],
+        ["avif", [T.compress_note]], ["gif", [T.compress_note, T.gif_note]]]) {
+        await formatLoad(page, await formatInput(page, type));
+        await expectFormatNotes(page, want, type);
+        expectFormat(await formatSave(page, IMAGE_EDITORS.find((e) => e.tool === "compress-image")), "jpg", type);
+      }
+      await page.click("#startOverBtn");
+      await expectFormatNotes(page, [], "after Start over");
+      // Moving the quality while a file is being made drops that file.
+      await formatLoad(page, await formatInput(page, "png"));
+      await slowSaving(page);
+      await page.click("#compressBtn");
+      await formatBusy(page, T);
+      await page.locator("#quality").fill("20");
+      await page.waitForFunction(() => window.__writes === 1, null, { timeout: 5000 });
+      await page.waitForTimeout(150);
+      const left = await page.evaluate(() => [document.getElementById("result").children.length, document.getElementById("saveStatus").textContent]);
+      expect(left[0] === 0 && left[1] === "", `the quality changed while compressing: ${JSON.stringify(left)}`);
+      return `"${T.compress_note}" for PNG, WEBP, SVG, AVIF and GIF (which adds "${T.gif_note}"), none for JPG and BMP; every result a JPG; ` +
+        "a quality change while compressing leaves no result";
+    },
+  },
+  {
+    // An editor outside the frame: another picture opened while one is being saved drops the first file.
+    name: "Another picture while saving (Image Color Filters)",
+    page: "/image-color-filters/",
+    vendor: [],
+    async run(page, lang) {
+      const T = FORMAT_TEXT[lang];
+      await formatLoad(page, await formatInput(page, "png"));
+      const next = await formatInput(page, "jpg");
+      await slowSaving(page);
+      const names = [];
+      page.on("download", (d) => names.push(d.suggestedFilename()));
+      await page.click("#downloadBtn");
+      await formatBusy(page, T);
+      await formatLoad(page, next);
+      await page.waitForFunction(() => window.__writes >= 1, null, { timeout: 5000 });
+      const r = await formatSave(page, { mode: "auto", button: "#downloadBtn" });
+      expectFormat(r, "jpg", "the second picture");
+      expect(names.length === 1 && names[0].startsWith("photo-jpg"), `downloads: ${names.join(", ")}`);
+      return `only the second picture was saved (${names[0]})`;
+    },
+  },
+];
+// Run as their own CI job (--group image-formats), so they don't add to the smoke job's time.
+const FORMAT_CASES = [...FORMAT_EDITOR_CASES, ...FORMAT_MENU_CASES, ...FORMAT_OTHER_CASES];
 const FILE_NAME_IMAGE_CASES = [...IMAGE_EDITORS, ...IMAGE_CONVERTERS].map((row) => ({
   name: `Download file names (${row.tool})`,
   page: `/${row.tool}/`,
@@ -6184,13 +6529,13 @@ const CASES = [
         return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
       };
       const first = await crop(FILE_NAME_INPUT + ".PNG");
-      const want = `${FILE_NAME_INPUT}-${t.cropped}-orisod.jpg`;
+      const want = `${FILE_NAME_INPUT}-${t.cropped}-orisod.png`;
       expectFileName(first, want, "cropped");
-      expect(first.bytes.subarray(0, 2).toString("hex") === "ffd8", "the cropped download isn't a JPEG");
+      expect(bytesFormat(first.bytes) === "png", "the cropped download isn't a PNG");
       const again = await crop(want);
       expectFileName(again, want, "cropped again (the output name fed back)");
-      return `${FILE_NAME_INPUT}.PNG became ${first.name} (a JPEG); fed back it stays ${again.name}; ` +
-        mustFail("the old fixed name", () => expectFileName({ ...first, name: lang === "es" ? "recortada.jpg" : "cropped.jpg" }, want, "test"));
+      return `${FILE_NAME_INPUT}.PNG became ${first.name} (a PNG); fed back it stays ${again.name}; ` +
+        mustFail("the old fixed name", () => expectFileName({ ...first, name: lang === "es" ? "recortada.png" : "cropped.png" }, want, "test"));
     },
   },
   {
@@ -6310,6 +6655,7 @@ const CASES = [
   ...FILE_NAME_IMAGE_CASES,
   ...UPLOAD_FRAME_CASES,
   ...BATCH3_FIX_CASES,
+  ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
   ...FILE_NAME_GEN_CASES,
@@ -9571,16 +9917,17 @@ async function runCase(browser, c, lang) {
 }
 
 // --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
-// (FRAME_CASE_PREFIX, one per page in assets/frame/pages.json) and --group rest every other case: CI runs the three
-// groups as parallel jobs (check-smoke.yml). With none, every case runs; case names narrow it further.
+// (FRAME_CASE_PREFIX, one per page in assets/frame/pages.json), --group image-formats only the image output format
+// cases (FORMAT_CASES) and --group rest every other case: CI runs the four groups as parallel jobs (check-smoke.yml). With none, every case runs; case names narrow it further.
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-const GROUPS = ["file-names", "frame", "rest"];
+const GROUPS = ["file-names", "frame", "image-formats", "rest"];
 if (group !== null && !GROUPS.includes(group)) {
   console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
 }
-const groupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame" : "rest");
+const groupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
+  : FORMAT_CASES.includes(c) ? "image-formats" : "rest");
 const pool = group ? CASES.filter((c) => groupOf(c) === group) : CASES;
 const only = process.argv.slice(2);
 const cases = only.length ? pool.filter((c) => only.includes(c.name)) : pool;
