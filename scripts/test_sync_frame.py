@@ -220,6 +220,10 @@ def special_cases():
     for rel in manifest():
         row = source.row(rel)
         m = sync_guide_links.GUIDE_LINK.search(row)
+        if source.tools[sync_frame.slug_of(rel)]["guide"] is None:
+            # A tool without a guide ("guide": null, frame.md "Guide line") has no guide line at all.
+            out.append((f"{rel}: no guide, so no guide line", not m and "o-guide" not in row, m.group(0) if m else ""))
+            continue
         ok = bool(m) and m.group(2) == sync_guide_links.guide_h1(m.group(1))
         out.append((f"{rel}: the guide link text is the guide's H1 (sync_guide_links.py)", ok, m.group(0) if m else "no guide link"))
     return out

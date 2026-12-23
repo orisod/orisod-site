@@ -160,6 +160,12 @@ const OPEN_STATES = [
   // Images from PDF with a PDF open and a file refused.
   ...["jpg-to-pdf", "image-to-pdf", "pdf-to-jpg", "extract-images-from-pdf"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", ...(path.includes("extract-images") ? [] : ["upload result"]), "upload error"].map((open) => ({ path, open }))),
+  // Frame batch 9: the one-PDF tools with a PDF open (Flatten PDF: one without form fields, its note), with their result
+  // (Flatten PDF: a form flattened; Extract PDF Text: the text extracted), and a file refused; Repair PDF also with a file
+  // too damaged to repair (its red diagnosis, no repair button).
+  ...["flatten-pdf", "edit-pdf-metadata", "repair-pdf", "extract-pdf-text", "add-page-numbers", "pdf-header-footer"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["upload loaded", path.includes("flatten-pdf") ? "flatten result" : path.includes("extract-pdf-text") ? "text extracted" : "upload result",
+      "upload error", ...(path.includes("repair-pdf") ? ["repair damaged"] : [])].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -191,7 +197,7 @@ function uploadPdf() {
   return { name: "check.pdf", mimeType: "application/pdf", buffer: Buffer.from(out, "latin1") };
 }
 async function uploadFile(page) {
-  if (/pdf-to-jpg|extract-images-from-pdf/.test(page.url())) return uploadPdf();
+  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer/.test(page.url())) return uploadPdf();
   if (page.url().includes("gif-to-jpg-png")) return { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") };
   if (page.url().includes("svg-to-png")) return { name: "check.svg", mimeType: "image/svg+xml", buffer: Buffer.from(UPLOAD_SVG) };
   // Frame batch 4 converters: the type each one takes (AVIF, BMP and HEIC only by name: the scan never converts them).
@@ -214,7 +220,8 @@ const fakeNoWebp = (page) => page.evaluate(() => {
 });
 const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeBtn", "gif-to-jpg-png": "#convertBtn", "svg-to-png": "#convertBtn",
   "png-to-jpg": "#convertBtn", "webp-to-jpg": "#convertBtn", "webp-to-png": "#convertBtn", "png-to-webp": "#convertBtn", "jpg-to-webp": "#convertBtn",
-  "exif-remover": "#removeBtn", "jpg-to-pdf": "#convertBtn", "image-to-pdf": "#convertBtn", "pdf-to-jpg": "#convertBtn" };
+  "exif-remover": "#removeBtn", "jpg-to-pdf": "#convertBtn", "image-to-pdf": "#convertBtn", "pdf-to-jpg": "#convertBtn",
+  "edit-pdf-metadata": "#saveBtn", "repair-pdf": "#repairBtn", "add-page-numbers": "#addNumbersBtn", "pdf-header-footer": "#applyBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
@@ -233,6 +240,29 @@ const TOOL_STATES = {
     await page.click(UPLOAD_RUN[slug]);
     await page.locator("#result a[download], #results a[download]").first().waitFor({ timeout: 15000 });
     return page.url().includes("-to-") && !/gif-to|svg-to|-to-pdf/.test(page.url()) ? "#results a[download]" : "#result a[download]";
+  },
+  // Frame batch 9: Flatten PDF works as soon as a PDF with form fields is chosen (one made by the page's own pdf-lib).
+  "flatten result": async (page) => {
+    const b64 = await page.evaluate(async () => {
+      const doc = await PDFLib.PDFDocument.create();
+      const p = doc.addPage([612, 792]);
+      doc.getForm().createTextField("name").addToPage(p, { x: 72, y: 600, width: 200, height: 24 });
+      return doc.saveAsBase64();
+    });
+    await page.setInputFiles("#fileInput", { name: "form.pdf", mimeType: "application/pdf", buffer: Buffer.from(b64, "base64") });
+    await page.locator("#result a[download]").waitFor({ timeout: 15000 });
+    return "#result a[download]";
+  },
+  "text extracted": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    await page.click("#extractBtn");
+    await page.waitForFunction(() => document.getElementById("textArea").value !== "", null, { timeout: 15000 });
+    return "#textArea";
+  },
+  "repair damaged": async (page) => {
+    await page.setInputFiles("#fileInput", { name: "damaged.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf at all") });
+    await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 15000 });
+    return "#diagnosis";
   },
   "color picked": async (page) => {
     await TOOL_STATES["upload loaded"](page);
