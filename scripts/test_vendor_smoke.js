@@ -7,12 +7,13 @@
  * locally too after adding or updating a library in assets/vendor, or after
  * changing how a page loads one:
  *
- *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|frame-tools|share|rest] [case name ...]
+ *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|frame-tools|share|libraries|rest] [case name ...]
  *
  * --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
  * ("Page frame (every frame page) ..."), --group image-formats only the image output format cases (FORMAT_CASES), --group
  * frame-tools the behaviour cases of the tools in the frame (FRAME_TOOL_CASES and every "Frame batch ..." case), --group share the "Share this tool (every
- * page that carries it) ..." cases, --group rest the others (CI runs them as six parallel jobs).
+ * page that carries it) ..." cases, --group libraries every other one of the remaining cases that run a self-hosted library
+ * (a non-empty vendor list), --group rest the others (CI runs them as seven parallel jobs).
  *
  * How it works: a headless Chromium loads each tool page as https://orisod.com/...,
  * and every orisod.com request is answered from the local files, so root-absolute
@@ -3185,6 +3186,133 @@ const EDITOR7_FRAME_CASES = Object.entries(EDITOR7_FRAME_TOOLS).map(([slug, tool
       [...(tool.menu ? [mustFail("the menu left on JPG", () => expect(isIdle({ ...after, menu: "jpg" }), "x"))] : []),
         mustFail("a setting left changed", () => expect(isIdle({ ...after, setting: "changed" }), "x")),
         mustFail("the frame left active", () => expect(isIdle({ ...after, frame: "active" }), "x"))].join("; ");
+  },
+}));
+// Frame batch 8: JPG to PDF, Image to PDF, PDF to JPG and Extract Images from PDF in the frame (see
+// .claude/docs/frame.md, "Images and PDFs, Batch 8").
+const B8_STATE = () => {
+  const $ = (id) => document.getElementById(id), d = document.documentElement;
+  const shown = (el) => !!el && el.getClientRects().length > 0;
+  return {
+    frame: $("toolFrame").dataset.state, zone: shown($("dropzone")), error: $("errorMsg").textContent,
+    status: $("fileStatus") ? $("fileStatus").textContent : null,
+    rows: $("fileList") ? $("fileList").children.length : null,
+    result: $("result") ? $("result").children.length : null,
+    grid: $("resultsGrid") ? $("resultsGrid").children.length : null,
+    quality: $("quality") ? $("quality").value : null,
+    focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
+    overflow: d.scrollWidth - d.clientWidth,
+  };
+};
+const b8At390 = async (page) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(150);
+  const o = (await page.evaluate(B8_STATE)).overflow;
+  await page.setViewportSize(size);
+  return o;
+};
+const b8Common = async (page, lang, verb) => {
+  const s = await page.evaluate(B8_STATE);
+  expect(s.frame === "idle" && s.zone && s.error === "", `on a fresh page: ${JSON.stringify(s)}`);
+  expect(await page.locator("#dropzone .o-v-vs").count() === 1, `the upload zone has no ${verb} verb`);
+  expect(await page.locator("#startOverBtn").textContent() === FRAME_STRINGS[lang].start_over &&
+    await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost", "Start over isn't the ghost o-btn");
+  return s;
+};
+const PDF_BUILDER_CASES = ["jpg-to-pdf", "image-to-pdf"].map((slug) => ({
+  name: `Frame batch 8 PDF builder (${slug})`,
+  page: `/${slug}/`,
+  vendor: [JSPDF],
+  async run(page, lang) {
+    const idle = await b8Common(page, lang, "convert");
+    expect(idle.rows === 0 && await page.locator("#convertBtn").isDisabled(), `a fresh page has rows or Convert on: ${JSON.stringify(idle)}`);
+    const jpg = (name, w, h) => fixtureJpeg(page, w, h).then((buffer) => ({ name, mimeType: "image/jpeg", buffer }));
+    const widths = { idle: await b8At390(page) };
+    // A file of the wrong kind on the empty tool: the message, still idle.
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    const refused = await page.evaluate(B8_STATE);
+    expect(refused.frame === "idle" && refused.error !== "", `a text file on the empty tool: ${JSON.stringify(refused)}`);
+    await page.setInputFiles("#fileInput", [await jpg("a.jpg", 400, 300), await jpg("b.jpg", 300, 400)]);
+    const two = await page.evaluate(B8_STATE);
+    expect(two.frame === "active" && !two.zone && two.rows === 2 && two.focus === "convertBtn" && two.error === "", `two pictures added: ${JSON.stringify(two)}`);
+    expect(await page.$$eval("#fileList button", (bs) => bs.every((b) => b.type === "button")), "a Remove button isn't type=button");
+    // Add more files opens the file picker; the third picture joins the list.
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 10000 }), page.click("#addMoreBtn")]);
+    await chooser.setFiles(await jpg("c.jpg", 200, 200));
+    await page.waitForFunction(() => document.getElementById("fileList").children.length === 3, null, { timeout: 10000 });
+    widths.active = await b8At390(page);
+    await page.click("#convertBtn");
+    const link = page.locator("#result a[download]");
+    await link.waitFor({ timeout: 30000 });
+    expect(await link.getAttribute("class") === "o-btn o-btn-primary", `the download link is "${await link.getAttribute("class")}"`);
+    const pdf = await savedFrom(page, () => link.click());
+    expect(pdfPageCount(pdf.bytes) === 3, `${pdf.name} has ${pdfPageCount(pdf.bytes)} pages, not 3`);
+    // Removing a picture drops the old result; focus stays in the list; the last one removed closes the frame.
+    await page.locator("#fileList button").nth(1).click();
+    const removed = await page.evaluate(B8_STATE);
+    expect(removed.rows === 2 && removed.result === 0 && removed.focus === "BUTTON", `after removing the second picture: ${JSON.stringify(removed)}`);
+    await page.locator("#fileList button").nth(0).click();
+    await page.locator("#fileList button").nth(0).click();
+    const empty = await page.evaluate(B8_STATE);
+    expect(empty.frame === "idle" && empty.zone && empty.rows === 0 && empty.focus === "fileInput", `after removing every picture: ${JSON.stringify(empty)}`);
+    // Start over with pictures, a result and a message.
+    await page.setInputFiles("#fileInput", [await jpg("a.jpg", 400, 300)]);
+    await page.click("#convertBtn");
+    await link.waitFor({ timeout: 30000 });
+    await page.click("#startOverBtn");
+    const after = await page.evaluate(B8_STATE);
+    expect(after.frame === "idle" && after.zone && after.rows === 0 && after.result === 0 && after.error === "" && after.focus === "fileInput" &&
+      await page.locator("#convertBtn").isDisabled(), `after Start over: ${JSON.stringify(after)}`);
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll at 390 px: ${JSON.stringify(widths)}`);
+    return `idle with the Convert verb; a text file left it idle with "${refused.error}"; two pictures opened the frame with focus on Convert; ` +
+      `Add more files added a third; ${pdf.name} has 3 pages; removing a picture dropped the result, removing all closed the frame (focus on the file picker); ` +
+      `Start over emptied the list and result; 0 px sideways at 390 px; ` +
+      mustFail("a result left after Start over", () => expect({ ...after, result: 1 }.result === 0, "x"));
+  },
+}));
+const PDF_READER_CASES = [
+  { slug: "pdf-to-jpg", verb: "convert", button: "convertBtn", vendor: [PDFJS, PDFJS_WORKER] },
+  { slug: "extract-images-from-pdf", verb: "extract", button: "extractBtn", vendor: [PDFJS, PDFJS_WORKER] },
+].map((tool) => ({
+  name: `Frame batch 8 PDF reader (${tool.slug})`,
+  page: `/${tool.slug}/`,
+  vendor: tool.vendor,
+  worker: PDFJS_WORKER,
+  async run(page, lang) {
+    await b8Common(page, lang, tool.verb);
+    const extract = tool.slug === "extract-images-from-pdf";
+    const pdf = extract ? fixtureImagePdf([{ w: 200, h: 150, iw: 40, ih: 30 }, { w: 200, h: 150, iw: 30, ih: 40 }], [0, 0, 0])
+      : fixturePdf("Fixture", ["page 1", "page 2", "page 3"]);
+    const widths = { idle: await b8At390(page) };
+    const load = async () => {
+      await page.setInputFiles("#fileInput", { name: "doc.pdf", mimeType: "application/pdf", buffer: pdf });
+      await page.waitForFunction(() => document.getElementById("fileStatus").textContent.includes("doc.pdf"), null, { timeout: 30000 });
+    };
+    await load();
+    const active = await page.evaluate(B8_STATE);
+    expect(active.frame === "active" && !active.zone && active.focus === tool.button && !/✅/.test(active.status), `once the PDF opens: ${JSON.stringify(active)}`);
+    if (!extract) await page.locator("#quality").fill("50");
+    await page.click(`#${tool.button}`);
+    const want = extract ? 2 : 3;
+    await page.waitForFunction((n) => document.getElementById("resultsGrid").children.length === n, want, { timeout: 60000 });
+    widths.active = await b8At390(page);
+    const zipBtn = await page.locator("#downloadAllBtn").getAttribute("class");
+    expect(zipBtn === "o-btn o-btn-primary", `the ZIP button is "${zipBtn}"`);
+    await page.click("#startOverBtn");
+    const after = await page.evaluate(B8_STATE);
+    expect(after.frame === "idle" && after.zone && after.grid === 0 && after.status === "" && after.error === "" && after.focus === "fileInput" &&
+      (extract || after.quality === "85"), `after Start over: ${JSON.stringify(after)}`);
+    // A text file after a good PDF clears it and shows the message.
+    await load();
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent !== "", null, { timeout: 10000 });
+    const refused = await page.evaluate(B8_STATE);
+    expect(refused.frame === "idle" && refused.status === "" && refused.grid === 0, `a text file after a good PDF: ${JSON.stringify(refused)}`);
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll at 390 px: ${JSON.stringify(widths)}`);
+    return `idle with the ${tool.verb} verb; the PDF opened the frame ("${active.status}", focus on ${tool.button}); ${want} results; ` +
+      `Start over emptied them${extract ? "" : " and put the quality back to 85"} with focus on the file picker; a text file after a good PDF cleared it ("${refused.error}"); 0 px sideways at 390 px; ` +
+      mustFail("the frame left active", () => expect({ ...after, frame: "active" }.frame === "idle", "x"));
   },
 }));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
@@ -7145,6 +7273,8 @@ const CASES = [
   ...UTILITY_FRAME_CASES,
   ...EDITOR_FRAME_CASES,
   ...EDITOR7_FRAME_CASES,
+  ...PDF_BUILDER_CASES,
+  ...PDF_READER_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -10411,17 +10541,21 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "rest"];
+const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];
 if (group !== null && !GROUPS.includes(group)) {
   console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
 }
-const groupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
+const baseGroupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
   : FORMAT_CASES.includes(c) ? "image-formats" : FRAME_TOOL_CASES.includes(c) || c.name.startsWith("Frame batch ") ? "frame-tools"
   : c.name.startsWith("Share this tool (every page that carries it)") ? "share" : "rest");
+// Every other case left in "rest" that runs a self-hosted library (it names its files) goes to "libraries", split off
+// in frame batch 8 when the smoke job took 8 min 11 s: the two halves take about the same time.
+const LIBRARY_HALF = new Set(CASES.filter((c) => baseGroupOf(c) === "rest" && c.vendor && c.vendor.length).filter((_, i) => i % 2 === 0));
+const groupOf = (c) => (baseGroupOf(c) === "rest" && LIBRARY_HALF.has(c) ? "libraries" : baseGroupOf(c));
 const pool = group ? CASES.filter((c) => groupOf(c) === group) : CASES;
 const only = process.argv.slice(2);
 const cases = only.length ? pool.filter((c) => only.includes(c.name)) : pool;

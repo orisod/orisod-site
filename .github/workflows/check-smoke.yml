@@ -1,6 +1,6 @@
 name: Verify pages and tools in a browser
 
-# Seven jobs side by side, all in headless Chromium with the site answered from
+# Eight jobs side by side, all in headless Chromium with the site answered from
 # the checkout as https://orisod.com, GoatCounter answered locally and every
 # other host blocked:
 # - page-load: scripts/check_page_load.js loads every page in sitemap.xml (plus
@@ -11,7 +11,7 @@ name: Verify pages and tools in a browser
 #   EN and ES. A failed case is retried once; one that passes on the retry is a
 #   warning ("flaky"), one that fails twice fails the job. It runs every case except
 #   the download file name cases, the shared page frame cases, the image output
-#   format cases, the frame tool cases and the per-page share cases (--group rest).
+#   format cases, the frame tool cases, the per-page share cases and half of the library cases (--group rest).
 # - smoke-file-names: the "Download file names (...)" cases of the same script
 #   (--group file-names), split off when the single smoke job neared 6 minutes.
 # - smoke-frame: the "Page frame (every frame page) ..." cases of the same script
@@ -28,6 +28,9 @@ name: Verify pages and tools in a browser
 # - smoke-share: the "Share this tool (every page that carries it) ..." cases of the
 #   same script (--group share), one per page in assets/share/pages.json, split off in
 #   frame batch 5 (the smoke job at 9 min 1 s), so the frame rollout adds its pages here.
+# - smoke-libraries: every other one of the remaining cases of the same script that run a
+#   self-hosted library (they name its files: --group libraries), split off in frame batch 8
+#   when the smoke job took 8 min 11 s, so the two jobs take about the same time.
 # All report failures as annotations and a table in the job summary.
 
 on:
@@ -256,3 +259,32 @@ jobs:
 
       - name: Run the Share this tool smoke tests on every page that carries it (EN and ES)
         run: node scripts/test_vendor_smoke.js --group share
+
+  smoke-libraries:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install CI tooling dependencies
+        run: npm install
+
+      - name: Cache Chromium for Playwright
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install chromium
+
+      - name: Install Chromium's system libraries if they're missing
+        run: node -e "require('playwright').chromium.launch().then((b) => b.close())" || npx playwright install-deps chromium
+
+      - name: Run the smoke tests that use a self-hosted library (EN and ES)
+        run: node scripts/test_vendor_smoke.js --group libraries
