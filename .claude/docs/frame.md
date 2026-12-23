@@ -92,9 +92,9 @@ Batch 3 moved Remove Blank Pages from PDF, Compress Image, Resize Image, Rotate 
 
 Rotate and Resize Image have a Format menu (Same as original, JPG, PNG, WEBP) in its own row above the action row, with its notes right under it and a "Processing..." line under the buttons while a file is saved. It follows the frame rules: Start over and a refused file put it back to its first option, Rotate's Reset keeps it, and focus after a load still goes to the first control. Editors moved into the frame later get it as they come (see `.claude/docs/image-format.md`).
 
-## Image converters, Batch 4 (2026-12-22, provisional text)
+## Image converters, Batch 4 (2026-12-22, text audited and approved 2026-12-22)
 
-Batch 4 moved the eight multi-file image converters into the frame: PNG to JPG, WEBP to JPG, WEBP to PNG, AVIF to JPG/PNG, BMP to JPG/PNG, PNG to WEBP, JPG to WEBP and HEIC to JPG (EN and ES), on the Batch 3 rules above. Its new steps are provisional until the owner's text audit. What it added:
+Batch 4 moved the eight multi-file image converters into the frame: PNG to JPG, WEBP to JPG, WEBP to PNG, AVIF to JPG/PNG, BMP to JPG/PNG, PNG to WEBP, JPG to WEBP and HEIC to JPG (EN and ES), on the Batch 3 rules above. Its new steps were audited and approved by the owner on 2026-12-22. What it added:
 - **Several files.** The upload zone takes one or more files; once they open, `#fileStatus` holds the old "N files selected: names" message without its emoji and the frame turns active. The format buttons (AVIF, BMP) or the quality slider (WEBP converters, HEIC) sit above the action row (Start over, then the main action); HEIC's progress line stays under it. The note, error line, trust strip, result rows and Download All stay outside the active block. Focus once files open: the chosen format button, the quality slider, or Convert where there is no setting.
 - **Runs.** Each Convert click is a numbered run: Start over, a new selection or a changed setting ends it, so its rows never appear, and the button's label comes back. A changed setting (format, quality) drops the rows made with the old one.
 - **Object addresses.** Each row keeps its file's address (thumbnail and download link); they are released when the rows go (a new run, a changed setting, a refused file, Start over). Download All clicks the rows' own addresses instead of making new ones.
@@ -102,25 +102,25 @@ Batch 4 moved the eight multi-file image converters into the frame: PNG to JPG, 
 - **Verbs.** All eight have the Convert verb.
 - **Tests.** "Frame batch 4 converter (TOOL)", EN and ES, in the `frame-tools` group (CI job `smoke-frame-tools`, which also took the Batch 3 cases out of `smoke`); `check_a11y.js` scans each with two files open and a refused file, and with result rows where the page can make the input (PNG, JPG, WEBP). The old-layout examples ("Pages without the shared stylesheet", "Site menu icons", the two footer cases and the axe footer scan) moved from PNG to JPG to Handwriting Worksheets, which is framed last.
 
-## Image utilities, Batch 5 (2026-12-22, provisional text)
+## Image utilities, Batch 5 (2026-12-22, text audited and approved 2026-12-22)
 
-Batch 5 moved the six single-image utilities into the frame: Image Dimension Checker, Image Metadata Viewer, Image to Base64, Color Picker from Image, EXIF Remover and Favicon Generator (EN and ES), on the Batch 3 rules above. None has a verb, so each upload zone shows the idle `upload` icon. Its new steps are provisional until the owner's text audit. What it added:
+Batch 5 moved the six single-image utilities into the frame: Image Dimension Checker, Image Metadata Viewer, Image to Base64, Color Picker from Image, EXIF Remover and Favicon Generator (EN and ES), on the Batch 3 rules above. None has a verb, so each upload zone shows the idle `upload` icon. Its new steps were audited and approved by the owner on 2026-12-22. What it added:
 - **Viewers.** Image Dimension Checker, Image Metadata Viewer and Color Picker from Image have no main action: the active block holds `#fileStatus`, what the tool shows and an action row with Start over alone, and focus goes to Start over once a picture opens (the only control in the active block; owner decision pending). EXIF Remover focuses Remove, Favicon Generator Generate, Image to Base64 Copy.
 - **Image to Base64** works as Hash & Checksum Generator: its two mode buttons (Image → Base64, Base64 → Image) stay above both panels, are `<button type="button">` with `aria-pressed` kept in step, and get the option-button font and focus ring. The encode panel has the upload zone (idle) and the output with Start over and Copy (active); the decode panel, where you paste, has no zone and gets a Clear button (Clear / Borrar, `trash-2`, Batch 2 rule: empties the box, the decoded picture and the message, focus back in the box). The decoded picture's download link is `o-btn o-btn-primary`, as is EXIF Remover's.
 - **Runs.** A picture that finishes loading after another was chosen, or after Start over, is dropped (each tool numbers its loads); Favicon Generator also drops a ZIP still being built, and releases the ZIP's address 10 s after the download starts, as Rotate Image does.
 - **Messages.** "{name} loaded" moves to `#fileStatus` without its emoji; EXIF Remover's metadata lines lose their emoji (📷 📅 📍 🖥️ 🔄), words kept; Image to Base64's "Copied to clipboard!" loses its check emoji. A file that isn't a picture, or one that doesn't decode, after a good one clears it and shows the tool's existing message.
 - **Tests.** "Frame batch 5 utility (TOOL)", EN and ES, in the `frame-tools` group; `check_a11y.js` scans each with a picture open and a refused file (Image to Base64: a decoded picture instead), EXIF Remover with its clean copy and Color Picker with a colour picked.
 
-## Image editors, Batch 6 (2026-12-22, provisional text)
+## Image editors, Batch 6 (2026-12-22, text audited and approved 2026-12-22)
 
-Batch 6 moved Crop Image, Social Media Crop, Round Image Corners and Add Border to Image (EN and ES) into the frame, on the Batch 3 rules above. Its new steps are provisional until the owner's text audit. What it added:
+Batch 6 moved Crop Image, Social Media Crop, Round Image Corners and Add Border to Image (EN and ES) into the frame, on the Batch 3 rules above. Its new steps were audited and approved by the owner on 2026-12-22. What it added:
 - **Editors.** Each page's editor (the original and the live preview, then its controls) is the active block, after `#fileStatus`; the main button sits in an `.action-row` after Start over, with the Format menu and its notes right above it on Crop, Social Media Crop and Add Border (see `.claude/docs/image-format.md`). Round Image Corners always saves PNG and keeps its notes above its note line. Social Media Crop's presets stay above the upload zone in both states (a setting chosen before a picture, as Remove Blank Pages' sensitivity).
 - **Focus once a picture opens:** the Format menu on Crop and Social Media Crop (their selection is drawn with a mouse or a finger, so the menu is the first control a keyboard can use), Rounded Corners on Round Image Corners, the width slider on Add Border.
 - **Start over** drops a save under way and puts every setting back: the menu on its first option with no notes, the first preset, Rounded Corners with radius 30, Add Border's width 20, white and radius 0. A file that isn't a picture, or doesn't decode, after a good one clears it.
 - **Verbs.** Crop on Crop Image, Social Media Crop and Round Image Corners; Add Border has none, so its zone shows the idle `upload` icon.
 - **Tests.** "Frame batch 6 editor (TOOL)", EN and ES, in the `frame-tools` group (which since this batch also runs the Batch 1 and 2 cases); "Output format (TOOL)" now expects the menu on the three; `check_a11y.js` scans each with a picture open and a file refused, and the three with the menu set to JPG for a PNG.
 
-## Image editors, Batch 7 (2026-12-22, provisional text)
+## Image editors, Batch 7 (2026-12-22, text audited and approved 2026-12-22)
 
 Batch 7 moved Image Color Filters, Watermark Adder and Blur Area Tool (EN and ES) into the frame, on the Batch 6 rules, each with the Format menu. Collage Maker, planned in the same batch, was left outside the frame: it takes 2 to 9 photos into a three-column workspace up to 1200px wide with its own H2 and panels, which the frame's single card doesn't hold (owner decision pending). What it added:
 - **Focus once a picture opens:** the first filter button (Original), the Text field, the Blur strength slider (Blur Area Tool's areas are drawn with a mouse or a finger).
@@ -128,9 +128,9 @@ Batch 7 moved Image Color Filters, Watermark Adder and Blur Area Tool (EN and ES
 - **Verbs.** None of the three has one in the mapping (recolour, watermark and blur are post-launch gaps), so each zone shows the idle `upload` icon.
 - **Tests.** "Frame batch 7 editor (TOOL)", EN and ES, in the `frame-tools` group; "Output format (TOOL)" expects the menu on the three; `check_a11y.js` scans each with a picture open, a file refused and the menu set to JPG for a PNG.
 
-## Images and PDFs, Batch 8 (2026-12-22, provisional text)
+## Images and PDFs, Batch 8 (2026-12-22, text audited and approved 2026-12-22)
 
-Batch 8 moved JPG to PDF, Image to PDF, PDF to JPG and Extract Images from PDF (EN and ES) into the frame. Its new steps are provisional until the owner's text audit. What it added:
+Batch 8 moved JPG to PDF, Image to PDF, PDF to JPG and Extract Images from PDF (EN and ES) into the frame. Its new steps were audited and approved by the owner on 2026-12-22. What it added:
 - **PDF builders (JPG to PDF, Image to PDF)** follow Merge PDF: the zone (Convert verb) opens the frame on the first pictures, the list sits in the active block with an action row of Add more files (approved on Merge PDF), Start over and Convert to PDF; the file input stays out of the idle-only class so Add more files can open it, named by the zone text. Focus goes to Convert after the first pictures; removing a picture moves focus to the next row's Remove button, or to the file picker once the list is empty (which closes the frame). A changed list, or Start over, drops the earlier result (its address released) and a conversion still running. The Remove buttons are `type="button"`.
 - **PDF readers (PDF to JPG, Extract Images from PDF)** follow the single-file rules: `#fileStatus`, focus on Convert to JPG / Extract Images, Start over (quality back to 85 on PDF to JPG), a refused file after a good one clears it, and a conversion, scan or ZIP still running after Start over or another PDF is dropped. Direct downloads release their address after 10 s. The ZIP buttons are `o-btn` (Download Selected secondary). Extract Images keeps its "What this actually is" note visible in both states.
 - **Verbs.** Convert on the first three, Extract on Extract Images from PDF.
