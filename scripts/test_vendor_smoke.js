@@ -3918,6 +3918,230 @@ const PDF_LAYOUT_CASES = Object.entries(B11_TOOLS).map(([slug, tool]) => ({
       "; " + mustFail("a result left after a changed setting", () => expect({ ...changed, result: 2 }.result === 0, "x"));
   },
 }));
+// Frame batch 12: Watermark PDF, Add Stamps to PDF and Sign PDF in the frame (see .claude/docs/frame.md, "PDF overlays,
+// Batch 12"). Sign PDF shows its verb (sign); the other two the idle upload icon.
+const B12_STATE = () => {
+  const $ = (id) => document.getElementById(id), d = document.documentElement;
+  const shown = (el) => !!el && el.getClientRects().length > 0;
+  const a = document.activeElement;
+  const link = $("result") && $("result").querySelector("a[download]");
+  return {
+    frame: $("toolFrame").dataset.state, zone: shown($("dropzone")), error: $("errorMsg").textContent,
+    status: $("fileStatus").textContent, count: $("pageCount").textContent,
+    result: $("result").children.length,
+    link: link ? link.className : null, file: link ? link.getAttribute("download") : null,
+    stat: $("result").querySelector(".result-stat") ? $("result").querySelector(".result-stat").textContent : null,
+    statTags: $("result").querySelector(".result-stat") ? $("result").querySelector(".result-stat").children.length : null,
+    progress: $("progressMsg").textContent,
+    canvas: ($("placementCanvas") || $("previewCanvas")).width,
+    focus: a ? a.id || (a.dataset && a.dataset.preset ? "stamp:" + a.dataset.preset : a.dataset && a.dataset.pos ? "pos:" + a.dataset.pos : a.tagName) : null,
+    overflow: d.scrollWidth - d.clientWidth,
+  };
+};
+const b12At = async (page, width = 390) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width, height: 844 });
+  await page.waitForTimeout(150);
+  const o = (await page.evaluate(B12_STATE)).overflow;
+  await page.setViewportSize(size);
+  return o;
+};
+const B12_PDF = (name = "doc.pdf", n = 3) => ({ name, mimeType: "application/pdf", buffer: fixturePdf("Fixture", Array.from({ length: n }, (_, i) => `page ${i + 1}`)) });
+const b12Load = async (page, file) => {
+  await page.setInputFiles("#fileInput", file || B12_PDF());
+  await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+  return page.evaluate(B12_STATE);
+};
+// A stroke on the signature pad, as a mouse draws it.
+const b12Draw = async (page) => {
+  await page.locator("#sigCanvas").scrollIntoViewIfNeeded();
+  const box = await page.locator("#sigCanvas").boundingBox();
+  await page.mouse.move(box.x + 40, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + 50, { steps: 8 });
+  await page.mouse.move(box.x + 320, box.y + 130, { steps: 8 });
+  await page.mouse.up();
+};
+// How many pixels of the signature pad are inked.
+const b12Ink = (page) => page.evaluate(() => {
+  // Read from a copy made for reading, so the pad's own context never gets the willReadFrequently hint.
+  const p = document.getElementById("sigCanvas"), c = document.createElement("canvas");
+  c.width = p.width; c.height = p.height;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.drawImage(p, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+  return n;
+});
+// What each tool's Start over must put back, read from the page.
+const B12_DEFAULTS = {
+  "watermark-pdf": () => {
+    const $ = (id) => document.getElementById(id);
+    const on = [...document.querySelectorAll(".pos-btn")].filter((b) => b.classList.contains("active") && b.getAttribute("aria-pressed") === "true");
+    return $("textInput").value === $("textInput").defaultValue && on.length === 1 && on[0].dataset.pos === "middle-center" &&
+      document.querySelectorAll('.pos-btn[aria-pressed="true"]').length === 1 &&
+      $("rotationSlider").value === "45" && $("rotationValue").textContent === "45" && $("sizeSlider").value === "48" && $("sizeValue").textContent === "48" &&
+      $("opacitySlider").value === "30" && $("opacityValue").textContent === "30" && $("colorInput").value === "#ff0000" &&
+      $("originalCanvas").width === 0 && $("previewCanvas").width === 0 && $("pageCount").textContent === "";
+  },
+  "add-stamps": () => {
+    const $ = (id) => document.getElementById(id);
+    return document.querySelectorAll(".stamp-btn.active").length === 0 && document.querySelectorAll('.stamp-btn[aria-pressed="true"]').length === 0 &&
+      document.querySelectorAll('.stamp-btn[aria-pressed="false"]').length === 3 && $("customText").value === "" &&
+      $("pageInput").value === "1" && !$("pageInput").hasAttribute("max") && $("sizeSlider").value === "170" && $("sizeValue").textContent === "170" &&
+      $("placementCanvas").width === 0 && $("pageCount").textContent === "";
+  },
+  "sign-pdf": () => {
+    const $ = (id) => document.getElementById(id);
+    const p = $("sigCanvas"), c = document.createElement("canvas");
+    c.width = p.width; c.height = p.height;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(p, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height).data;
+    let ink = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) ink++;
+    return ink === 0 && $("pageInput").value === "1" && !$("pageInput").hasAttribute("max") && $("sizeSlider").value === "150" &&
+      $("sizeValue").textContent === "150" && $("placementCanvas").width === 0 && $("pageCount").textContent === "";
+  },
+};
+const B12_TOOLS = {
+  "watermark-pdf": { focus: "textInput", verb: false },
+  "add-stamps": { focus: "stamp:approved", verb: false },
+  "sign-pdf": { focus: "pageInput", verb: true },
+};
+const PDF_OVERLAY_CASES = Object.entries(B12_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 12 overlay (${slug})`,
+  page: `/${slug}/`,
+  vendor: [PDFJS, PDFJS_WORKER, PDFLIB],
+  async run(page, lang) {
+    const out = [];
+    // The main button's first label, kept to compare after Start over.
+    await page.evaluate(() => { const b = document.getElementById("downloadBtn"); b.dataset.label = b.textContent; });
+    const idle = await page.evaluate(B12_STATE);
+    expect(idle.frame === "idle" && idle.zone && idle.error === "" && idle.status === "", `on a fresh page: ${JSON.stringify(idle)}`);
+    const icons = { upload: await page.locator('#dropzone svg[data-lucide="upload"]').count(), verb: await page.locator("#dropzone .o-v-vs").count() };
+    expect(tool.verb ? icons.verb === 1 && icons.upload === 0 : icons.upload === 1 && icons.verb === 0, `the upload zone shows ${JSON.stringify(icons)}`);
+    expect(await page.locator("#startOverBtn").textContent() === FRAME_STRINGS[lang].start_over &&
+      await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost", "Start over isn't the ghost o-btn");
+    expect(await page.locator("#downloadBtn").getAttribute("class") === "o-btn o-btn-primary" && await page.locator("#downloadBtn").getAttribute("type") === "button",
+      "#downloadBtn isn't a primary o-btn");
+    expect(await page.locator("main").evaluate((m) => !/[✅📁🔒]/u.test(m.querySelector(".o-frame-top").textContent)), "an emoji is left in the frame");
+    const widths = { idle: await b12At(page), idle320: await b12At(page, 320) };
+    // A file of the wrong kind on the empty tool: the message, still idle.
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    const refused = await page.evaluate(B12_STATE);
+    expect(refused.frame === "idle" && refused.zone && refused.error !== "", `a text file on the empty tool: ${JSON.stringify(refused)}`);
+    const file = B12_PDF();
+    const loaded = await b12Load(page, file);
+    expect(loaded.frame === "active" && !loaded.zone && loaded.focus === tool.focus && loaded.error === "" && loaded.status.includes(file.name) &&
+      !/[✅📁]/u.test(loaded.status) && /\b3 p(age|ágina)s/.test(loaded.count) && loaded.canvas > 0, `once the PDF opens: ${JSON.stringify(loaded)}`);
+    out.push(`a text file left it idle ("${refused.error}"); the PDF opened the frame ("${loaded.status}", "${loaded.count}", focus on ${loaded.focus})`);
+    widths.active = await b12At(page);
+    let change;
+    if (slug === "watermark-pdf") {
+      // A slider dragged fast redraws the preview at once each time (it used to start a PDF.js render into the same
+      // canvas while the last one ran: uncaught errors, which fail the case).
+      const before = await page.evaluate(() => document.getElementById("previewCanvas").toDataURL());
+      await page.evaluate(() => {
+        const s = document.getElementById("rotationSlider");
+        for (let v = -90; v <= 90; v += 6) { s.value = String(v); s.dispatchEvent(new Event("input", { bubbles: true })); }
+        s.value = "0";
+        s.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await page.waitForTimeout(300);
+      const after = await page.evaluate(() => ({ url: document.getElementById("previewCanvas").toDataURL(), value: document.getElementById("rotationValue").textContent }));
+      expect(after.url !== before && after.value === "0", `the preview didn't follow the rotation slider (${after.value})`);
+      await page.click('.pos-btn[data-pos="top-left"]');
+      const pressed = await page.evaluate(() => [...document.querySelectorAll('.pos-btn[aria-pressed="true"]')].map((b) => b.dataset.pos + (b.classList.contains("active") ? "+" : "")));
+      expect(pressed.join() === "top-left+", `pressed position buttons: ${pressed}`);
+      const group = await page.evaluate(() => { const g = document.querySelector(".position-grid"); return g.getAttribute("role") + ":" + document.getElementById(g.getAttribute("aria-labelledby")).textContent; });
+      expect(/^group:Posici[oó]n:|^group:Position:/.test(group), `the position buttons aren't a named group: ${group}`);
+      expect(await page.locator("main label:not([for])").count() === 0, "a label names no control");
+      out.push(`32 rotation steps in a row redrew the preview with no error; Top left pressed alone; the grid is a group named "${group.split(":").slice(1).join(":")}"`);
+      change = () => page.fill("#opacitySlider", "60");
+    } else if (slug === "add-stamps") {
+      await page.click('.stamp-btn[data-preset="draft"]');
+      const pressed = await page.evaluate(() => [...document.querySelectorAll('.stamp-btn[aria-pressed="true"]')].map((b) => b.dataset.preset + (b.classList.contains("active") ? "+" : "")));
+      expect(pressed.join() === "draft+", `pressed stamps: ${pressed}`);
+      // Three quick page changes: the last one is drawn, with no error.
+      for (const n of ["2", "3", "1", "3"]) { await page.fill("#pageInput", n); await page.locator("#pageInput").dispatchEvent("change"); }
+      await page.waitForTimeout(600);
+      // The visitor's own text goes into the result as text.
+      await page.fill("#customText", "<b>ok</b>");
+      const none = await page.evaluate(() => document.querySelectorAll('.stamp-btn[aria-pressed="true"], .stamp-btn.active').length);
+      expect(none === 0, `custom text left ${none} presets pressed`);
+      out.push("DRAFT pressed alone; four quick page changes with no error; custom text unpressed the presets");
+      change = () => page.click('.stamp-btn[data-preset="confidential"]');
+    } else {
+      expect(await page.locator("#pageInput").inputValue() === "3", "the page field doesn't start on the last page");
+      await b12Draw(page);
+      expect(await b12Ink(page) > 100, "the stroke drew nothing");
+      out.push("a stroke inked the pad; the page field starts on page 3");
+      change = async () => {
+        await page.click("#clearSigBtn");
+        const s = await page.evaluate(() => ({ focus: document.activeElement.id, cls: document.getElementById("clearSigBtn").className, type: document.getElementById("clearSigBtn").type }));
+        expect(s.focus === "clearSigBtn" && s.cls === "o-btn o-btn-secondary" && s.type === "button" && await b12Ink(page) === 0, `Clear Signature: ${JSON.stringify(s)}`);
+      };
+    }
+    await page.click("#downloadBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 60000 });
+    const done = await page.evaluate(B12_STATE);
+    expect(done.link === "o-btn o-btn-primary" && done.focus === "downloadBtn", `after the run: ${JSON.stringify(done)}`);
+    if (slug === "add-stamps") expect(done.stat.includes("<B>OK</B>") && done.statTags === 0, `the stamp's text went in as markup: ${JSON.stringify(done)}`);
+    const pdf = await savedFrom(page, () => page.click("#result a[download]"));
+    expect(pdf.bytes.subarray(0, 5).toString() === "%PDF-", `${pdf.name} isn't a PDF`);
+    const pages = pdfPageCount(pdf.bytes);
+    expect(pages === 3, `${pdf.name} has ${pages} pages, not 3`);
+    out.push(`${pdf.name} (3 pages) saved from an o-btn link, focus back on the button${slug === "add-stamps" ? `, its line "${done.stat}" as text` : ""}`);
+    widths.result = await b12At(page);
+    // The result's address is released when the result goes (watched through URL.revokeObjectURL).
+    const url = await page.locator("#result a[download]").getAttribute("href");
+    await page.evaluate(() => { const r = URL.revokeObjectURL; window.__b12Revoked = []; URL.revokeObjectURL = (u) => { window.__b12Revoked.push(u); r.call(URL, u); }; });
+    await change();
+    const changed = await page.evaluate(B12_STATE);
+    const revoked = await page.evaluate((u) => window.__b12Revoked.includes(u), url);
+    expect(changed.result === 0 && changed.link === null && changed.progress === "" && revoked, `a changed setting left the result: ${JSON.stringify(changed)}, released ${revoked}`);
+    out.push("a changed setting dropped the result and released its address");
+    // Start over: the empty tool again, every setting back, focus on the file picker.
+    await page.click("#startOverBtn");
+    const after = await page.evaluate(B12_STATE);
+    const defaults = await page.evaluate(B12_DEFAULTS[slug]);
+    const label = await page.evaluate(() => { const b = document.getElementById("downloadBtn"); return b.textContent === b.dataset.label; });
+    expect(after.frame === "idle" && after.zone && after.status === "" && after.result === 0 && after.error === "" &&
+      after.progress === "" && after.focus === "fileInput" && defaults && label, `after Start over: ${JSON.stringify(after)}, defaults ${defaults}, label ${label}`);
+    widths.after = await b12At(page);
+    out.push("Start over emptied the tool and put its settings back with focus on the file picker");
+    // A save that finishes after Start over writes nothing.
+    await b12Load(page, file);
+    if (slug === "sign-pdf") await b12Draw(page);
+    await page.click("#downloadBtn");
+    await page.click("#startOverBtn");
+    await page.waitForTimeout(800);
+    const late = await page.evaluate(B12_STATE);
+    expect(late.frame === "idle" && late.result === 0 && late.progress === "", `a save under way after Start over: ${JSON.stringify(late)}`);
+    out.push("a save under way when Start over was clicked wrote nothing");
+    // A text file after a good PDF clears it and shows the message.
+    await b12Load(page, file);
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent !== "", null, { timeout: 10000 });
+    const second = await page.evaluate(B12_STATE);
+    expect(second.frame === "idle" && second.status === "" && second.result === 0 && second.count === "", `a text file after a good PDF: ${JSON.stringify(second)}`);
+    out.push("a text file after a good PDF cleared it");
+    // A PDF chosen while the first is still loading wins: nothing of the first is left.
+    await page.setInputFiles("#fileInput", B12_PDF("long.pdf", 12));
+    const last = await b12Load(page, B12_PDF("short.pdf", 2));
+    await page.waitForTimeout(500);
+    const settled = await page.evaluate(B12_STATE);
+    expect(last.status.includes("short.pdf") && settled.status === last.status && /\b2 p(age|ágina)s/.test(settled.count),
+      `a second PDF during the first one's load: ${JSON.stringify(settled)}`);
+    out.push(`a second PDF chosen during the first one's load replaced it ("${settled.status}")`);
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll: ${JSON.stringify(widths)}`);
+    out.push("0 px sideways at 390 px (and 320 px idle)");
+    return out.join("; ") + "; " + mustFail("the frame left active after Start over", () => expect({ ...after, frame: "active" }.frame === "idle", "x")) +
+      "; " + mustFail("a result left after a changed setting", () => expect({ ...changed, result: 2 }.result === 0, "x"));
+  },
+}));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -7504,7 +7728,7 @@ const CASES = [
       const t = FILE_NAME_WORDS[lang];
       const sign = async (fileName) => {
         await page.setInputFiles("#fileInput", { name: fileName, mimeType: "application/pdf", buffer: fixturePdf("Sign me", ["page 1"]) });
-        await page.waitForFunction((n) => document.getElementById("dropzoneText").textContent.includes(n), fileName, { timeout: 30000 });
+        await page.waitForFunction((n) => (document.getElementById("fileStatus") || document.getElementById("dropzoneText")).textContent.includes(n), fileName, { timeout: 30000 });
         await page.locator("#sigCanvas").scrollIntoViewIfNeeded();
         const box = await page.locator("#sigCanvas").boundingBox();
         await page.mouse.move(box.x + 40, box.y + 100);
@@ -7883,6 +8107,7 @@ const CASES = [
   ...PDF_ONE_CASES,
   ...PDF_PAGES_CASES,
   ...PDF_LAYOUT_CASES,
+  ...PDF_OVERLAY_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -11150,7 +11375,7 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
 const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];
