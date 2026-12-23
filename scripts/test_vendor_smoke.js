@@ -4582,6 +4582,285 @@ const TWO_ZONE_CASES = Object.entries(B14_TOOLS).map(([slug, tool]) => ({
       "; " + mustFail("one file opening the frame", () => expect({ ...one, frame: "active" }.frame === "idle", "x"));
   },
 }));
+
+// Frame batch 15: PDF Editor, Fill PDF Forms and OCR PDF in the frame (see .claude/docs/frame.md, "Edit, fill and OCR,
+// Batch 15"). None has a verb, so each zone shows the idle upload icon.
+const B15_STATE = () => {
+  const $ = (id) => document.getElementById(id), d = document.documentElement;
+  const shown = (el) => !!el && el.getClientRects().length > 0;
+  const a = document.activeElement;
+  const links = $("result") ? [...$("result").querySelectorAll("a[download]")] : [];
+  const main = $("downloadBtn") || $("ocrBtn");
+  return {
+    frame: $("toolFrame").dataset.state, zone: shown($("dropzone")), error: $("errorMsg").textContent,
+    status: $("fileStatus").textContent, count: $("pageCount").textContent,
+    result: $("result").children.length, links: links.map((l) => l.className), files: links.map((l) => l.getAttribute("download")),
+    stat: $("result").querySelector(".result-stat") ? $("result").querySelector(".result-stat").textContent : null,
+    progress: $("progressMsg").textContent, main: main.disabled, mainLabel: main.textContent,
+    workspace: $("editorWorkspace") ? shown($("editorWorkspace")) : $("formWorkspace") ? shown($("formWorkspace")) : null,
+    disclaimer: $("disclaimer") ? (shown($("disclaimer")) ? $("disclaimer").textContent : "") : null,
+    pages: document.querySelectorAll("#pagesContainer canvas").length,
+    focus: a ? a.id || (a.dataset && a.dataset.mode ? "mode:" + a.dataset.mode : a.getAttribute("aria-label") ? "field:" + a.getAttribute("aria-label") : a.tagName) : null,
+    overflow: d.scrollWidth - d.clientWidth,
+  };
+};
+const b15At = async (page, width = 390) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width, height: 844 });
+  await page.waitForTimeout(150);
+  const o = (await page.evaluate(B15_STATE)).overflow;
+  await page.setViewportSize(size);
+  return o;
+};
+const B15_PDF = (name = "doc.pdf", n = 3) => ({ name, mimeType: "application/pdf", buffer: fixturePdf("Fixture", Array.from({ length: n }, (_, i) => `page ${i + 1}`)) });
+// Made with the page's own pdf-lib: a form with a text field, a checkbox, a dropdown and two radio buttons; a page with
+// no text at all (a scan stands in).
+const b15Form = async (page, name = "form.pdf") => ({ name, mimeType: "application/pdf", buffer: Buffer.from(await page.evaluate(async () => {
+  const doc = await PDFLib.PDFDocument.create();
+  const p = doc.addPage([612, 792]);
+  const form = doc.getForm();
+  form.createTextField("full_name").addToPage(p, { x: 72, y: 680, width: 220, height: 24 });
+  form.createCheckBox("agree").addToPage(p, { x: 72, y: 630, width: 18, height: 18 });
+  const dd = form.createDropdown("color");
+  dd.addOptions(["Red", "Blue"]);
+  dd.addToPage(p, { x: 72, y: 580, width: 120, height: 22 });
+  const rg = form.createRadioGroup("size");
+  rg.addOptionToPage("S", p, { x: 72, y: 530, width: 16, height: 16 });
+  rg.addOptionToPage("M", p, { x: 100, y: 530, width: 16, height: 16 });
+  return doc.saveAsBase64();
+}), "base64") });
+const b15Blank = async (page) => ({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from(await page.evaluate(async () => {
+  const doc = await PDFLib.PDFDocument.create();
+  doc.addPage([300, 200]);
+  return doc.saveAsBase64();
+}), "base64") });
+const b15Load = async (page, file, done) => {
+  await page.setInputFiles("#fileInput", file);
+  await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+  // The editor and the form show once their pages are drawn ("Processing..." until then).
+  if (done) await page.waitForFunction(done, null, { timeout: 30000 });
+  return page.evaluate(B15_STATE);
+};
+const B15_BUILT = { "pdf-editor": () => !document.getElementById("editorWorkspace").hidden,
+  "fill-pdf-forms": () => !document.getElementById("formWorkspace").hidden || document.getElementById("disclaimer").style.display === "block",
+  "ocr-pdf": null };
+// Watches URL.revokeObjectURL, and the OCR engines made and stopped.
+const b15Spy = (page) => page.evaluate(() => {
+  const r = URL.revokeObjectURL;
+  window.__b15Revoked = [];
+  URL.revokeObjectURL = (u) => { window.__b15Revoked.push(u); r.call(URL, u); };
+  if (window.Tesseract && !window.__b15Made) {
+    window.__b15Made = 0; window.__b15Stopped = 0;
+    const make = Tesseract.createWorker;
+    window.__b15Asked = 0;
+    Tesseract.createWorker = async (...args) => {
+      window.__b15Asked++;
+      const w = await make(...args);
+      // Held back on request, so the engine arrives after Start over.
+      if (window.__b15Hold) await new Promise((r) => setTimeout(r, 1500));
+      window.__b15Made++;
+      const stop = w.terminate.bind(w);
+      w.terminate = () => { window.__b15Stopped++; return stop(); };
+      return w;
+    };
+  }
+});
+// The PDF Editor: a text box placed by a click on page 1, typed and closed with Enter; a highlight from page 1's text.
+const b15TextBox = async (page, text) => {
+  await page.locator(".editor-page-wrap").first().click({ position: { x: 60, y: 60 } });
+  await page.locator(".textbox-input").fill(text);
+  await page.locator(".textbox-input").press("Enter");
+};
+const b15Highlight = (page) => page.evaluate(() => {
+  const span = [...document.querySelectorAll(".pdf-text-layer span")].find((s) => s.textContent.trim());
+  const r = document.createRange();
+  r.selectNodeContents(span);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+  span.closest(".editor-page-wrap").dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+});
+const B15_TOOLS = {
+  "pdf-editor": { main: "downloadBtn", focus: "mode:text", vendor: [PDFJS, PDFJS_WORKER, PDFLIB] },
+  "fill-pdf-forms": { main: "downloadBtn", focus: "field:full_name", vendor: [PDFJS, PDFJS_WORKER, PDFLIB] },
+  "ocr-pdf": { main: "ocrBtn", focus: "ocrBtn", vendor: (lang) => [PDFJS, PDFJS_WORKER, PDFLIB, ...TESSERACT_VENDOR(lang)] },
+};
+const PDF_EDIT_CASES = Object.entries(B15_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 15 PDF tool (${slug})`,
+  page: `/${slug}/`,
+  vendor: tool.vendor,
+  ...(slug === "ocr-pdf" ? { vendorOneOf: TESSERACT_CORES, blobWorker: true } : {}),
+  async run(page, lang) {
+    const out = [];
+    const built = B15_BUILT[slug];
+    const main = "#" + tool.main;
+    const idle = await page.evaluate(B15_STATE);
+    expect(idle.frame === "idle" && idle.zone && idle.error === "" && idle.status === "", `on a fresh page: ${JSON.stringify(idle)}`);
+    const icons = { upload: await page.locator('#dropzone svg[data-lucide="upload"]').count(), verb: await page.locator("#dropzone .o-v-vs").count() };
+    expect(icons.upload === 1 && icons.verb === 0, `the upload zone shows ${JSON.stringify(icons)}`);
+    expect(await page.locator("#startOverBtn").textContent() === FRAME_STRINGS[lang].start_over &&
+      await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost", "Start over isn't the ghost o-btn");
+    expect(await page.locator(main).getAttribute("class") === "o-btn o-btn-primary" && await page.locator(main).getAttribute("type") === "button",
+      `${main} isn't a primary o-btn`);
+    // The zone's folder and the loaded line's check go, and the trust strip's lock is an icon; every other emoji stays
+    // (the mode buttons, OCR's note, the script's notes and links).
+    expect(await page.locator("main").evaluate((m) => !/[✅📁🔒]/u.test(m.querySelector(".o-frame-top").textContent)), "an emoji is left in the frame");
+    const widths = { idle: await b15At(page), idle320: await b15At(page, 320) };
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    const refused = await page.evaluate(B15_STATE);
+    expect(refused.frame === "idle" && refused.zone && refused.error !== "", `a text file on the empty tool: ${JSON.stringify(refused)}`);
+    const file = slug === "fill-pdf-forms" ? await b15Form(page) : B15_PDF();
+    const loaded = await b15Load(page, file, built);
+    expect(loaded.frame === "active" && !loaded.zone && loaded.focus === tool.focus && loaded.error === "" && loaded.status.includes(file.name) &&
+      !/[✅📁]/u.test(loaded.status) && /\b(1|3) p(age|ágina)s?\b/.test(loaded.count) && !loaded.main && loaded.progress === "",
+      `once the PDF opens: ${JSON.stringify(loaded)}`);
+    out.push(`a text file left it idle ("${refused.error}"); the PDF opened the frame ("${loaded.status}", "${loaded.count}", focus on ${loaded.focus})`);
+    widths.active = await b15At(page);
+    let change, more = "";
+    if (slug === "pdf-editor") {
+      expect(loaded.workspace && loaded.pages === 3, `the editor: ${JSON.stringify(loaded)}`);
+      const pressed = () => page.evaluate(() => [...document.querySelectorAll(".mode-btn")].map((b) => b.dataset.mode + ":" + b.getAttribute("aria-pressed") + (b.classList.contains("active") ? "+" : "")).join());
+      expect(await pressed() === "text:true+,highlight:false,underline:false,strikethrough:false", `mode buttons: ${await pressed()}`);
+      const emoji = await page.locator(".mode-btn").allTextContents();
+      expect(emoji.every((t) => /^\S+\uFE0F? /u.test(t) && /\p{Extended_Pictographic}/u.test(t)), `the mode buttons lost their emoji: ${emoji}`);
+      await page.click('.mode-btn[data-mode="highlight"]');
+      expect(await pressed() === "text:false,highlight:true+,underline:false,strikethrough:false", `after Highlight: ${await pressed()}`);
+      await b15Highlight(page);
+      await page.click('.mode-btn[data-mode="text"]');
+      await b15TextBox(page, "Hello");
+      const rows = await page.locator(".annotation-item").count();
+      expect(rows === 2 && await page.locator(".hl-mark").count() > 0 && await page.textContent("#annCount") === "2", `two changes: ${rows} rows`);
+      // Clear all keeps the PDF and moves focus to Text Box (its own button hides).
+      await page.click("#clearAllBtn");
+      const cleared = await page.evaluate(() => ({ rows: document.querySelectorAll(".annotation-item").length, focus: document.activeElement.dataset.mode, type: document.getElementById("clearAllBtn").type }));
+      expect(cleared.rows === 0 && cleared.focus === "text" && cleared.type === "button", `Clear all: ${JSON.stringify(cleared)}`);
+      await b15TextBox(page, "Hello");
+      await b15TextBox(page, "World");
+      out.push("Highlight pressed alone (aria-pressed with .active), a highlight and a text box listed, Clear all emptied the list with focus on Text Box");
+      change = async () => {
+        // Deleting a row moves focus to the next row's Delete button, then (none left) to Text Box.
+        await page.locator(".annotation-item button").first().click();
+        const f1 = await page.evaluate(() => document.activeElement.closest(".annotation-item") ? "delete" : document.activeElement.dataset.mode);
+        await page.locator(".annotation-item button").first().click();
+        const f2 = await page.evaluate(() => document.activeElement.dataset.mode);
+        expect(f1 === "delete" && f2 === "text", `focus after Delete: ${f1}, then ${f2}`);
+      };
+    } else if (slug === "fill-pdf-forms") {
+      const names = await page.evaluate(() => [...document.querySelectorAll("#pagesContainer input, #pagesContainer select, #pagesContainer textarea")].map((c) => c.getAttribute("aria-label")));
+      expect(JSON.stringify(names) === JSON.stringify(["full_name", "agree", "color", "size S", "size M"]), `the fields' names: ${JSON.stringify(names)}`);
+      await page.fill('[aria-label="full_name"]', "Ada");
+      await page.check('[aria-label="agree"]');
+      out.push(`each field is named by the PDF's field name (${names.join(", ")})`);
+      change = () => page.fill('[aria-label="full_name"]', "Grace");
+    } else {
+      await b15Spy(page);
+    }
+    await page.click(main);
+    await page.locator("#result a[download]").first().waitFor({ timeout: slug === "ocr-pdf" ? 120000 : 60000 });
+    const done = await page.evaluate(B15_STATE);
+    const wantLinks = slug === "ocr-pdf" ? ["o-btn o-btn-primary", "o-btn o-btn-secondary"] : ["o-btn o-btn-primary"];
+    expect(JSON.stringify(done.links) === JSON.stringify(wantLinks) && done.focus === tool.main && !done.main, `after the run: ${JSON.stringify(done)}`);
+    const pdf = await savedFrom(page, () => page.locator("#result a[download]").first().click());
+    expect(pdf.bytes.subarray(0, 5).toString() === "%PDF-", `${pdf.name} isn't a PDF`);
+    const pages = pdfPageCount(pdf.bytes);
+    expect(pages === (slug === "fill-pdf-forms" ? 1 : 3), `${pdf.name} has ${pages} pages`);
+    if (slug === "pdf-editor") expect(/^2 /.test(done.stat), `the result line: ${done.stat}`);
+    if (slug === "fill-pdf-forms") {
+      // Flattened: no fields are left in the saved copy.
+      const left = await page.evaluate(async (b64) => (await PDFLib.PDFDocument.load(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))).getForm().getFields().length, pdf.bytes.toString("base64"));
+      expect(left === 0, `${pdf.name} still has ${left} fields`);
+    }
+    if (slug === "ocr-pdf") {
+      expect(done.links.length === 2 && (await page.locator("#result a[download]").allTextContents()).every((t) => t.startsWith("⬇️ ")), "the two links lost their ⬇️");
+      more = `, its .txt link the secondary o-btn, both keeping their ⬇️`;
+    }
+    out.push(`${pdf.name} (${pages} page${pages === 1 ? "" : "s"}) saved from an o-btn link${more}, focus back on the button`);
+    widths.result = await b15At(page);
+    const urls = await page.locator("#result a[download]").evaluateAll((ls) => ls.map((l) => l.href));
+    if (slug !== "ocr-pdf") await b15Spy(page);
+    if (change) {
+      await change();
+      const changed = await page.evaluate(B15_STATE);
+      const revoked = await page.evaluate((u) => u.every((x) => window.__b15Revoked.includes(x)), urls);
+      expect(changed.result === 0 && changed.progress === "" && revoked, `a change left the result: ${JSON.stringify(changed)}, released ${revoked}`);
+      out.push(slug === "pdf-editor" ? "deleting a change dropped the result and released its address, focus on the next Delete, then Text Box"
+        : "a changed answer dropped the result and released its address");
+    }
+    // Start over: the empty tool again, focus on the file picker.
+    await page.click("#startOverBtn");
+    const after = await page.evaluate(B15_STATE);
+    const label = await page.evaluate((m) => document.querySelector(m).textContent, main);
+    const released = await page.evaluate((u) => u.every((x) => window.__b15Revoked.includes(x)), urls);
+    expect(after.frame === "idle" && after.zone && after.status === "" && after.count === "" && after.result === 0 && after.error === "" &&
+      after.progress === "" && after.focus === "fileInput" && after.pages === 0 && released && label === loaded.mainLabel,
+      `after Start over: ${JSON.stringify(after)}, released ${released}, label ${label}`);
+    widths.after = await b15At(page);
+    out.push("Start over emptied the tool, released the result's addresses and put focus on the file picker");
+    if (slug === "pdf-editor") {
+      // A PDF without text: the three markup modes off and the note (its ⚠️ kept); a PDF with text after it has them back.
+      const scan = await b15Load(page, await b15Blank(page), built);
+      const off = await page.evaluate(() => [...document.querySelectorAll(".mode-btn:disabled")].map((b) => b.dataset.mode).join());
+      expect(off === "highlight,underline,strikethrough" && scan.disclaimer.startsWith("⚠️ "), `a PDF without text: ${off}, ${JSON.stringify(scan)}`);
+      // A text box still open when another PDF is chosen adds nothing to the new one.
+      await page.locator(".editor-page-wrap").first().click({ position: { x: 40, y: 40 } });
+      await page.locator(".textbox-input").fill("Left open");
+      const next = await b15Load(page, B15_PDF("next.pdf", 2), built);
+      const offAfter = await page.locator(".mode-btn:disabled").count();
+      expect(offAfter === 0 && next.disclaimer === "" && await page.textContent("#annCount") === "0" && next.pages === 2, `the next PDF: ${offAfter} modes off, ${JSON.stringify(next)}`);
+      out.push("a PDF without text turned the three markup modes off with its note; the next PDF had them back, and a text box left open added nothing to it");
+    }
+    if (slug === "fill-pdf-forms") {
+      // A PDF without fields keeps the frame open on the note (its ⚠️ kept), Flatten disabled, focus on Start over.
+      const none = await b15Load(page, B15_PDF(), built);
+      expect(none.frame === "active" && none.disclaimer.startsWith("⚠️ ") && none.main && none.focus === "startOverBtn" && !none.workspace && none.progress === "",
+        `a PDF without fields: ${JSON.stringify(none)}`);
+      out.push(`a PDF without fields kept the frame open on its note ("${none.disclaimer.slice(0, 40)}..."), Flatten disabled, focus on Start over`);
+    }
+    // A run that finishes after Start over writes nothing (OCR: its engine stopped).
+    await b15Load(page, file, built);
+    if (slug === "pdf-editor") await b15TextBox(page, "Late");
+    await page.click(main);
+    if (slug === "ocr-pdf") await page.waitForFunction(() => /\d/.test(document.getElementById("progressMsg").textContent), null, { timeout: 120000 });
+    await page.click("#startOverBtn");
+    await page.waitForTimeout(slug === "ocr-pdf" ? 3000 : 800);
+    const late = await page.evaluate(B15_STATE);
+    expect(late.frame === "idle" && late.result === 0 && late.progress === "", `a run under way after Start over: ${JSON.stringify(late)}`);
+    if (slug === "ocr-pdf") {
+      const engines = await page.evaluate(() => [window.__b15Made, window.__b15Stopped]);
+      expect(engines[0] === 2 && engines[1] === 2, `OCR engines made and stopped: ${engines}`);
+      // Start over while the engine is still loading: the engine that arrives afterwards is stopped too.
+      await b15Load(page, file);
+      await page.evaluate(() => { window.__b15Hold = true; });
+      await page.click(main);
+      await page.waitForFunction(() => window.__b15Asked === 3, null, { timeout: 30000 });
+      await page.click("#startOverBtn");
+      await page.waitForFunction(() => window.__b15Made === 3, null, { timeout: 60000 });
+      await page.waitForTimeout(500);
+      const engines2 = await page.evaluate(() => [window.__b15Made, window.__b15Stopped, document.getElementById("result").children.length]);
+      expect(engines2[1] === 3 && engines2[2] === 0, `an engine arriving after Start over: made ${engines2[0]}, stopped ${engines2[1]}, result ${engines2[2]}`);
+      out.push("OCR under way at Start over wrote nothing and its engine was stopped; an engine arriving after Start over was stopped too");
+    } else out.push("a run under way when Start over was clicked wrote nothing");
+    // A text file after a good PDF clears it and shows the message.
+    await b15Load(page, file, built);
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent !== "", null, { timeout: 10000 });
+    const second = await page.evaluate(B15_STATE);
+    expect(second.frame === "idle" && second.status === "" && second.result === 0 && second.count === "" && second.pages === 0, `a text file after a good PDF: ${JSON.stringify(second)}`);
+    out.push("a text file after a good PDF cleared it");
+    // A PDF chosen while the first is still loading wins: nothing of the first is left.
+    await page.setInputFiles("#fileInput", B15_PDF("long.pdf", 12));
+    const last = await b15Load(page, slug === "fill-pdf-forms" ? await b15Form(page, "short.pdf") : B15_PDF("short.pdf", 2), built);
+    await page.waitForTimeout(800);
+    const settled = await page.evaluate(B15_STATE);
+    expect(last.status.includes("short.pdf") && settled.status === last.status && /\b(1|2) p(age|ágina)s?\b/.test(settled.count) &&
+      (slug === "ocr-pdf" || settled.pages === (slug === "pdf-editor" ? 2 : 1)), `a second PDF during the first one's load: ${JSON.stringify(settled)}`);
+    out.push(`a second PDF chosen during the first one's load replaced it ("${settled.status}")`);
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll: ${JSON.stringify(widths)}`);
+    out.push("0 px sideways at 390 px (and 320 px idle)");
+    return out.join("; ") + "; " + mustFail("the frame left active after Start over", () => expect({ ...after, frame: "active" }.frame === "idle", "x")) +
+      "; " + mustFail("a result left after Start over", () => expect({ ...after, result: 2 }.result === 0, "x"));
+  },
+}));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -8510,6 +8789,7 @@ const CASES = [
   ...DOC_CONVERTER_CASES,
   ...HTML_FRAME_CASES,
   ...TWO_ZONE_CASES,
+  ...PDF_EDIT_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -11777,7 +12057,7 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES, ...TWO_ZONE_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES, ...TWO_ZONE_CASES, ...PDF_EDIT_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
 const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];

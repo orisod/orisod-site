@@ -191,6 +191,12 @@ const OPEN_STATES = [
   // open, with their result (Compare PDFs: the diff) and with a file refused in File B while File A is open.
   ...["alternate-mix-pages", "compare-pdfs"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["two one", "two loaded", "two result", "two error"].map((open) => ({ path, open }))),
+  // Frame batch 15: PDF Editor with a PDF open (its pages drawn), with a text box and a highlight listed and with its
+  // result; Fill PDF Forms with a form open (its generated fields named by the PDF's field names), with its result and
+  // with a PDF without fields (its note); OCR PDF with a PDF open; all three with a file refused.
+  ...["/pdf-editor/", "/es/pdf-editor/"].flatMap((path) => ["upload loaded", "editor changes", "upload result", "upload error"].map((open) => ({ path, open }))),
+  ...["/fill-pdf-forms/", "/es/fill-pdf-forms/"].flatMap((path) => ["form loaded", "form result", "upload loaded", "upload error"].map((open) => ({ path, open }))),
+  ...["/ocr-pdf/", "/es/ocr-pdf/"].flatMap((path) => ["upload loaded", "upload error"].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -268,7 +274,7 @@ function uploadOffice(url) {
 }
 async function uploadFile(page) {
   if (/word-to-pdf|excel-to-pdf|powerpoint-to-pdf/.test(page.url())) return uploadOffice(page.url());
-  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer|split-pdf|delete-pdf-pages|rotate-pdf|pdf-page-organizer|crop-pdf-pages|resize-pdf-pages|n-up-pdf|pdf-booklet-maker|compress-pdf|pdf-color-filters|watermark-pdf|add-stamps|sign-pdf|pdf-to-word/.test(page.url())) return uploadPdf();
+  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer|split-pdf|delete-pdf-pages|rotate-pdf|pdf-page-organizer|crop-pdf-pages|resize-pdf-pages|n-up-pdf|pdf-booklet-maker|compress-pdf|pdf-color-filters|watermark-pdf|add-stamps|sign-pdf|pdf-to-word|pdf-editor|fill-pdf-forms|ocr-pdf/.test(page.url())) return uploadPdf();
   if (page.url().includes("gif-to-jpg-png")) return { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") };
   if (page.url().includes("svg-to-png")) return { name: "check.svg", mimeType: "image/svg+xml", buffer: Buffer.from(UPLOAD_SVG) };
   // Frame batch 4 converters: the type each one takes (AVIF, BMP and HEIC only by name: the scan never converts them).
@@ -296,14 +302,61 @@ const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeB
   "split-pdf": "#splitAllBtn", "pdf-page-organizer": "#saveBtn", "crop-pdf-pages": "#saveBtn", "resize-pdf-pages": "#saveBtn",
   "n-up-pdf": "#combineBtn", "pdf-booklet-maker": "#createBtn", "compress-pdf": "#compressBtn", "pdf-color-filters": "#applyBtn",
   "watermark-pdf": "#downloadBtn", "add-stamps": "#downloadBtn", "word-to-pdf": "#convertBtn", "excel-to-pdf": "#convertBtn",
-  "powerpoint-to-pdf": "#convertBtn", "pdf-to-word": "#convertBtn" };
+  "powerpoint-to-pdf": "#convertBtn", "pdf-to-word": "#convertBtn", "pdf-editor": "#downloadBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
   "upload loaded": async (page) => {
     await page.setInputFiles("#fileInput", await uploadFile(page));
     await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 15000 });
+    // Frame batch 15: PDF Editor and Fill PDF Forms say "Processing..." until their pages are drawn.
+    await page.waitForFunction(() => !document.getElementById("progressMsg") || !/\.\.\.$/.test(document.getElementById("progressMsg").textContent), null, { timeout: 15000 });
     return "#startOverBtn";
+  },
+  // Frame batch 15: PDF Editor with a text box placed on the page and a highlight from its text, both listed.
+  "editor changes": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    await page.locator(".editor-page-wrap").first().click({ position: { x: 20, y: 20 } });
+    await page.locator(".textbox-input").fill("Check");
+    await page.locator(".textbox-input").press("Enter");
+    await page.click('.mode-btn[data-mode="highlight"]');
+    await page.evaluate(() => {
+      const span = [...document.querySelectorAll(".pdf-text-layer span")].find((s) => s.textContent.trim());
+      const r = document.createRange();
+      r.selectNodeContents(span);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      span.closest(".editor-page-wrap").dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelectorAll(".annotation-item").length === 2, null, { timeout: 5000 });
+    return "#annotationsList";
+  },
+  // Fill PDF Forms: a form made by the page's own pdf-lib (a text field, a checkbox, a dropdown and two radio buttons).
+  "form loaded": async (page) => {
+    const b64 = await page.evaluate(async () => {
+      const doc = await PDFLib.PDFDocument.create();
+      const p = doc.addPage([612, 792]);
+      const form = doc.getForm();
+      form.createTextField("full_name").addToPage(p, { x: 72, y: 680, width: 220, height: 24 });
+      form.createCheckBox("agree").addToPage(p, { x: 72, y: 630, width: 18, height: 18 });
+      const dd = form.createDropdown("color");
+      dd.addOptions(["Red", "Blue"]);
+      dd.addToPage(p, { x: 72, y: 580, width: 120, height: 22 });
+      const rg = form.createRadioGroup("size");
+      rg.addOptionToPage("S", p, { x: 72, y: 530, width: 16, height: 16 });
+      rg.addOptionToPage("M", p, { x: 100, y: 530, width: 16, height: 16 });
+      return doc.saveAsBase64();
+    });
+    await page.setInputFiles("#fileInput", { name: "form.pdf", mimeType: "application/pdf", buffer: Buffer.from(b64, "base64") });
+    await page.waitForFunction(() => !document.getElementById("formWorkspace").hidden, null, { timeout: 15000 });
+    return '[aria-label="full_name"]';
+  },
+  "form result": async (page) => {
+    await TOOL_STATES["form loaded"](page);
+    await page.fill('[aria-label="full_name"]', "Check");
+    await page.click("#downloadBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 15000 });
+    return "#result a[download]";
   },
   "upload result": async (page) => {
     await TOOL_STATES["upload loaded"](page);
