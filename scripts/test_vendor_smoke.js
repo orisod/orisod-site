@@ -3679,6 +3679,245 @@ const PDF_PAGES_CASES = Object.entries(B10_TOOLS).map(([slug, tool]) => ({
     return out.join("; ") + "; " + mustFail("the frame left active after Start over", () => expect({ ...after, frame: "active" }.frame === "idle", "x"));
   },
 }));
+// Frame batch 11: Crop PDF Pages, Resize PDF Pages, N-Up PDF, PDF Booklet Maker, Compress PDF and PDF Color Filters in
+// the frame (see .claude/docs/frame.md, "PDF layout and size, Batch 11"). Crop PDF Pages, N-Up PDF and Compress PDF show
+// their verbs (crop, merge, compress); the other three the idle upload icon.
+const B11_STATE = () => {
+  const $ = (id) => document.getElementById(id), d = document.documentElement;
+  const shown = (el) => !!el && el.getClientRects().length > 0;
+  const a = document.activeElement;
+  const link = $("result") && $("result").querySelector("a[download]");
+  const px = (c) => (c && c.width ? [...c.getContext("2d").getImageData(1, 1, 1, 1).data].slice(0, 3).join(",") : null);
+  return {
+    frame: $("toolFrame").dataset.state, zone: shown($("dropzone")), error: $("errorMsg").textContent,
+    status: $("fileStatus").textContent,
+    result: $("result").children.length,
+    link: link ? link.className : null, file: link ? link.getAttribute("download") : null,
+    progress: $("progressMsg").textContent,
+    cells: $("previewSheet") ? $("previewSheet").children.length : null,
+    front: $("previewFront") ? $("previewFront").children.length : null,
+    back: $("previewBack") ? $("previewBack").children.length : null,
+    preview: px($("previewCanvas")),
+    focus: a ? a.id || (a.dataset && a.dataset.n ? "layout:" + a.dataset.n : a.dataset && a.dataset.filter ? "filter:" + a.dataset.filter
+      : a.name === "compressMode" ? "mode:" + a.value : a.tagName) : null,
+    overflow: d.scrollWidth - d.clientWidth,
+  };
+};
+const b11At = async (page, width = 390) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width, height: 844 });
+  await page.waitForTimeout(150);
+  const o = (await page.evaluate(B11_STATE)).overflow;
+  await page.setViewportSize(size);
+  return o;
+};
+const B11_PDF = (name = "doc.pdf", n = 3) => ({ name, mimeType: "application/pdf", buffer: fixturePdf("Fixture", Array.from({ length: n }, (_, i) => `page ${i + 1}`)) });
+// The page is ready once its frame is open and its preview drawn.
+const B11_READY = {
+  "n-up-pdf": () => { const s = document.getElementById("previewSheet"); return s.children.length > 0 && s.querySelectorAll("canvas").length > 0; },
+  "pdf-booklet-maker": () => document.getElementById("previewBack").children.length === 2,
+  "pdf-color-filters": () => document.getElementById("previewCanvas").width > 0,
+};
+const b11Load = async (page, slug, file) => {
+  await page.setInputFiles("#fileInput", file || B11_PDF());
+  await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
+  if (B11_READY[slug]) await page.waitForFunction(B11_READY[slug], null, { timeout: 30000 });
+  return page.evaluate(B11_STATE);
+};
+const b11Link = async (page, button) => {
+  await page.click(button);
+  await page.locator("#result a[download]").waitFor({ timeout: 60000 });
+  return page.evaluate(B11_STATE);
+};
+// What each tool's Start over must put back, read from the page.
+const B11_DEFAULTS = {
+  "crop-pdf-pages": () => ["topField", "bottomField", "leftField", "rightField"].every((id) => document.getElementById(id).value === "0") &&
+    !document.getElementById("originalDisplay").hasAttribute("src") && !document.getElementById("previewImg").hasAttribute("src") &&
+    !document.getElementById("cropGuide").hasAttribute("style") && document.getElementById("sizeReadout").textContent === "",
+  "resize-pdf-pages": () => {
+    const $ = (id) => document.getElementById(id);
+    return $("sizeSelect").value === "a4" && $("customGrid").style.display === "none" && $("customW").value === "" && $("customH").value === "" &&
+      !$("originalDisplay").hasAttribute("src") && $("resizePreviewWrap").style.aspectRatio === "" && $("sizeReadout").textContent === "";
+  },
+  "n-up-pdf": () => {
+    const on = [...document.querySelectorAll(".layout-btn")].filter((b) => b.classList.contains("active") && b.getAttribute("aria-pressed") === "true");
+    const $ = (id) => document.getElementById(id);
+    return on.length === 1 && on[0].dataset.n === "2" && document.querySelectorAll('.layout-btn[aria-pressed="true"]').length === 1 &&
+      $("pageSizeSelect").value === "a4" && $("borderCheckbox").checked && $("previewSheet").children.length === 0 &&
+      !$("previewSheet").hasAttribute("style") && $("pageCount").textContent === "";
+  },
+  "pdf-booklet-maker": () => {
+    const $ = (id) => document.getElementById(id);
+    return $("pageSizeSelect").value === "a4" && $("sheetCount").textContent === "" && $("warnNote").style.display === "none" &&
+      $("previewFront").children.length === 0 && $("previewBack").children.length === 0 && $("pageCount").textContent === "";
+  },
+  "compress-pdf": () => {
+    const $ = (id) => document.getElementById(id);
+    return document.querySelector('input[name="compressMode"]:checked').value === "quick" && $("qualityRow").style.display === "none" &&
+      $("qualityNote").style.display === "none" && $("quality").value === "60" && $("qualityValue").textContent === "60" && $("compressBtn").disabled &&
+      document.querySelector('.mode-option[data-mode="quick"]').classList.contains("selected");
+  },
+  "pdf-color-filters": () => {
+    const on = [...document.querySelectorAll(".filter-btn")].filter((b) => b.classList.contains("active") && b.getAttribute("aria-pressed") === "true");
+    const $ = (id) => document.getElementById(id);
+    return on.length === 1 && on[0].dataset.filter === "grayscale" && document.querySelectorAll('.filter-btn[aria-pressed="true"]').length === 1 &&
+      $("originalCanvas").width === 0 && $("previewCanvas").width === 0 && $("pageCount").textContent === "";
+  },
+};
+const B11_TOOLS = {
+  "crop-pdf-pages": { focus: "topField", button: "#saveBtn", verb: true, vendor: [PDFLIB, PDFJS, PDFJS_WORKER] },
+  "resize-pdf-pages": { focus: "sizeSelect", button: "#saveBtn", verb: false, vendor: [PDFLIB, PDFJS, PDFJS_WORKER] },
+  "n-up-pdf": { focus: "layout:2", button: "#combineBtn", verb: true, vendor: [PDFJS, PDFJS_WORKER, PDFLIB] },
+  "pdf-booklet-maker": { focus: "pageSizeSelect", button: "#createBtn", verb: false, vendor: [PDFJS, PDFJS_WORKER, PDFLIB] },
+  "compress-pdf": { focus: "mode:quick", button: "#compressBtn", verb: true, vendor: [PDFJS, JSPDF, PDFLIB] },
+  "pdf-color-filters": { focus: "filter:grayscale", button: "#applyBtn", verb: false, vendor: [PDFJS, PDFJS_WORKER, JSPDF] },
+};
+const PDF_LAYOUT_CASES = Object.entries(B11_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 11 PDF layout (${slug})`,
+  page: `/${slug}/`,
+  vendor: tool.vendor,
+  async run(page, lang) {
+    const out = [];
+    const btn = tool.button.slice(1);
+    // The main button's first label, kept to compare after Start over.
+    await page.evaluate((id) => { const b = document.getElementById(id); b.dataset.label = b.textContent; }, btn);
+    const idle = await page.evaluate(B11_STATE);
+    expect(idle.frame === "idle" && idle.zone && idle.error === "" && idle.status === "", `on a fresh page: ${JSON.stringify(idle)}`);
+    const icons = { upload: await page.locator('#dropzone svg[data-lucide="upload"]').count(), verb: await page.locator("#dropzone .o-v-vs").count() };
+    expect(tool.verb ? icons.verb === 1 && icons.upload === 0 : icons.upload === 1 && icons.verb === 0, `the upload zone shows ${JSON.stringify(icons)}`);
+    expect(await page.locator("#startOverBtn").textContent() === FRAME_STRINGS[lang].start_over &&
+      await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost", "Start over isn't the ghost o-btn");
+    expect(await page.locator(tool.button).getAttribute("class") === "o-btn o-btn-primary" && await page.locator(tool.button).getAttribute("type") === "button",
+      `${tool.button} isn't a primary o-btn`);
+    // The notes (.disclaimer, .rasterize-note, .warn-note) keep their emoji, as on every frame page; the rest of the frame has none.
+    expect(await page.locator("main").evaluate((m) => {
+      const top = m.querySelector(".o-frame-top").cloneNode(true);
+      top.querySelectorAll(".disclaimer, .rasterize-note, .warn-note").forEach((n) => n.remove());
+      return !/[✅📁⚠ℹ]/u.test(top.textContent);
+    }), "an emoji is left in the frame outside the notes");
+    const widths = { idle: await b11At(page), idle320: await b11At(page, 320) };
+    // A file of the wrong kind on the empty tool: the message, still idle.
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    const refused = await page.evaluate(B11_STATE);
+    expect(refused.frame === "idle" && refused.zone && refused.error !== "", `a text file on the empty tool: ${JSON.stringify(refused)}`);
+    const file = B11_PDF();
+    const loaded = await b11Load(page, slug, file);
+    expect(loaded.frame === "active" && !loaded.zone && loaded.focus === tool.focus && loaded.error === "" && loaded.status.includes(file.name) && !/[✅📁]/u.test(loaded.status),
+      `once the PDF opens: ${JSON.stringify(loaded)}`);
+    out.push(`a text file left it idle ("${refused.error}"); the PDF opened the frame ("${loaded.status}", focus on ${loaded.focus})`);
+    widths.active = await b11At(page);
+    let change;
+    if (slug === "crop-pdf-pages") {
+      await page.fill("#topField", "10");
+      const guide = await page.evaluate(() => document.getElementById("cropGuide").style.top);
+      expect(guide !== "" && guide !== "0%", `the crop guide didn't move: "${guide}"`);
+      change = () => page.fill("#leftField", "5");
+    } else if (slug === "resize-pdf-pages") {
+      await page.selectOption("#sizeSelect", "custom");
+      expect(await page.locator("#customGrid").isVisible(), "Custom size doesn't show its fields");
+      await page.selectOption("#sizeSelect", "a5");
+      change = () => page.selectOption("#sizeSelect", "letter");
+    } else if (slug === "n-up-pdf") {
+      // Three quick layout changes: only the last one's cells are left (they used to mix).
+      await page.click('.layout-btn[data-n="9"]');
+      await page.click('.layout-btn[data-n="6"]');
+      await page.click('.layout-btn[data-n="4"]');
+      await page.waitForFunction(() => document.getElementById("previewSheet").children.length === 4 && document.getElementById("previewSheet").querySelectorAll("canvas").length === 3, null, { timeout: 30000 });
+      await page.waitForTimeout(400);
+      const settled = await page.evaluate(B11_STATE);
+      expect(settled.cells === 4, `after 9-up, 6-up and 4-up in a row the preview holds ${settled.cells} cells`);
+      const ring = await page.evaluate(() => [...document.styleSheets].some((s) => { try { return [...s.cssRules].some((r) => r.selectorText === ".layout-btn:focus-visible" && r.cssText.includes("outline: 2px solid")); } catch { return false; } }));
+      expect(ring, "the layout buttons have no focus ring");
+      out.push("9-up, 6-up and 4-up clicked in a row left 4 cells, not a mix");
+      change = () => page.uncheck("#borderCheckbox");
+    } else if (slug === "pdf-booklet-maker") {
+      await page.selectOption("#pageSizeSelect", "letter");
+      await page.selectOption("#pageSizeSelect", "a4");
+      await page.selectOption("#pageSizeSelect", "letter");
+      await page.waitForTimeout(600);
+      const settled = await page.evaluate(B11_STATE);
+      expect(settled.front === 2 && settled.back === 2, `after three quick size changes: ${JSON.stringify(settled)}`);
+      out.push("three quick size changes left 2 cells a side, not a mix");
+      change = () => page.selectOption("#pageSizeSelect", "a4");
+    } else if (slug === "compress-pdf") {
+      await page.check('input[name="compressMode"][value="strong"]', { force: true });
+      expect(await page.locator("#qualityRow").isVisible() && await page.locator("#qualityNote").isVisible(), "Strong compression doesn't show its level");
+      await page.check('input[name="compressMode"][value="quick"]', { force: true });
+      change = () => page.check('input[name="compressMode"][value="strong"]', { force: true });
+    } else {
+      // Three quick filter changes: the preview ends on the last one (white stays white in Black & White), with no
+      // error from two renders into one canvas.
+      await page.click('.filter-btn[data-filter="sepia"]');
+      await page.click('.filter-btn[data-filter="invert"]');
+      await page.click('.filter-btn[data-filter="grayscale"]');
+      await page.waitForTimeout(800);
+      const settled = await page.evaluate(B11_STATE);
+      expect(settled.preview === "255,255,255", `after Sepia, Invert and Black & White in a row the preview's corner is ${settled.preview}`);
+      await page.click('.filter-btn[data-filter="sepia"]');
+      await page.waitForFunction(() => { const c = document.getElementById("previewCanvas"); return c.width && c.getContext("2d").getImageData(1, 1, 1, 1).data[2] < 250; }, null, { timeout: 30000 });
+      out.push("Sepia, Invert and Black & White clicked in a row left a Black & White preview");
+      change = () => page.click('.filter-btn[data-filter="invert"]');
+    }
+    const done = await b11Link(page, tool.button);
+    expect(done.link === "o-btn o-btn-primary" && done.focus === btn, `after the run: ${JSON.stringify(done)}`);
+    const pdf = await savedFrom(page, () => page.click("#result a[download]"));
+    expect(pdf.bytes.subarray(0, 5).toString() === "%PDF-", `${pdf.name} isn't a PDF`);
+    const pages = pdfPageCount(pdf.bytes);
+    const want = { "n-up-pdf": 1, "pdf-booklet-maker": 2 }[slug] || 3;
+    expect(pages === want, `${pdf.name} has ${pages} pages, not ${want}`);
+    if (slug === "crop-pdf-pages") expect(pdfText(pdf.bytes).includes("Fixture page 3"), `${pdf.name} lost its text`);
+    if (slug === "resize-pdf-pages") {
+      const width = await page.evaluate(async (b64) => (await PDFLib.PDFDocument.load(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))).getPage(0).getWidth(), pdf.bytes.toString("base64"));
+      expect(Math.abs(width - 148 * 72 / 25.4) < 0.5, `${pdf.name} is ${width} pt wide, not A5`);
+    }
+    out.push(`${pdf.name} (${pages} ${pages === 1 ? "page" : "pages"}) saved from an o-btn link, focus back on ${done.focus}`);
+    widths.result = await b11At(page);
+    await change();
+    const changed = await page.evaluate(B11_STATE);
+    expect(changed.result === 0 && changed.link === null && changed.progress === "", `a changed setting left the result: ${JSON.stringify(changed)}`);
+    out.push("a changed setting dropped the result");
+    if (slug === "n-up-pdf") {
+      // On a 320 px phone a new preview fits the space it has.
+      await page.setViewportSize({ width: 320, height: 844 });
+      await page.click('.layout-btn[data-n="2"]');
+      await page.waitForFunction(() => document.getElementById("previewSheet").children.length === 2, null, { timeout: 30000 });
+      await page.waitForTimeout(300);
+      const narrow = await page.evaluate(() => ({ w: document.getElementById("previewSheet").getBoundingClientRect().width, o: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
+      await page.setViewportSize({ width: 1280, height: 900 });
+      expect(narrow.w < 300 && narrow.o === 0, `at 320 px the 2-up preview is ${narrow.w} px wide with ${narrow.o} px sideways`);
+      out.push(`at 320 px the preview is ${Math.round(narrow.w)} px wide, 0 px sideways`);
+    }
+    // Start over: the empty tool again, every setting back, focus on the file picker.
+    await page.click("#startOverBtn");
+    const after = await page.evaluate(B11_STATE);
+    const defaults = await page.evaluate(B11_DEFAULTS[slug]);
+    const label = await page.evaluate((id) => { const b = document.getElementById(id); return b.textContent === b.dataset.label; }, btn);
+    expect(after.frame === "idle" && after.zone && after.status === "" && after.result === 0 && after.error === "" &&
+      after.progress === "" && after.focus === "fileInput" && defaults && label, `after Start over: ${JSON.stringify(after)}, defaults ${defaults}, label ${label}`);
+    widths.after = await b11At(page);
+    out.push("Start over emptied the tool and put its settings back with focus on the file picker");
+    // A text file after a good PDF clears it and shows the message.
+    await b11Load(page, slug, file);
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent !== "", null, { timeout: 10000 });
+    const second = await page.evaluate(B11_STATE);
+    expect(second.frame === "idle" && second.status === "" && second.result === 0 && (slug !== "compress-pdf" || await page.locator("#compressBtn").isDisabled()),
+      `a text file after a good PDF: ${JSON.stringify(second)}`);
+    out.push("a text file after a good PDF cleared it");
+    // A PDF chosen while the first is still loading wins: nothing of the first is left.
+    await page.setInputFiles("#fileInput", B11_PDF("long.pdf", 12));
+    const last = await b11Load(page, slug, B11_PDF("short.pdf", 2));
+    await page.waitForTimeout(500);
+    const settled = await page.evaluate(B11_STATE);
+    expect(last.status.includes("short.pdf") && settled.status === last.status && /\b2 p(age|ágina)/.test(await page.evaluate(() => (document.getElementById("pageCount") || document.getElementById("sizeReadout") || { textContent: "2 pages" }).textContent)),
+      `a second PDF during the first one's load: ${JSON.stringify(settled)}`);
+    out.push(`a second PDF chosen during the first one's load replaced it ("${settled.status}")`);
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll: ${JSON.stringify(widths)}`);
+    out.push("0 px sideways at 390 px (and 320 px idle)");
+    return out.join("; ") + "; " + mustFail("the frame left active after Start over", () => expect({ ...after, frame: "active" }.frame === "idle", "x")) +
+      "; " + mustFail("a result left after a changed setting", () => expect({ ...changed, result: 2 }.result === 0, "x"));
+  },
+}));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -7643,6 +7882,7 @@ const CASES = [
   ...PDF_READER_CASES,
   ...PDF_ONE_CASES,
   ...PDF_PAGES_CASES,
+  ...PDF_LAYOUT_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -10910,7 +11150,7 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
 const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];
