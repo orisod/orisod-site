@@ -92,9 +92,9 @@ Batch 3 moved Remove Blank Pages from PDF, Compress Image, Resize Image, Rotate 
 
 Rotate and Resize Image have a Format menu (Same as original, JPG, PNG, WEBP) in its own row above the action row, with its notes right under it and a "Processing..." line under the buttons while a file is saved. It follows the frame rules: Start over and a refused file put it back to its first option, Rotate's Reset keeps it, and focus after a load still goes to the first control. Editors moved into the frame later get it as they come (see `.claude/docs/image-format.md`).
 
-## Image converters, Batch 4 (2026-12-22, provisional text)
+## Image converters, Batch 4 (2026-12-22, text audited and approved 2026-12-22)
 
-Batch 4 moved the eight multi-file image converters into the frame: PNG to JPG, WEBP to JPG, WEBP to PNG, AVIF to JPG/PNG, BMP to JPG/PNG, PNG to WEBP, JPG to WEBP and HEIC to JPG (EN and ES), on the Batch 3 rules above. Its new steps are provisional until the owner's text audit. What it added:
+Batch 4 moved the eight multi-file image converters into the frame: PNG to JPG, WEBP to JPG, WEBP to PNG, AVIF to JPG/PNG, BMP to JPG/PNG, PNG to WEBP, JPG to WEBP and HEIC to JPG (EN and ES), on the Batch 3 rules above. Its new steps were audited and approved by the owner on 2026-12-22. What it added:
 - **Several files.** The upload zone takes one or more files; once they open, `#fileStatus` holds the old "N files selected: names" message without its emoji and the frame turns active. The format buttons (AVIF, BMP) or the quality slider (WEBP converters, HEIC) sit above the action row (Start over, then the main action); HEIC's progress line stays under it. The note, error line, trust strip, result rows and Download All stay outside the active block. Focus once files open: the chosen format button, the quality slider, or Convert where there is no setting.
 - **Runs.** Each Convert click is a numbered run: Start over, a new selection or a changed setting ends it, so its rows never appear, and the button's label comes back. A changed setting (format, quality) drops the rows made with the old one.
 - **Object addresses.** Each row keeps its file's address (thumbnail and download link); they are released when the rows go (a new run, a changed setting, a refused file, Start over). Download All clicks the rows' own addresses instead of making new ones.
