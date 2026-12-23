@@ -111,9 +111,9 @@ Batch 5 moved the six single-image utilities into the frame: Image Dimension Che
 - **Messages.** "{name} loaded" moves to `#fileStatus` without its emoji; EXIF Remover's metadata lines lose their emoji (📷 📅 📍 🖥️ 🔄), words kept; Image to Base64's "Copied to clipboard!" loses its check emoji. A file that isn't a picture, or one that doesn't decode, after a good one clears it and shows the tool's existing message.
 - **Tests.** "Frame batch 5 utility (TOOL)", EN and ES, in the `frame-tools` group; `check_a11y.js` scans each with a picture open and a refused file (Image to Base64: a decoded picture instead), EXIF Remover with its clean copy and Color Picker with a colour picked.
 
-## Image editors, Batch 6 (2026-12-22, provisional text)
+## Image editors, Batch 6 (2026-12-22, text audited and approved 2026-12-22)
 
-Batch 6 moved Crop Image, Social Media Crop, Round Image Corners and Add Border to Image (EN and ES) into the frame, on the Batch 3 rules above. Its new steps are provisional until the owner's text audit. What it added:
+Batch 6 moved Crop Image, Social Media Crop, Round Image Corners and Add Border to Image (EN and ES) into the frame, on the Batch 3 rules above. Its new steps were audited and approved by the owner on 2026-12-22. What it added:
 - **Editors.** Each page's editor (the original and the live preview, then its controls) is the active block, after `#fileStatus`; the main button sits in an `.action-row` after Start over, with the Format menu and its notes right above it on Crop, Social Media Crop and Add Border (see `.claude/docs/image-format.md`). Round Image Corners always saves PNG and keeps its notes above its note line. Social Media Crop's presets stay above the upload zone in both states (a setting chosen before a picture, as Remove Blank Pages' sensitivity).
 - **Focus once a picture opens:** the Format menu on Crop and Social Media Crop (their selection is drawn with a mouse or a finger, so the menu is the first control a keyboard can use), Rounded Corners on Round Image Corners, the width slider on Add Border.
 - **Start over** drops a save under way and puts every setting back: the menu on its first option with no notes, the first preset, Rounded Corners with radius 30, Add Border's width 20, white and radius 0. A file that isn't a picture, or doesn't decode, after a good one clears it.
