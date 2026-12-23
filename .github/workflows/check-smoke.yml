@@ -1,6 +1,6 @@
 name: Verify pages and tools in a browser
 
-# Five jobs side by side, all in headless Chromium with the site answered from
+# Six jobs side by side, all in headless Chromium with the site answered from
 # the checkout as https://orisod.com, GoatCounter answered locally and every
 # other host blocked:
 # - page-load: scripts/check_page_load.js loads every page in sitemap.xml (plus
@@ -10,8 +10,8 @@ name: Verify pages and tools in a browser
 #   scripts/test_vendor_smoke.js, which runs one real operation per tool library,
 #   EN and ES. A failed case is retried once; one that passes on the retry is a
 #   warning ("flaky"), one that fails twice fails the job. It runs every case except
-#   the download file name cases, the shared page frame cases and the image output
-#   format cases (--group rest).
+#   the download file name cases, the shared page frame cases, the image output
+#   format cases and the frame tool cases (--group rest).
 # - smoke-file-names: the "Download file names (...)" cases of the same script
 #   (--group file-names), split off when the single smoke job neared 6 minutes.
 # - smoke-frame: the "Page frame (every frame page) ..." cases of the same script
@@ -20,6 +20,10 @@ name: Verify pages and tools in a browser
 # - smoke-image-formats: the image output format cases of the same script (--group
 #   image-formats, see .claude/docs/image-format.md), split off when they took the
 #   smoke job past its 10-minute timeout.
+# - smoke-frame-tools: the behaviour cases of the tools moved into the page frame from
+#   Batch 3 on (--group frame-tools: "Upload tool in the page frame", "Frame batch 3
+#   fixes", "Frame batch N ..."), split off in frame batch 4 when the smoke job was at
+#   9 of its 10 minutes.
 # All report failures as annotations and a table in the job summary.
 
 on:
@@ -27,7 +31,7 @@ on:
     branches: [main, orisod-2]
     paths-ignore: ["**/*.md", "docs/**", "audit/**", ".claude/**"]
   pull_request:
-    branches: [main, orisod-2]
+    branches: [main, orisod-2, feat/output-formats, "feat/frame-batch-*"]
     paths-ignore: ["**/*.md", "docs/**", "audit/**", ".claude/**"]
 
 permissions:
@@ -190,3 +194,32 @@ jobs:
 
       - name: Run the image output format smoke tests (EN and ES)
         run: node scripts/test_vendor_smoke.js --group image-formats
+
+  smoke-frame-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install CI tooling dependencies
+        run: npm install
+
+      - name: Cache Chromium for Playwright
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install chromium
+
+      - name: Install Chromium's system libraries if they're missing
+        run: node -e "require('playwright').chromium.launch().then((b) => b.close())" || npx playwright install-deps chromium
+
+      - name: Run the behaviour smoke tests of the tools in the page frame (EN and ES)
+        run: node scripts/test_vendor_smoke.js --group frame-tools

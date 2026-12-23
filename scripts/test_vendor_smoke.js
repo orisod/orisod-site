@@ -2707,6 +2707,138 @@ const UPLOAD_FRAME_CASES = Object.entries(UPLOAD_FRAME_TOOLS).map(([slug, tool])
         mustFail("a result left", () => expectIdle({ ...after, result: 1 }, "test"))].join("; ");
   },
 }));
+// Frame batch 4: the multi-file image converters in the page frame (see .claude/docs/frame.md, "Image converters,
+// Batch 4"). Each case: idle at load with the defaults; two files open the frame (both names in #fileStatus, focus on the
+// first control); Convert gives two rows and Download All; a changed setting drops them (their object addresses
+// released); a refused file after good ones clears them and shows the page's message; Start over while converting
+// drops that run (no rows appear later, the button's label is back); Start over puts every setting back, releases every
+// object address made and focuses the file input; 0 px sideways at 390 px idle, active and with results.
+const CONVERTER_FRAME_TOOLS = {
+  "png-to-jpg": { type: "png", focus: "convertBtn" },
+  "webp-to-jpg": { type: "webp", focus: "convertBtn" },
+  "webp-to-png": { type: "webp", focus: "convertBtn" },
+  "avif-to-jpg-png": { type: "avif", focus: "jpgBtn", format: true },
+  "bmp-to-jpg-png": { type: "bmp", focus: "jpgBtn", format: true },
+  "png-to-webp": { type: "png", focus: "quality", quality: "80" },
+  "jpg-to-webp": { type: "jpg", focus: "quality", quality: "80" },
+  "heic-to-jpg": { type: "heic", focus: "quality", quality: "85" },
+};
+const CONVERTER_FRAME_CASES = Object.entries(CONVERTER_FRAME_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 4 converter (${slug})`,
+  page: `/${slug}/`,
+  vendor: slug === "heic-to-jpg" ? ["/assets/vendor/heic2any/0.0.4/heic2any.min.js"] : [],
+  ...(slug === "heic-to-jpg" ? { blobWorker: true } : {}),
+  async run(page, lang) {
+    const startOver = FRAME_STRINGS[lang].start_over;
+    await page.evaluate(() => {
+      window.__urls = { made: 0, freed: 0 };
+      const make = URL.createObjectURL, free = URL.revokeObjectURL;
+      URL.createObjectURL = (b) => { window.__urls.made++; return make(b); };
+      URL.revokeObjectURL = (u) => { window.__urls.freed++; return free(u); };
+    });
+    const defaults = { jpg: tool.format ? "true" : null, quality: tool.quality || null, shown: tool.quality || null };
+    const state = () => page.evaluate(() => {
+      const d = document.documentElement, jpg = document.getElementById("jpgBtn"), q = document.getElementById("quality");
+      return {
+        frame: document.getElementById("toolFrame").dataset.state, zoneShown: document.getElementById("dropzone").getClientRects().length > 0,
+        status: document.getElementById("fileStatus").textContent, error: document.getElementById("errorMsg").textContent,
+        rows: document.getElementById("results").children.length, links: document.querySelectorAll("#results a[download]").length,
+        all: document.getElementById("downloadAllWrap").style.display, label: document.getElementById("convertBtn").textContent,
+        disabled: document.getElementById("convertBtn").disabled,
+        focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
+        settings: { jpg: jpg ? jpg.getAttribute("aria-pressed") : null, quality: q ? q.value : null,
+          shown: document.getElementById("qualityValue") ? document.getElementById("qualityValue").textContent : null },
+        overflow: d.scrollWidth - d.clientWidth, urls: { ...window.__urls },
+      };
+    });
+    const widths = {};
+    const at390 = async (label) => {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(150);
+      widths[label] = (await state()).overflow;
+      await page.setViewportSize(size);
+    };
+    const expectIdle = (st, when) => expect(st.frame === "idle" && st.zoneShown && st.status === "" && st.rows === 0 && st.all === "none" &&
+      JSON.stringify(st.settings) === JSON.stringify(defaults), `${when}: ${JSON.stringify(st)}`);
+    const idle = await state();
+    expectIdle(idle, "on a fresh page");
+    expect(idle.error === "", `an error on a fresh page: ${idle.error}`);
+    const label = idle.label;
+    expect(await page.locator("#startOverBtn").textContent() === startOver && await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost" &&
+      await page.locator("#startOverBtn").getAttribute("type") === "button" && await page.locator("#convertBtn").getAttribute("class") === "o-btn o-btn-primary" &&
+      await page.locator("#downloadAllBtn").getAttribute("class") === "o-btn o-btn-primary", "Start over, Convert or Download All isn't the expected o-btn");
+    await at390("idle");
+    const a = await imageInput(page, tool.type, "batch4 one");
+    const b = await imageInput(page, tool.type, "batch4 two");
+    const open = async () => {
+      await page.setInputFiles("#fileInput", [a, b]);
+      await page.waitForFunction(([x, y]) => document.getElementById("toolFrame").dataset.state === "active" &&
+        document.getElementById("fileStatus").textContent.includes(x) && document.getElementById("fileStatus").textContent.includes(y), [a.name, b.name], { timeout: 30000 });
+    };
+    await open();
+    const active = await state();
+    expect(!active.zoneShown && active.error === "" && !active.disabled && active.focus === tool.focus && !/✅/.test(active.status),
+      `once two files are open: ${JSON.stringify(active)} (focus expected on ${tool.focus})`);
+    await at390("active");
+    const convert = async () => {
+      await page.click("#convertBtn");
+      await page.waitForFunction(() => document.querySelectorAll("#results a[download]").length === 2 &&
+        document.getElementById("downloadAllWrap").style.display === "block", null, { timeout: 60000 });
+      await page.waitForFunction((l) => document.getElementById("convertBtn").textContent === l, label, { timeout: 10000 });
+    };
+    await convert();
+    const done = await state();
+    expect(done.urls.made === 2 && done.urls.freed === 0, `two rows made ${done.urls.made} addresses, released ${done.urls.freed}`);
+    const rowClass = await page.locator("#results a[download]").first().getAttribute("class");
+    await at390("results");
+    // Download All saves both, from the rows' own addresses (none made).
+    const saved = [];
+    page.on("download", (d) => saved.push(d.suggestedFilename()));
+    await page.click("#downloadAllBtn");
+    for (let i = 0; i < 40 && saved.length < 2; i++) await page.waitForTimeout(100);
+    const afterAll = await state();
+    expect(saved.length === 2 && afterAll.urls.made === 2, `Download All saved ${saved.length} file(s), addresses made ${afterAll.urls.made}`);
+    // A changed setting drops the rows made with the old one.
+    if (tool.format) await page.click("#pngBtn");
+    if (tool.quality) await page.locator("#quality").fill("50");
+    if (tool.format || tool.quality) {
+      const changed = await state();
+      expect(changed.rows === 0 && changed.all === "none" && changed.urls.freed === 2 && changed.frame === "active",
+        `after changing the setting: ${JSON.stringify(changed)}`);
+    }
+    // Start over while a run is going: its rows never appear, the button is back.
+    await page.click("#convertBtn");
+    await page.click("#startOverBtn");
+    await page.waitForTimeout(slug === "heic-to-jpg" ? 4000 : 1200);
+    const stopped = await state();
+    expectIdle(stopped, "after Start over during a run");
+    expect(stopped.label === label && stopped.focus === "fileInput" && stopped.urls.made === stopped.urls.freed,
+      `after Start over during a run: label "${stopped.label}", focus ${stopped.focus}, addresses ${JSON.stringify(stopped.urls)}`);
+    // A refused file after good ones clears them and shows the page's own message.
+    await open();
+    await page.setInputFiles("#fileInput", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a picture") });
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent !== "", null, { timeout: 10000 });
+    const refused = await state();
+    expect(refused.frame === "idle" && refused.status === "" && refused.rows === 0 && refused.disabled, `after a refused file: ${JSON.stringify(refused)}`);
+    // Start over after a result.
+    await open();
+    await convert();
+    await page.click("#startOverBtn");
+    const after = await state();
+    expectIdle(after, "after Start over");
+    expect(after.error === "" && after.focus === "fileInput" && after.urls.made === after.urls.freed,
+      `after Start over: error "${after.error}", focus ${after.focus}, addresses ${JSON.stringify(after.urls)}`);
+    await at390("after Start over");
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll at 390 px: ${JSON.stringify(widths)}`);
+    return `idle with defaults ${JSON.stringify(defaults)}; two files open the frame ("${active.status}", focus on ${active.focus}); two rows ` +
+      `(download links "${rowClass || "plain links"}") and Download All saving ${saved.length} files with no new address; ` +
+      (tool.format || tool.quality ? "a changed setting dropped the rows and released their addresses; " : "") +
+      `Start over during a run left no rows and the label "${label}"; a refused file cleared the files with "${refused.error}"; ` +
+      `Start over released ${after.urls.freed} of ${after.urls.made} addresses and focused the file input; 0 px sideways at 390 px; ` +
+      [mustFail("rows left", () => expectIdle({ ...after, rows: 2 }, "test")), mustFail("the frame left active", () => expectIdle({ ...after, frame: "active" }, "test"))].join("; ");
+  },
+}));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -4174,7 +4306,7 @@ async function footerSwitchCheck(page, lang, path) {
     `no JavaScript: strip shown, switch hidden; no sideways scroll at ${widths.join(", ")}; ${notes.join("; ")}`;
 }
 const FOOTER_SWITCH_CASES = [
-  ["PNG to JPG (a tool page without the frame)", "/png-to-jpg/"],
+  ["Handwriting Worksheets (a tool page without the frame)", "/handwriting-worksheets/"],
   ["the 404 page", "/ci-smoke-missing-page/", true],
   ["Merge PDF (a frame page)", "/merge-pdf/"],
   ["/tools (a pinned page)", "/tools/"],
@@ -4250,7 +4382,7 @@ async function footerBarCheck(page, lang, path) {
 }
 const FOOTER_BAR_CASES = [
   ["the homepage", "/"],
-  ["PNG to JPG (a tool page without the frame)", "/png-to-jpg/"],
+  ["Handwriting Worksheets (a tool page without the frame)", "/handwriting-worksheets/"],
 ].map(([label, path]) => ({
   name: `Footer bottom bar layout (${label})`,
   page: path,
@@ -6655,6 +6787,7 @@ const CASES = [
   ...FILE_NAME_IMAGE_CASES,
   ...UPLOAD_FRAME_CASES,
   ...BATCH3_FIX_CASES,
+  ...CONVERTER_FRAME_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -8034,7 +8167,7 @@ const CASES = [
   {
     // Every page that hasn't adopted the shared stylesheet stays exactly as it was: no Inter request, no --o- tokens.
     name: "Pages without the shared stylesheet (no Inter, no tokens)",
-    page: "/png-to-jpg/",
+    page: "/handwriting-worksheets/",
     vendor: [],
     async run(page, lang, ctl) {
       await page.waitForLoadState("networkidle");
@@ -8194,7 +8327,7 @@ const CASES = [
   {
     // Orisod 2.0 step 3: Lucide icons in the nav and the theme button's moon and sun (themeToggleCheck).
     name: "Site menu icons and theme button (Lucide)",
-    page: "/png-to-jpg/",
+    page: "/handwriting-worksheets/",
     vendor: [],
     run: (page, lang) => themeToggleCheck(page, lang, { noJs: true }),
   },
@@ -9918,16 +10051,19 @@ async function runCase(browser, c, lang) {
 
 // --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
 // (FRAME_CASE_PREFIX, one per page in assets/frame/pages.json), --group image-formats only the image output format
-// cases (FORMAT_CASES) and --group rest every other case: CI runs the four groups as parallel jobs (check-smoke.yml). With none, every case runs; case names narrow it further.
+// cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
+// (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
+// none, every case runs; case names narrow it further.
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-const GROUPS = ["file-names", "frame", "image-formats", "rest"];
+const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "rest"];
 if (group !== null && !GROUPS.includes(group)) {
   console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
 }
 const groupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
-  : FORMAT_CASES.includes(c) ? "image-formats" : "rest");
+  : FORMAT_CASES.includes(c) ? "image-formats" : FRAME_TOOL_CASES.includes(c) ? "frame-tools" : "rest");
 const pool = group ? CASES.filter((c) => groupOf(c) === group) : CASES;
 const only = process.argv.slice(2);
 const cases = only.length ? pool.filter((c) => only.includes(c.name)) : pool;
