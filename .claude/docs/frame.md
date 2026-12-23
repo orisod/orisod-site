@@ -128,9 +128,9 @@ Batch 7 moved Image Color Filters, Watermark Adder and Blur Area Tool (EN and ES
 - **Verbs.** None of the three has one in the mapping (recolour, watermark and blur are post-launch gaps), so each zone shows the idle `upload` icon.
 - **Tests.** "Frame batch 7 editor (TOOL)", EN and ES, in the `frame-tools` group; "Output format (TOOL)" expects the menu on the three; `check_a11y.js` scans each with a picture open, a file refused and the menu set to JPG for a PNG.
 
-## Images and PDFs, Batch 8 (2026-12-22, provisional text)
+## Images and PDFs, Batch 8 (2026-12-22, text audited and approved 2026-12-22)
 
-Batch 8 moved JPG to PDF, Image to PDF, PDF to JPG and Extract Images from PDF (EN and ES) into the frame. Its new steps are provisional until the owner's text audit. What it added:
+Batch 8 moved JPG to PDF, Image to PDF, PDF to JPG and Extract Images from PDF (EN and ES) into the frame. Its new steps were audited and approved by the owner on 2026-12-22. What it added:
 - **PDF builders (JPG to PDF, Image to PDF)** follow Merge PDF: the zone (Convert verb) opens the frame on the first pictures, the list sits in the active block with an action row of Add more files (approved on Merge PDF), Start over and Convert to PDF; the file input stays out of the idle-only class so Add more files can open it, named by the zone text. Focus goes to Convert after the first pictures; removing a picture moves focus to the next row's Remove button, or to the file picker once the list is empty (which closes the frame). A changed list, or Start over, drops the earlier result (its address released) and a conversion still running. The Remove buttons are `type="button"`.
 - **PDF readers (PDF to JPG, Extract Images from PDF)** follow the single-file rules: `#fileStatus`, focus on Convert to JPG / Extract Images, Start over (quality back to 85 on PDF to JPG), a refused file after a good one clears it, and a conversion, scan or ZIP still running after Start over or another PDF is dropped. Direct downloads release their address after 10 s. The ZIP buttons are `o-btn` (Download Selected secondary). Extract Images keeps its "What this actually is" note visible in both states.
 - **Verbs.** Convert on the first three, Extract on Extract Images from PDF.
