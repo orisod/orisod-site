@@ -120,7 +120,7 @@ Batch 6 moved Crop Image, Social Media Crop, Round Image Corners and Add Border 
 - **Verbs.** Crop on Crop Image, Social Media Crop and Round Image Corners; Add Border has none, so its zone shows the idle `upload` icon.
 - **Tests.** "Frame batch 6 editor (TOOL)", EN and ES, in the `frame-tools` group (which since this batch also runs the Batch 1 and 2 cases); "Output format (TOOL)" now expects the menu on the three; `check_a11y.js` scans each with a picture open and a file refused, and the three with the menu set to JPG for a PNG.
 
-## Image editors, Batch 7 (2026-12-22, provisional text)
+## Image editors, Batch 7 (2026-12-22, text audited and approved 2026-12-22)
 
 Batch 7 moved Image Color Filters, Watermark Adder and Blur Area Tool (EN and ES) into the frame, on the Batch 6 rules, each with the Format menu. Collage Maker, planned in the same batch, was left outside the frame: it takes 2 to 9 photos into a three-column workspace up to 1200px wide with its own H2 and panels, which the frame's single card doesn't hold (owner decision pending). What it added:
 - **Focus once a picture opens:** the first filter button (Original), the Text field, the Blur strength slider (Blur Area Tool's areas are drawn with a mouse or a finger).
