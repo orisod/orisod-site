@@ -4896,6 +4896,202 @@ const PDF_EDIT_CASES = Object.entries(B15_TOOLS).map(([slug, tool]) => ({
       "; " + mustFail("a result left after Start over", () => expect({ ...after, result: 2 }.result === 0, "x"));
   },
 }));
+// Frame batch 16: Handwriting Worksheets and Calendar generator, forms without an upload zone (see .claude/docs/frame.md,
+// "Forms, Batch 16"). The frame stays idle: no active block, no verb, no idle upload icon, no Start over.
+const B16_FORM = () => {
+  const $ = (id) => document.getElementById(id), d = document.documentElement, top = $("toolFrame");
+  const a = document.activeElement;
+  return {
+    frame: top.dataset.state, whenBlocks: top.querySelectorAll(".o-when-idle, .o-when-active").length,
+    upload: top.querySelectorAll('svg[data-lucide="upload"]').length, verb: top.querySelectorAll(".o-v-vs").length,
+    // Calendar's photo input stays hidden (its 12 month slots are the buttons that open it): no upload control shows.
+    fileInputs: [...top.querySelectorAll('input[type="file"]')].filter((i) => i.getClientRects().length > 0).length, startOver: !!$("startOverBtn") ||
+      [...top.querySelectorAll("button")].some((b) => /^(Start over|Empezar de nuevo)$/.test(b.textContent.trim())),
+    lock: top.querySelectorAll('.trust-strip svg[data-lucide="lock"]').length, focus: a ? a.id || a.tagName : null,
+    overflow: d.scrollWidth - d.clientWidth,
+  };
+};
+const b16At = async (page, width = 390) => {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width, height: 844 });
+  await page.waitForTimeout(150);
+  const o = (await page.evaluate(B16_FORM)).overflow;
+  await page.setViewportSize(size);
+  return o;
+};
+// No emoji in the frame outside the notes, buttons and links (they keep theirs; main session decision for the chain).
+const b16NoEmoji = (page) => page.locator("main").evaluate((m) => {
+  const top = m.querySelector(".o-frame-top").cloneNode(true);
+  top.querySelectorAll(".disclaimer-box, .hebrew-hint, .error, button, a").forEach((n) => n.remove());
+  return !/[✅📁🔒⚠ℹ⬇📅🗑]/u.test(top.textContent);
+});
+const expectB16Form = (s, what) => expect(s.frame === "idle" && s.whenBlocks === 0 && s.upload === 0 && s.verb === 0 && s.fileInputs === 0 && !s.startOver && s.lock === 1,
+  `${what}: ${JSON.stringify(s)}`);
+const B16_HW = () => {
+  const $ = (id) => document.getElementById(id);
+  const link = $("result").querySelector("a[download]");
+  return {
+    words: $("wordsInput").value, result: $("result").children.length, link: link ? link.className : null, href: link ? link.href : null,
+    error: $("errorMsg").textContent, progress: $("progressMsg").textContent, gen: { disabled: $("generateBtn").disabled, label: $("generateBtn").textContent },
+    preset: document.querySelector(".preset-btn.active").dataset.preset, paper: document.querySelector(".paper-btn.active").dataset.paper,
+    cycles: $("cyclesInput").value, focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
+  };
+};
+const B16_CASES = [{
+  name: "Frame batch 16 form (handwriting-worksheets)",
+  page: "/handwriting-worksheets/",
+  vendor: [PDFLIB],
+  async run(page, lang) {
+    const out = [];
+    const es = lang === "es";
+    const genLabel = es ? "Generar Ficha y Descargar" : "Generate Worksheet & Download";
+    const idle = await page.evaluate(B16_FORM);
+    expectB16Form(idle, "on a fresh page");
+    const btns = await page.evaluate(() => [...document.querySelectorAll("#toolFrame .quick-fill button, #generateBtn")].map((b) => [b.id, b.className, b.type, b.textContent]));
+    const clearText = es ? "🗑️ Borrar" : "🗑️ Clear";
+    expect(btns.length === 5 && btns.slice(0, 4).every(([, c, t]) => c === "o-btn o-btn-secondary" && t === "button") && btns[3][3] === clearText &&
+      btns[4][1] === "o-btn o-btn-primary" && btns[4][2] === "button" && btns[4][3] === genLabel, `the buttons: ${JSON.stringify(btns)}`);
+    expect(await b16NoEmoji(page), "an emoji is left in the frame outside the notes, buttons and links");
+    out.push(`idle form (no active block, verb, upload icon, file input or Start over), the lock in the trust strip, Clear keeps "${clearText}"`);
+    const widths = { idle: await b16At(page), idle320: await b16At(page, 320) };
+    // A worksheet: the link is a primary button and focus comes back to Generate.
+    await page.fill("#wordsInput", "sol");
+    await page.click("#generateBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 60000 });
+    await page.waitForFunction(() => !document.getElementById("generateBtn").disabled, null, { timeout: 10000 });
+    const done = await page.evaluate(B16_HW);
+    expect(done.link === "o-btn o-btn-primary" && done.gen.label === genLabel && done.focus === "generateBtn" && (await page.evaluate(B16_FORM)).frame === "idle",
+      `after Generate: ${JSON.stringify(done)}`);
+    const saved = await savedFrom(page, () => page.click("#result a[download]"));
+    expect(saved.bytes.subarray(0, 5).toString() === "%PDF-" && pdfPageCount(saved.bytes) === 1, `${saved.name} isn't a one-page PDF`);
+    out.push(`"sol" made ${saved.name} (1 page), its link a primary button, focus back on Generate, the frame still idle`);
+    widths.result = await b16At(page);
+    // A second worksheet releases the first one's address.
+    await b13Revokes(page);
+    await page.click("#generateBtn");
+    await page.waitForFunction((h) => { const a = document.querySelector("#result a[download]"); return a && a.href !== h; }, done.href, { timeout: 60000 });
+    const again = await page.evaluate(B16_HW);
+    expect(await page.evaluate((u) => window.__b13Revoked.includes(u), done.href), "the first worksheet's address wasn't released by the second");
+    out.push("a second worksheet released the first one's address");
+    // Clear: an empty box, no result (its address released) or message; letter size, cycles and paper kept; focus in the box.
+    await page.click('.preset-btn[data-preset="preschool"]');
+    await page.click('.paper-btn[data-paper="letter"]');
+    await page.fill("#cyclesInput", "3");
+    await page.click("#clearWords");
+    const cleared = await page.evaluate(B16_HW);
+    const released = await page.evaluate((u) => window.__b13Revoked.includes(u), again.href);
+    expect(cleared.words === "" && cleared.result === 0 && cleared.error === "" && cleared.progress === "" && cleared.focus === "wordsInput" &&
+      cleared.preset === "preschool" && cleared.paper === "letter" && cleared.cycles === "3" && !cleared.gen.disabled && released,
+      `after Clear: ${JSON.stringify(cleared)}, released ${released}`);
+    out.push("Clear emptied the box, removed the result (address released) and the messages, kept Preschool, Letter and 3 cycles, focus in the box");
+    // An empty list says so.
+    await page.click("#generateBtn");
+    const empty = await page.evaluate(B16_HW);
+    const emptyMsg = es ? "Añade al menos una palabra o letra para practicar." : "Add at least one word or letter to practice.";
+    expect(empty.error === emptyMsg && empty.result === 0, `Generate with an empty list: ${JSON.stringify(empty)}`);
+    // A worksheet still being built when Clear is clicked never shows; Generate gets its label back.
+    await page.click("#fillUpper");
+    await page.evaluate(() => {
+      const load = document.fonts.load.bind(document.fonts);
+      document.fonts.load = (...a) => new Promise((r) => setTimeout(r, 800)).then(() => load(...a));
+    });
+    await page.click("#generateBtn");
+    const busy = await page.evaluate(B16_HW);
+    await page.click("#clearWords");
+    await page.waitForTimeout(4000);
+    const late = await page.evaluate(B16_HW);
+    expect(busy.gen.disabled && late.result === 0 && late.progress === "" && late.error === "" && !late.gen.disabled && late.gen.label === genLabel && late.words === "",
+      `a worksheet under way at Clear: ${JSON.stringify({ busy, late })}`);
+    out.push(`"${emptyMsg}" for an empty list; a worksheet under way when Clear was clicked never showed`);
+    widths.after = await b16At(page);
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll: ${JSON.stringify(widths)}`);
+    out.push("0 px sideways at 390 px (idle, with a result, after Clear) and 320 px idle");
+    return out.join("; ") + "; " + mustFail("an upload icon in the form", () => expectB16Form({ ...idle, upload: 1 }, "x")) +
+      "; " + mustFail("a result left after Clear", () => expect({ ...cleared, result: 2 }.result === 0, "x")) +
+      "; " + mustFail("a Start over button", () => expectB16Form({ ...idle, startOver: true }, "x"));
+  },
+}, {
+  name: "Frame batch 16 form (calendar-generator)",
+  page: "/calendar-generator/",
+  vendor: [PDFLIB],
+  noJspdf: true,
+  async run(page, lang) {
+    const out = [];
+    const es = lang === "es";
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const idle = await page.evaluate(B16_FORM);
+    expectB16Form(idle, "on a fresh page");
+    const parts = await page.evaluate(() => {
+      const $ = (id) => document.getElementById(id), top = $("toolFrame");
+      const b = (id) => [$(id).className, $(id).type, $(id).textContent];
+      const col = (s) => Math.round(document.querySelector(s).getBoundingClientRect().left);
+      return { dataError: top.contains($("dataLoadError")) && $("dataLoadError").getClientRects().length === 0, modalOutside: !document.querySelector("main").contains($("hebrewModal")),
+        download: b("downloadBtn"), add: b("manualAddBtn"), cancel: b("hebrewModalCancel"), cont: b("hebrewModalContinue"), cols: [col(".left-col"), col(".right-col")],
+        prevFont: getComputedStyle($("prevMonthBtn")).fontFamily, prevMargin: getComputedStyle($("prevMonthBtn")).marginTop };
+    });
+    expect(parts.dataError && parts.modalOutside && parts.download[0] === "o-btn o-btn-primary" && parts.download[1] === "button" && parts.download[2].startsWith("⬇ ") &&
+      parts.add[0] === "o-btn o-btn-secondary" && parts.cancel[0] === "o-btn o-btn-secondary" && parts.cont[0] === "o-btn o-btn-primary" &&
+      parts.cols[1] > parts.cols[0] + 300 && /^"?Inter/.test(parts.prevFont) && parts.prevMargin === "0px", `the parts: ${JSON.stringify(parts)}`);
+    expect(await b16NoEmoji(page), "an emoji is left in the frame outside the notes, buttons and links");
+    out.push(`idle form (no active block, verb, upload icon or Start over), the data error line hidden in the frame, the modal outside <main>, two columns at 1280 px, Download keeps its "⬇"`);
+    // Keyboard focus on Prev draws the ring (the page-wide button rule is gone).
+    await page.focus("#nextMonthBtn");
+    await page.keyboard.press("Shift+Tab");
+    const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return [document.activeElement.id, s.outlineStyle, s.outlineWidth]; });
+    expect(ring[0] === "prevMonthBtn" && ring[1] === "solid" && ring[2] === "2px", `Prev's focus ring: ${JSON.stringify(ring)}`);
+    // The Hebrew modal opens and closes as before.
+    await page.evaluate(() => document.getElementById("tglJewish").click());
+    await page.click("#hebrewLinkTrigger");
+    const open = await page.evaluate(() => document.getElementById("hebrewModal").classList.contains("active"));
+    await page.click("#hebrewModalCancel");
+    const closed = await page.evaluate(() => !document.getElementById("hebrewModal").classList.contains("active"));
+    expect(open && closed, `the Hebrew modal: open ${open}, closed ${closed}`);
+    await page.evaluate(() => document.getElementById("tglJewish").click());
+    out.push("Prev shows the 2px focus ring; the Hebrew modal opens and Stay here closes it");
+    // Custom events: Remove is translated, and focus goes to the next Remove, then to the date field.
+    for (const [d, n] of [["2026-03-01", "Uno"], ["2026-04-01", "Dos"]]) {
+      await page.fill("#manualDate", d);
+      await page.fill("#manualName", n);
+      await page.click("#manualAddBtn");
+    }
+    const removeLabel = es ? "Quitar" : "Remove";
+    const rows = await page.evaluate(() => [...document.querySelectorAll("#manualList .manual-item")].map((r) => [r.querySelector("span").textContent, r.querySelector("button").textContent]));
+    expect(rows.length === 2 && rows.every(([, b]) => b === removeLabel), `the events: ${JSON.stringify(rows)}`);
+    await page.locator("#manualList button").first().click();
+    const f1 = await page.evaluate(() => [document.activeElement.textContent, document.activeElement.closest(".manual-item") ? document.activeElement.closest(".manual-item").querySelector("span").textContent : null]);
+    await page.locator("#manualList button").first().click();
+    const f2 = await page.evaluate(() => document.activeElement.id);
+    expect(f1[0] === removeLabel && f1[1] === "2026-04-01: Dos" && f2 === "manualDate", `focus after Remove: ${JSON.stringify(f1)}, then ${f2}`);
+    out.push(`each event's "${removeLabel}" moved focus to the next one's, then to the date field`);
+    // Fix: a WebP photo with "Photo on top" makes the PDF (before: "SOI not found in JPEG").
+    const webp = await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 40; c.height = 30; const x = c.getContext("2d"); x.fillStyle = "#e11"; x.fillRect(0, 0, 40, 30); return c.toDataURL("image/webp").split(",")[1]; });
+    await page.locator(".photo-slot").first().click();
+    await page.setInputFiles("#photoInput", { name: "rojo.webp", mimeType: "image/webp", buffer: Buffer.from(webp, "base64") });
+    await page.locator(".photo-slot img").first().waitFor({ timeout: 10000 });
+    await b13Revokes(page);
+    const saved = await savedFrom(page, () => page.click("#downloadBtn"));
+    await page.waitForFunction(() => !document.getElementById("downloadBtn").disabled, null, { timeout: 30000 });
+    const after = await page.evaluate(() => ({ error: document.getElementById("genError").textContent, focus: document.activeElement.id }));
+    expect(saved.bytes.subarray(0, 5).toString() === "%PDF-" && pdfPageCount(saved.bytes) === 12 && after.error === "" && after.focus === "downloadBtn",
+      `a WebP photo on top: ${saved.name}, ${pdfPageCount(saved.bytes)} pages, ${JSON.stringify(after)}`);
+    out.push(`a WebP photo with "Photo on top" made ${saved.name} (12 pages), focus back on Download`);
+    // The download's address is released 10 s after it starts, not at 2 s.
+    await page.waitForTimeout(3000);
+    const early = await page.evaluate(() => window.__b13Revoked.length);
+    await page.waitForFunction(() => window.__b13Revoked.length > 0, null, { timeout: 12000 });
+    expect(early === 0, `the address was released ${early ? "within 3 s" : ""}`);
+    out.push("its address released between 3 and 15 s after the download started");
+    const widths = { wide: (await page.evaluate(B16_FORM)).overflow, phone: await b16At(page), phone320: await b16At(page, 320) };
+    const stacked = await page.evaluate(() => { const l = document.querySelector(".left-col").getBoundingClientRect(), r = document.querySelector(".right-col").getBoundingClientRect(); return r.top >= l.bottom - 1; });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(150);
+    const stacked390 = await page.evaluate(() => { const l = document.querySelector(".left-col").getBoundingClientRect(), r = document.querySelector(".right-col").getBoundingClientRect(); return r.top >= l.bottom - 1; });
+    expect(Object.values(widths).every((w) => w === 0) && !stacked && stacked390, `sideways scroll ${JSON.stringify(widths)}, stacked at 1280 ${stacked}, at 390 ${stacked390}`);
+    out.push("0 px sideways at 1280, 390 and 320 px; one column at 390 px");
+    return out.join("; ") + "; " + mustFail("a verb in the form", () => expectB16Form({ ...idle, verb: 1 }, "x")) +
+      "; " + mustFail("an active frame", () => expectB16Form({ ...idle, frame: "active" }, "x"));
+  },
+}];
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
 // saved as JPG gets a white background (Compress, Resize); a file that isn't a picture after a good one shows the
 // existing message and clears the previous file (Compress, Resize, Rotate, GIF, SVG); object addresses are released when
@@ -6373,7 +6569,7 @@ async function footerSwitchCheck(page, lang, path) {
     `no JavaScript: strip shown, switch hidden; no sideways scroll at ${widths.join(", ")}; ${notes.join("; ")}`;
 }
 const FOOTER_SWITCH_CASES = [
-  ["Handwriting Worksheets (a tool page without the frame)", "/handwriting-worksheets/"],
+  ["Collage Maker (a tool page without the frame)", "/collage-maker/"],
   ["the 404 page", "/ci-smoke-missing-page/", true],
   ["Merge PDF (a frame page)", "/merge-pdf/"],
   ["/tools (a pinned page)", "/tools/"],
@@ -6449,7 +6645,7 @@ async function footerBarCheck(page, lang, path) {
 }
 const FOOTER_BAR_CASES = [
   ["the homepage", "/"],
-  ["Handwriting Worksheets (a tool page without the frame)", "/handwriting-worksheets/"],
+  ["Collage Maker (a tool page without the frame)", "/collage-maker/"],
 ].map(([label, path]) => ({
   name: `Footer bottom bar layout (${label})`,
   page: path,
@@ -8870,6 +9066,7 @@ const CASES = [
   ...HTML_FRAME_CASES,
   ...TWO_ZONE_CASES,
   ...PDF_EDIT_CASES,
+  ...B16_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -10250,7 +10447,7 @@ const CASES = [
   {
     // Every page that hasn't adopted the shared stylesheet stays exactly as it was: no Inter request, no --o- tokens.
     name: "Pages without the shared stylesheet (no Inter, no tokens)",
-    page: "/handwriting-worksheets/",
+    page: "/collage-maker/",
     vendor: [],
     async run(page, lang, ctl) {
       await page.waitForLoadState("networkidle");
@@ -10410,7 +10607,7 @@ const CASES = [
   {
     // Orisod 2.0 step 3: Lucide icons in the nav and the theme button's moon and sun (themeToggleCheck).
     name: "Site menu icons and theme button (Lucide)",
-    page: "/handwriting-worksheets/",
+    page: "/collage-maker/",
     vendor: [],
     run: (page, lang) => themeToggleCheck(page, lang, { noJs: true }),
   },
@@ -12137,7 +12334,7 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES, ...TWO_ZONE_CASES, ...PDF_EDIT_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES, ...TWO_ZONE_CASES, ...PDF_EDIT_CASES, ...B16_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
 const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "frame-tools-2", "share", "libraries", "rest"];
