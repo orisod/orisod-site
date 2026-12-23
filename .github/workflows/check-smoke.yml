@@ -1,6 +1,6 @@
 name: Verify pages and tools in a browser
 
-# Eight jobs side by side, all in headless Chromium with the site answered from
+# Nine jobs side by side, all in headless Chromium with the site answered from
 # the checkout as https://orisod.com, GoatCounter answered locally and every
 # other host blocked:
 # - page-load: scripts/check_page_load.js loads every page in sitemap.xml (plus
@@ -31,6 +31,8 @@ name: Verify pages and tools in a browser
 # - smoke-libraries: every other one of the remaining cases of the same script that run a
 #   self-hosted library (they name its files: --group libraries), split off in frame batch 8
 #   when the smoke job took 8 min 11 s, so the two jobs take about the same time.
+# - smoke-frame-tools-2: every other case of the frame-tools group (--group frame-tools-2), split
+#   off in frame batch 15 when smoke-frame-tools took 6 min 36 s of its 10.
 # All report failures as annotations and a table in the job summary.
 
 on:
@@ -230,6 +232,35 @@ jobs:
 
       - name: Run the behaviour smoke tests of the tools in the page frame (EN and ES)
         run: node scripts/test_vendor_smoke.js --group frame-tools
+
+  smoke-frame-tools-2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install CI tooling dependencies
+        run: npm install
+
+      - name: Cache Chromium for Playwright
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install chromium
+
+      - name: Install Chromium's system libraries if they're missing
+        run: node -e "require('playwright').chromium.launch().then((b) => b.close())" || npx playwright install-deps chromium
+
+      - name: Run the behaviour smoke tests of the tools in the page frame (EN and ES) (second half)
+        run: node scripts/test_vendor_smoke.js --group frame-tools-2
 
   smoke-share:
     runs-on: ubuntu-24.04

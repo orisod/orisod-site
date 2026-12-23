@@ -7,13 +7,13 @@
  * locally too after adding or updating a library in assets/vendor, or after
  * changing how a page loads one:
  *
- *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|frame-tools|share|libraries|rest] [case name ...]
+ *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|frame-tools|frame-tools-2|share|libraries|rest] [case name ...]
  *
  * --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
  * ("Page frame (every frame page) ..."), --group image-formats only the image output format cases (FORMAT_CASES), --group
- * frame-tools the behaviour cases of the tools in the frame (FRAME_TOOL_CASES and every "Frame batch ..." case), --group share the "Share this tool (every
+ * frame-tools and frame-tools-2 the behaviour cases of the tools in the frame (FRAME_TOOL_CASES and every "Frame batch ..." case, alternating), --group share the "Share this tool (every
  * page that carries it) ..." cases, --group libraries every other one of the remaining cases that run a self-hosted library
- * (a non-empty vendor list), --group rest the others (CI runs them as seven parallel jobs).
+ * (a non-empty vendor list), --group rest the others (CI runs them as eight parallel jobs).
  *
  * How it works: a headless Chromium loads each tool page as https://orisod.com/...,
  * and every orisod.com request is answered from the local files, so root-absolute
@@ -12060,7 +12060,7 @@ async function runCase(browser, c, lang) {
 const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES, ...TWO_ZONE_CASES, ...PDF_EDIT_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];
+const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "frame-tools-2", "share", "libraries", "rest"];
 if (group !== null && !GROUPS.includes(group)) {
   console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
@@ -12071,7 +12071,11 @@ const baseGroupOf = (c) => (c.name.startsWith("Download file names") ? "file-nam
 // Every other case left in "rest" that runs a self-hosted library (it names its files) goes to "libraries", split off
 // in frame batch 8 when the smoke job took 8 min 11 s: the two halves take about the same time.
 const LIBRARY_HALF = new Set(CASES.filter((c) => baseGroupOf(c) === "rest" && c.vendor && c.vendor.length).filter((_, i) => i % 2 === 0));
-const groupOf = (c) => (baseGroupOf(c) === "rest" && LIBRARY_HALF.has(c) ? "libraries" : baseGroupOf(c));
+// Every other frame tool case goes to "frame-tools-2", split off in frame batch 15 when smoke-frame-tools took
+// 6 min 36 s of its 10 on the Batch 14 PR.
+const FRAME_TOOLS_HALF = new Set(CASES.filter((c) => baseGroupOf(c) === "frame-tools").filter((_, i) => i % 2 === 1));
+const groupOf = (c) => (baseGroupOf(c) === "rest" && LIBRARY_HALF.has(c) ? "libraries"
+  : FRAME_TOOLS_HALF.has(c) ? "frame-tools-2" : baseGroupOf(c));
 const pool = group ? CASES.filter((c) => groupOf(c) === group) : CASES;
 const only = process.argv.slice(2);
 const cases = only.length ? pool.filter((c) => only.includes(c.name)) : pool;
