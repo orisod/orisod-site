@@ -7,11 +7,12 @@
  * locally too after adding or updating a library in assets/vendor, or after
  * changing how a page loads one:
  *
- *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|rest] [case name ...]
+ *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|frame-tools|share|rest] [case name ...]
  *
  * --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
  * ("Page frame (every frame page) ..."), --group image-formats only the image output format cases (FORMAT_CASES), --group
- * rest the others (CI runs them as four parallel jobs).
+ * frame-tools the behaviour cases of the tools in the frame (FRAME_TOOL_CASES), --group share the "Share this tool (every
+ * page that carries it) ..." cases, --group rest the others (CI runs them as six parallel jobs).
  *
  * How it works: a headless Chromium loads each tool page as https://orisod.com/...,
  * and every orisod.com request is answered from the local files, so root-absolute
@@ -2837,6 +2838,152 @@ const CONVERTER_FRAME_CASES = Object.entries(CONVERTER_FRAME_TOOLS).map(([slug, 
       `Start over during a run left no rows and the label "${label}"; a refused file cleared the files with "${refused.error}"; ` +
       `Start over released ${after.urls.freed} of ${after.urls.made} addresses and focused the file input; 0 px sideways at 390 px; ` +
       [mustFail("rows left", () => expectIdle({ ...after, rows: 2 }, "test")), mustFail("the frame left active", () => expectIdle({ ...after, frame: "active" }, "test"))].join("; ");
+  },
+}));
+// Frame batch 5: the single-image utilities in the frame (see .claude/docs/frame.md, "Image utilities, Batch 5"). Each
+// case: idle on a fresh page; a picture opens the frame (its name in #fileStatus, no emoji) with focus on the tool's
+// first control; the tool's own result; a file that isn't a picture (and, where the tool draws the picture, one that
+// says it is a PNG and isn't) after a good one clears it and shows the page's message; Start over empties everything
+// and focuses the file input; the same picture opens again; 0 px sideways at 390 px.
+const UTILITY_FRAME_TOOLS = {
+  "image-dimension-checker": { focus: "startOverBtn", broken: true },
+  "image-metadata-viewer": { focus: "startOverBtn" },
+  "image-to-base64": { focus: "copyBtn", error: "encodeError" },
+  "color-picker-from-image": { focus: "startOverBtn", broken: true },
+  "exif-remover": { focus: "removeBtn", broken: true },
+  "favicon-generator": { focus: "generateBtn", broken: true },
+};
+const UTILITY_FRAME_CASES = Object.entries(UTILITY_FRAME_TOOLS).map(([slug, tool]) => ({
+  name: `Frame batch 5 utility (${slug})`,
+  page: `/${slug}/`,
+  vendor: slug === "favicon-generator" ? [JSZIP] : [],
+  async run(page, lang) {
+    const startOver = FRAME_STRINGS[lang].start_over;
+    const urls = await batch3Urls(page);
+    const errorId = tool.error || "errorMsg";
+    const state = () => page.evaluate((errorId) => {
+      const d = document.documentElement, $ = (id) => document.getElementById(id);
+      const shown = (id) => !!$(id) && $(id).getClientRects().length > 0;
+      return {
+        frame: $("toolFrame").dataset.state, zoneShown: shown("dropzone"), status: $("fileStatus").textContent, error: $(errorId).textContent,
+        focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
+        // What each tool shows for an open picture; every one is empty or hidden on a fresh page.
+        table: $("infoTable") ? $("infoTable").textContent : null,
+        meta: $("metaContainer") ? $("metaContainer").textContent : null,
+        output: $("base64Output") ? $("base64Output").value : null,
+        canvas: shown("canvasWrap"), color: shown("colorResult") ? $("hexValue").textContent : "", history: $("historyRow") ? $("historyRow").children.length : 0,
+        metadata: shown("metadataBox"), result: $("result") ? $("result").children.length : 0,
+        previews: $("previewRow") ? $("previewRow").children.length : 0, progress: $("progressMsg") ? $("progressMsg").textContent : "",
+        disabled: ["removeBtn", "generateBtn"].filter((id) => $(id)).map((id) => $(id).disabled),
+        overflow: d.scrollWidth - d.clientWidth,
+      };
+    }, errorId);
+    const widths = {};
+    const at390 = async (label) => {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(150);
+      widths[label] = (await state()).overflow;
+      await page.setViewportSize(size);
+    };
+    const isIdle = (st) => st.frame === "idle" && st.zoneShown && st.status === "" && !st.table && !st.meta && !st.output && !st.canvas &&
+      st.color === "" && st.history === 0 && !st.metadata && st.result === 0 && st.previews === 0 && st.progress === "" && st.disabled.every(Boolean);
+    const idle = await state();
+    expect(isIdle(idle) && idle.error === "", `on a fresh page: ${JSON.stringify(idle)}`);
+    expect(await page.locator("#startOverBtn").textContent() === startOver && await page.locator("#startOverBtn").getAttribute("class") === "o-btn o-btn-ghost" &&
+      await page.locator("#startOverBtn").getAttribute("type") === "button", "Start over isn't the ghost o-btn");
+    expect(await page.locator("#dropzone svg.o-icon").count() === 1, "the upload zone has no idle upload icon");
+    await at390("idle");
+    const photo = await batch3Png(page, false);
+    await batch3Load(page, photo);
+    await page.waitForFunction(() => document.getElementById("fileStatus").textContent.includes("photo.png"), null, { timeout: 15000 });
+    const active = await state();
+    expect(!active.zoneShown && active.error === "" && active.focus === tool.focus && !/✅/.test(active.status),
+      `once a picture opens: ${JSON.stringify(active)} (focus expected on ${tool.focus})`);
+    await at390("active");
+    // The tool's own result.
+    let did = "";
+    if (slug === "image-dimension-checker") {
+      expect(active.table.includes("120 × 90 px"), `the table: ${active.table}`);
+      did = "the table reads 120 × 90 px";
+    } else if (slug === "image-metadata-viewer") {
+      expect(active.meta.length > 20, `the metadata area: ${active.meta}`);
+      did = "a PNG shows the no-EXIF message";
+    } else if (slug === "image-to-base64") {
+      expect(active.output.startsWith("data:image/png;base64,"), `the output: ${active.output.slice(0, 40)}`);
+      const out = active.output;
+      await page.click("#decodeTab");
+      expect(await page.locator("#decodeTab").getAttribute("aria-pressed") === "true" && await page.locator("#encodeTab").getAttribute("aria-pressed") === "false",
+        "the mode buttons' aria-pressed doesn't follow the chosen mode");
+      await page.fill("#base64Input", out);
+      await page.click("#decodeBtn");
+      await page.locator("#decodeResult a[download]").waitFor({ timeout: 10000 });
+      const linkClass = await page.locator("#decodeResult a[download]").getAttribute("class");
+      expect(linkClass === "o-btn o-btn-primary", `the decoded picture's link: ${linkClass}`);
+      await page.click("#clearBtn");
+      const cleared = await page.evaluate(() => ({ input: document.getElementById("base64Input").value, result: document.getElementById("decodeResult").children.length,
+        focus: document.activeElement.id, label: document.getElementById("clearBtn").textContent }));
+      expect(cleared.input === "" && cleared.result === 0 && cleared.focus === "base64Input" && cleared.label === (lang === "es" ? "Borrar" : "Clear"),
+        `after Clear: ${JSON.stringify(cleared)}`);
+      await page.click("#encodeTab");
+      did = `encode and decode work, the decoded link is "${linkClass}", Clear empties the decode box with focus back in it`;
+    } else if (slug === "color-picker-from-image") {
+      const box = await page.locator("#imgCanvas").boundingBox();
+      await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.5);
+      const picked = await state();
+      expect(picked.color === "#2563eb" && picked.history === 1, `after a click on the picture: ${JSON.stringify(picked)}`);
+      did = "a click picks #2563eb";
+    } else if (slug === "exif-remover") {
+      await batch3Result(page, "#removeBtn");
+      const linkClass = await page.locator("#result a[download]").getAttribute("class");
+      expect(linkClass === "o-btn o-btn-primary", `the clean photo's link: ${linkClass}`);
+      did = `Remove made the clean photo ("${linkClass}")`;
+    } else if (slug === "favicon-generator") {
+      const saved = [];
+      page.on("download", (d) => saved.push(d.suggestedFilename()));
+      await page.click("#generateBtn");
+      for (let i = 0; i < 60 && !saved.length; i++) await page.waitForTimeout(100);
+      await page.waitForFunction(() => !document.getElementById("generateBtn").disabled, null, { timeout: 10000 });
+      expect(saved.length === 1 && /\.zip$/.test(saved[0]), `Generate saved ${JSON.stringify(saved)}`);
+      did = `Generate saved ${saved[0]}`;
+    }
+    const withResult = await state();
+    // A file that isn't a picture after a good one.
+    await page.setInputFiles("#fileInput", BATCH3_NOT_IMAGE);
+    await page.waitForFunction((id) => document.getElementById(id).textContent !== "", errorId, { timeout: 10000 });
+    const refused = await state();
+    expect(isIdle(refused) && refused.error !== "", `after a file that isn't a picture: ${JSON.stringify(refused)}`);
+    let broken = "";
+    if (tool.broken) {
+      await batch3Load(page, photo);
+      await page.setInputFiles("#fileInput", BATCH3_BROKEN_PNG);
+      await page.waitForFunction((id) => document.getElementById(id).textContent !== "", errorId, { timeout: 10000 });
+      await page.waitForTimeout(200);
+      const bad = await state();
+      expect(isIdle(bad) && bad.error !== "", `after a PNG that isn't one: ${JSON.stringify(bad)}`);
+      broken = `a PNG that isn't one cleared it with "${bad.error}"; `;
+    }
+    // Start over after a result.
+    await batch3Load(page, photo);
+    await page.waitForFunction(() => document.getElementById("fileStatus").textContent.includes("photo.png"), null, { timeout: 15000 });
+    if (slug === "exif-remover") await batch3Result(page, "#removeBtn");
+    await page.click("#startOverBtn");
+    const after = await state();
+    const u = await urls();
+    expect(isIdle(after) && after.error === "" && after.focus === "fileInput" && (slug === "favicon-generator" || u.live === 0),
+      `after Start over: ${JSON.stringify(after)}, addresses ${JSON.stringify(u)}`);
+    await at390("after Start over");
+    // The same picture opens again.
+    await batch3Load(page, photo);
+    const again = await state();
+    expect(again.status.includes("photo.png"), `the same picture after Start over: ${JSON.stringify(again)}`);
+    expect(Object.values(widths).every((w) => w === 0), `sideways scroll at 390 px: ${JSON.stringify(widths)}`);
+    return `idle on a fresh page with the upload icon; a PNG opens the frame ("${active.status}", focus on ${active.focus}); ${did}; ` +
+      `a text file after it cleared it with "${refused.error}"; ${broken}Start over emptied the tool (addresses ${JSON.stringify(u)}) and focused ` +
+      `the file input; the same picture opened again; 0 px sideways at 390 px; ` +
+      [mustFail("a result left", () => expect(isIdle({ ...after, result: 1, previews: 1, table: "x", output: "x" }), "x")),
+        mustFail("the frame left active", () => expect(isIdle({ ...after, frame: "active" }), "x")),
+        mustFail("a result kept after a refused file", () => expect(isIdle({ ...refused, status: withResult.status }), "x"))].join("; ");
   },
 }));
 // Frame batch 3 fixes, one regression check each (see .claude/docs/frame.md, "Upload tools, Batch 3"): a transparent PNG
@@ -6759,7 +6906,7 @@ const CASES = [
         injected: document.querySelectorAll("#metaContainer img, #metaContainer script, #metaContainer svg, #metaContainer b, #metaContainer [onerror], #metaContainer [onload]").length,
         rows: [...document.querySelectorAll("#metaContainer .meta-table tr")].map((tr) => [...tr.children].map((td) => td.textContent)),
         cells: [...document.querySelectorAll("#metaContainer .meta-table tr")].map((tr) => tr.children.length),
-        dropText: document.getElementById("dropzoneText").textContent,
+        dropText: document.getElementById("fileStatus").textContent,
       }));
       const want = [
         [es ? "Cámara" : "Camera", `${XSS_EXIF.make} ${XSS_EXIF.model}`],
@@ -6788,6 +6935,7 @@ const CASES = [
   ...UPLOAD_FRAME_CASES,
   ...BATCH3_FIX_CASES,
   ...CONVERTER_FRAME_CASES,
+  ...UTILITY_FRAME_CASES,
   ...FORMAT_CASES,
   EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
@@ -10054,16 +10202,17 @@ async function runCase(browser, c, lang) {
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
-const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES];
+const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES];
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "rest"];
+const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "rest"];
 if (group !== null && !GROUPS.includes(group)) {
   console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
 }
 const groupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
-  : FORMAT_CASES.includes(c) ? "image-formats" : FRAME_TOOL_CASES.includes(c) ? "frame-tools" : "rest");
+  : FORMAT_CASES.includes(c) ? "image-formats" : FRAME_TOOL_CASES.includes(c) ? "frame-tools"
+  : c.name.startsWith("Share this tool (every page that carries it)") ? "share" : "rest");
 const pool = group ? CASES.filter((c) => groupOf(c) === group) : CASES;
 const only = process.argv.slice(2);
 const cases = only.length ? pool.filter((c) => only.includes(c.name)) : pool;
