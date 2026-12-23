@@ -788,7 +788,12 @@ function renderMetadata(metadata, file) {
     table.className = 'meta-table';
     rows.forEach(([key, val]) => {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${key}</td><td>${val}</td>`;
+      // Values come from the file: put them in as text, never as HTML.
+      [key, val].forEach((text) => {
+        const td = document.createElement('td');
+        td.textContent = String(text);
+        tr.appendChild(td);
+      });
       table.appendChild(tr);
     });
     metaContainer.appendChild(table);
