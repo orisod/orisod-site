@@ -526,6 +526,41 @@ function expect(ok, message) {
   if (!ok) throw new Error(message);
 }
 
+// EXIF strings and a file name that look like HTML, for the Image Metadata Viewer case.
+const XSS_EXIF = {
+  make: '<img src=x onerror="window.__xss=1">',
+  model: "<script>window.__xss=2</script>",
+  software: '<b id="xssBold">bold</b>',
+  dateTime: '<svg onload="window.__xss=3"></svg>',
+};
+const XSS_FILE_NAME = "<img src=x onerror=window.__xss=4>.jpg";
+// Puts an EXIF APP1 segment (big-endian TIFF, one IFD of ASCII tags, sorted by tag) right
+// after a JPEG's SOI marker. fields: [[tag, ascii text], ...].
+function withExif(jpeg, fields) {
+  const sorted = [...fields].sort((a, b) => a[0] - b[0]);
+  const dataStart = 8 + 2 + sorted.length * 12 + 4;
+  const strings = sorted.map(([, text]) => Buffer.concat([Buffer.from(text, "latin1"), Buffer.from([0])]));
+  const tiff = Buffer.alloc(dataStart + strings.reduce((n, s) => n + s.length, 0));
+  tiff.write("MM", 0, "latin1");
+  tiff.writeUInt16BE(42, 2);
+  tiff.writeUInt32BE(8, 4);
+  tiff.writeUInt16BE(sorted.length, 8);
+  let at = dataStart;
+  sorted.forEach(([tag], i) => {
+    const e = 10 + i * 12;
+    tiff.writeUInt16BE(tag, e);
+    tiff.writeUInt16BE(2, e + 2);
+    tiff.writeUInt32BE(strings[i].length, e + 4);
+    tiff.writeUInt32BE(at, e + 8);
+    strings[i].copy(tiff, at);
+    at += strings[i].length;
+  });
+  const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const head = Buffer.from([0xFF, 0xE1, 0, 0]);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([jpeg.subarray(0, 2), head, body, jpeg.subarray(2)]);
+}
+
 const PDFJS = "/assets/vendor/pdfjs/3.11.174/pdf.min.js";
 const PDFJS_WORKER = "/assets/vendor/pdfjs/3.11.174/pdf.worker.min.js";
 const JSPDF_VERSION = "4.2.1";
@@ -7549,6 +7584,51 @@ const CASES = [
       return `the banner has role=status; with speechSynthesis it is hidden, Play is on and has no description; without it the banner shows ` +
         `(${shown.slice(0, 2).join(", ")}) with all 6 controls off and Play described by it; ${shown.slice(2).join("; ")}; ` +
         mustFail("a banner shown with speechSynthesis present", () => expectShown(present, "test"));
+    },
+  },
+  {
+    // Text read from the file is shown as text: EXIF strings that look like HTML, and a file
+    // name that does, must show literally and never become elements or run.
+    name: "Image Metadata Viewer (EXIF text shown as text)",
+    page: "/image-metadata-viewer/",
+    vendor: [],
+    async run(page, lang) {
+      const es = lang === "es";
+      const fields = [
+        [0x010F, XSS_EXIF.make], [0x0110, XSS_EXIF.model], [0x0131, XSS_EXIF.software], [0x0132, XSS_EXIF.dateTime],
+      ];
+      const jpeg = withExif(await fixtureJpeg(page, 40, 30), fields);
+      await page.setInputFiles("#fileInput", { name: XSS_FILE_NAME, mimeType: "image/jpeg", buffer: jpeg });
+      await page.locator("#metaContainer .meta-table").waitFor({ timeout: 30000 });
+      // Give an injected image time to fail to load and fire its onerror.
+      await page.waitForTimeout(500);
+      const state = await page.evaluate(() => ({
+        xss: window.__xss,
+        injected: document.querySelectorAll("#metaContainer img, #metaContainer script, #metaContainer svg, #metaContainer b, #metaContainer [onerror], #metaContainer [onload]").length,
+        rows: [...document.querySelectorAll("#metaContainer .meta-table tr")].map((tr) => [...tr.children].map((td) => td.textContent)),
+        cells: [...document.querySelectorAll("#metaContainer .meta-table tr")].map((tr) => tr.children.length),
+        dropText: document.getElementById("fileStatus").textContent,
+      }));
+      const want = [
+        [es ? "Cámara" : "Camera", `${XSS_EXIF.make} ${XSS_EXIF.model}`],
+        [es ? "Fecha de captura" : "Date taken", XSS_EXIF.dateTime],
+        ["Software", XSS_EXIF.software],
+      ];
+      const check = (s) => {
+        expect(s.xss === undefined, `window.__xss is ${s.xss}: text from the file ran as code`);
+        expect(s.injected === 0, `${s.injected} element(s) or event attribute(s) were made from text in the file`);
+        expect(s.cells.every((n) => n === 2), `rows have ${JSON.stringify(s.cells)} cells, not 2 each`);
+        expect(JSON.stringify(s.rows) === JSON.stringify(want), `the table shows ${JSON.stringify(s.rows)}, not ${JSON.stringify(want)}`);
+        expect(s.dropText.includes(XSS_FILE_NAME), `the loaded line is ${JSON.stringify(s.dropText)}, without the file name as text`);
+      };
+      check(state);
+      const negatives = [
+        mustFail("code from the file ran", () => check({ ...state, xss: 1 })),
+        mustFail("an element made from the file", () => check({ ...state, injected: 1 })),
+        mustFail("the Software tag rendered as HTML", () => check({ ...state, rows: state.rows.map((r) => r[0] === "Software" ? [r[0], "bold"] : r) })),
+      ];
+      return `Make, Model, Software and DateTime holding <img onerror>, <script>, <b> and <svg onload> show literally in ${state.rows.length} rows; ` +
+        `no element made, window.__xss undefined; the file name ${XSS_FILE_NAME} shows as text; ${negatives.join("; ")}`;
     },
   },
   ...FILE_NAME_CASES,
