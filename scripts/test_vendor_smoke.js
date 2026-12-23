@@ -6906,7 +6906,7 @@ const CASES = [
         injected: document.querySelectorAll("#metaContainer img, #metaContainer script, #metaContainer svg, #metaContainer b, #metaContainer [onerror], #metaContainer [onload]").length,
         rows: [...document.querySelectorAll("#metaContainer .meta-table tr")].map((tr) => [...tr.children].map((td) => td.textContent)),
         cells: [...document.querySelectorAll("#metaContainer .meta-table tr")].map((tr) => tr.children.length),
-        dropText: document.getElementById("dropzoneText").textContent,
+        dropText: document.getElementById("fileStatus").textContent,
       }));
       const want = [
         [es ? "Cámara" : "Camera", `${XSS_EXIF.make} ${XSS_EXIF.model}`],
