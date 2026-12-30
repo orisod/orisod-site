@@ -519,6 +519,166 @@ function expect(ok, message) {
   if (!ok) throw new Error(message);
 }
 
+// The crop tools' picture: 2400x1600, four coloured quarters meeting at (1200, 800), so
+// where the colours meet in a crop tells which part of the picture it holds.
+const QUARTERS = { w: 2400, h: 1600 };
+async function quartersPng(page) {
+  const b64 = await page.evaluate(({ w, h }) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    [["#f00", 0, 0], ["#0f0", 1, 0], ["#00f", 0, 1], ["#ff0", 1, 1]].forEach(([color, x, y]) => {
+      ctx.fillStyle = color; ctx.fillRect(x * w / 2, y * h / 2, w / 2, h / 2);
+    });
+    return c.toDataURL("image/png").split(",")[1];
+  }, QUARTERS);
+  return Buffer.from(b64, "base64");
+}
+// A crop tool's page as the visitor sees it: the picture's box on screen (inside the canvas's
+// border), the selection box as fractions of it, the size line and the live preview.
+function cropState(page) {
+  return page.evaluate(() => {
+    const canvas = document.getElementById("sourceCanvas"), r = canvas.getBoundingClientRect();
+    const border = parseFloat(getComputedStyle(canvas).borderLeftWidth);
+    const pic = { x: r.x + border, y: r.y + border, w: r.width - 2 * border, h: r.height - 2 * border };
+    const el = document.getElementById("selectionBox"), b = el.getBoundingClientRect();
+    const preview = document.getElementById("previewCanvas");
+    const size = /(\d+) × (\d+) px/.exec(document.getElementById("dimNote").textContent);
+    return {
+      pic, internal: canvas.width,
+      box: getComputedStyle(el).display === "none" ? null : { x0: (b.left - pic.x) / pic.w, y0: (b.top - pic.y) / pic.h, x1: (b.right - pic.x) / pic.w, y1: (b.bottom - pic.y) / pic.h },
+      size: size && [+size[1], +size[2]],
+      preview: getComputedStyle(preview).display === "none" ? null : preview.toDataURL("image/png"),
+    };
+  });
+}
+// The part of the four-colour picture a crop shows, from where its colours meet. A crop
+// resized on export (Social Media Crop) needs the selected size, from the size line.
+async function cropArea(page, src, size) {
+  const m = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    const color = (x, y) => [0, 1, 2].map((i) => (data[(y * c.width + x) * 4 + i] > 128 ? 1 : 0)).join("");
+    const first = color(0, 0);
+    let x = 0, y = 0;
+    while (x < c.width && color(x, 0) === first) x++;
+    while (y < c.height && color(0, y) === first) y++;
+    return { w: c.width, h: c.height, x, y, corners: [first, color(c.width - 1, 0), color(0, c.height - 1), color(c.width - 1, c.height - 1)].join(" ") };
+  }, src);
+  const [w, h] = size || [m.w, m.h];
+  return { file: [m.w, m.h], corners: m.corners, x: QUARTERS.w / 2 - m.x * w / m.w, y: QUARTERS.h / 2 - m.y * h / m.h, w, h };
+}
+// Drags over the picture between two points given as fractions of it as shown (past 0 or 1
+// is outside it), with the mouse or with one finger (real touch events, through CDP).
+async function cropDrag(page, from, to, touch) {
+  await page.locator("#sourceCanvas").scrollIntoViewIfNeeded();
+  const { pic } = await cropState(page);
+  const at = ([fx, fy]) => ({ x: pic.x + fx * pic.w, y: pic.y + fy * pic.h });
+  // Mouse positions are whole pixels: 0 and 1 mean the pixel on the canvas's 1 px border, at or just past the picture's edge.
+  const edge = (f, v) => (f === 0 ? Math.floor(v) : f === 1 ? Math.ceil(v) : v);
+  const path = [from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], to].map(at);
+  path[0] = { x: edge(from[0], path[0].x), y: edge(from[1], path[0].y) };
+  if (touch) {
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await send("touchStart", [path[0]]);
+    await send("touchMove", [path[1]]);
+    await send("touchMove", [path[2]]);
+    await send("touchEnd", []);
+    await cdp.detach();
+  } else {
+    await page.mouse.move(path[0].x, path[0].y);
+    await page.mouse.down();
+    await page.mouse.move(path[1].x, path[1].y);
+    await page.mouse.move(path[2].x, path[2].y);
+    await page.mouse.up();
+  }
+}
+// want: the area in the picture's pixels {x, y, w, h}; tol: how far off each side may be.
+function expectCrop(got, want, tol, label) {
+  const near = (a, b, t) => Math.abs(a - b) <= t;
+  const rect = (a) => `${Math.round(a.w)}x${Math.round(a.h)} at ${Math.round(a.x)},${Math.round(a.y)}`;
+  // The preview is at most 320 px, so where its colours meet is only known to one of its pixels.
+  for (const [what, a, t] of [["download", got.file, tol], ["live preview", got.preview, tol + want.w / got.preview.file[0]]]) {
+    expect(a.corners === "100 010 001 110", `${label}: the ${what} doesn't hold all four colours (corners ${a.corners}), size line ${got.size.join(" x ")}`);
+    expect(["x", "y", "w", "h"].every((k) => near(a[k], want[k], t)), `${label}: the ${what} is ${rect(a)}, not ${rect(want)}`);
+  }
+  const b = got.box, box = { x: b.x0 * QUARTERS.w, y: b.y0 * QUARTERS.h, w: (b.x1 - b.x0) * QUARTERS.w, h: (b.y1 - b.y0) * QUARTERS.h };
+  expect(["x", "y", "w", "h"].every((k) => near(box[k], want[k], tol)), `${label}: the box covers ${rect(box)}, not ${rect(want)}`);
+  expect(Math.min(b.x0, b.y0) > -0.002 && Math.max(b.x1, b.y1) < 1.002, `${label}: the box goes outside the picture (${JSON.stringify(b)})`);
+}
+// Both crop tools, at a computer's and a phone's width. preset() picks a proportion first.
+// ratio is null for a free selection; out is the export size of a preset.
+async function runCropTool(page, { cropped, presets }) {
+  const png = await quartersPng(page);
+  const lines = [];
+  let last;
+  for (const [width, height, width2, height2] of [[1280, 900, 800, 900], [390, 844, 844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.reload({ waitUntil: "load" });
+    await page.setInputFiles("#fileInput", { name: "quarters.png", mimeType: "image/png", buffer: png });
+    await page.locator("#sourceCanvas").waitFor({ state: "visible", timeout: 30000 });
+    const start = await cropState(page);
+    expect(start.pic.w < start.internal - 10, `at ${width} px the canvas is shown at its own size (${start.pic.w} of ${start.internal}), so this case can't catch the bug`);
+    // One screen pixel of the pointer, in the picture's pixels, twice over.
+    const tol = 2 * QUARTERS.w / start.pic.w;
+    const result = async () => {
+      const s = await cropState(page);
+      expect(s.box && s.size && s.preview, `at ${width} px nothing is selected after a drag`);
+      const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.click("#cropBtn")]);
+      const bytes = await readFile(await download.path());
+      const file = await cropArea(page, "data:image/jpeg;base64," + bytes.toString("base64"), s.size);
+      return { ...s, bytes, file, preview: await cropArea(page, s.preview, s.size) };
+    };
+    const checkFile = (got, label, out) => {
+      const want = out || got.size;
+      expect(got.file.file.join() === want.join(), `${label}: the file is ${got.file.file.join("x")}, not ${want.join("x")}`);
+    };
+    for (const { pick, out, middle, edges } of presets) {
+      if (pick) await page.click(`#presetGrid .preset-btn:nth-child(${pick})`);
+      const drag = async (label, d, touch) => {
+        await cropDrag(page, d.from, d.to, touch);
+        const got = await result();
+        expectCrop(got, d.want, d.exact ? 2.5 : tol, `${label} at ${width} px`);
+        checkFile(got, `${label} at ${width} px`, out);
+        return got;
+      };
+      // Not from the middle's own corner: each drag also starts on top of the selection before it.
+      const mid = await drag("middle", middle);
+      // The same area after the window is resized or the phone turned, without a new drag.
+      await page.setViewportSize({ width: width2, height: height2 });
+      await page.waitForFunction((w) => Math.abs(document.getElementById("sourceCanvas").getBoundingClientRect().width - w) > 5, start.pic.w + 2, { timeout: 10000 });
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const turned = await result();
+      expectCrop(turned, middle.want, tol, `middle after a resize to ${width2} px`);
+      expect(turned.bytes.equals(mid.bytes), `the download changed after a resize from ${width} to ${width2} px`);
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction((w) => Math.abs(document.getElementById("sourceCanvas").getBoundingClientRect().width - w) < 1, start.pic.w + 2, { timeout: 10000 });
+      for (const [label, d] of Object.entries(edges)) await drag(label, { ...d, exact: true });
+      last = await drag("touch", middle, true);
+      lines.push(`${width} px${out ? ` ${out.join("x")}` : ""}: ${last.size.join("x")} of the middle, all four edges`);
+      last = { got: last, want: middle.want, tol };
+    }
+    // A click alone selects nothing: no box, no preview, no size line.
+    await cropDrag(page, [0.5, 0.5], [0.5, 0.5]);
+    const none = await cropState(page);
+    expect(!none.box && !none.preview && !none.size, `after a click at ${width} px the box, preview or size line still shows an area`);
+  }
+  const { got, want, tol } = last;
+  const shifted = (a) => ({ ...a, x: a.x * 0.73, y: a.y * 0.73, w: a.w * 0.73, h: a.h * 0.73 });
+  return `${cropped}; ${lines.join("; ")}; same file after a resize; mouse and touch; ` + [
+    mustFail("a crop measured in the wrong pixels", () => expectCrop({ ...got, file: shifted(got.file) }, want, tol, "negative")),
+    mustFail("a preview of another area", () => expectCrop({ ...got, preview: shifted(got.preview) }, want, tol, "negative")),
+    mustFail("a box past the picture's edge", () => expectCrop({ ...got, box: { ...got.box, x1: 1.02 } }, want, 1e6, "negative")),
+  ].join("; ");
+}
+
 // EXIF strings and a file name that look like HTML, for the Image Metadata Viewer case.
 const XSS_EXIF = {
   make: '<img src=x onerror="window.__xss=1">',
@@ -3107,6 +3267,48 @@ const CASES = [
       return `Make, Model, Software and DateTime holding <img onerror>, <script>, <b> and <svg onload> show literally in ${state.rows.length} rows; ` +
         `no element made, window.__xss undefined; the file name ${XSS_FILE_NAME} shows as text; ${negatives.join("; ")}`;
     },
+  },
+  {
+    // The canvas is shown smaller than its own pixels: the crop must still be the area under the pointer.
+    name: "Crop Image (the selected area is the one cropped)",
+    page: "/crop-image/",
+    vendor: [],
+    run: (page) => runCropTool(page, {
+      cropped: "25% to 75% of the picture crops to its middle 1200x800",
+      presets: [{
+        middle: { from: [0.25, 0.25], to: [0.75, 0.75], want: { x: 600, y: 400, w: 1200, h: 800 } },
+        edges: {
+          "top left to past the bottom right": { from: [0, 0], to: [1.1, 1.1], want: { x: 0, y: 0, w: 2400, h: 1600 } },
+          "bottom right to past the top left": { from: [1, 1], to: [-0.03, -0.1], want: { x: 0, y: 0, w: 2400, h: 1600 } },
+        },
+      }],
+    }),
+  },
+  {
+    name: "Social Media Crop (the selected area is the one cropped)",
+    page: "/social-media-crop/",
+    vendor: [],
+    run: (page) => runCropTool(page, {
+      cropped: "the middle 800x800 (1:1) and 1280x720 (16:9) of the picture",
+      presets: [
+        {
+          pick: 1, out: [1080, 1080], // Instagram Post, 1:1
+          middle: { from: [1 / 3, 0.25], to: [2 / 3, 0.75], want: { x: 800, y: 400, w: 800, h: 800 } },
+          edges: {
+            "1:1 from the top left": { from: [0, 0], to: [1.1, 1.1], want: { x: 0, y: 0, w: 1600, h: 1600 } },
+            "1:1 from the bottom right": { from: [1, 1], to: [-0.03, -0.1], want: { x: 800, y: 0, w: 1600, h: 1600 } },
+          },
+        },
+        {
+          pick: 5, out: [1280, 720], // YouTube Thumbnail, 16:9
+          middle: { from: [560 / 2400, 440 / 1600], to: [1840 / 2400, 1160 / 1600], want: { x: 560, y: 440, w: 1280, h: 720 } },
+          edges: {
+            "16:9 from the top left": { from: [0, 0], to: [1.1, 1.1], want: { x: 0, y: 0, w: 2400, h: 1350 } },
+            "16:9 from the bottom right": { from: [1, 1], to: [-0.03, -0.1], want: { x: 0, y: 250, w: 2400, h: 1350 } },
+          },
+        },
+      ],
+    }),
   },
   ...FILE_NAME_CASES,
   ...FILE_NAME_IMAGE_CASES,
