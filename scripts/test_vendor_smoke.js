@@ -52,7 +52,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { crc32, inflateRawSync, inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
 import { chromium } from "playwright";
 import { FONT_DIR, FONT_FILES, rangesLiteral, supportedRanges } from "./font_ranges.js";
 import { GOATCOUNTER, SITE, annotate, cell, localSite, referenceIn, siteRoot, sourceOf, stackLocation, summary, where } from "./browser_check_lib.js";
@@ -968,22 +968,38 @@ function withPrivateData(jpeg, orientation) {
 }
 // The four-colour picture (red, green / blue, yellow; w x h once upright) stored turned, so that
 // the given EXIF orientation puts it upright.
-async function turnedJpeg(page, w, h, orientation) {
-  const b64 = await page.evaluate(([w, h, o]) => {
+const turnedJpeg = (page, w, h, orientation) => browserImage(page, w, h, orientation, "image/jpeg");
+async function browserImage(page, w, h, orientation, type) {
+  const b64 = await page.evaluate(([w, h, o, type]) => {
     const c = document.createElement("canvas");
     c.width = o > 4 ? h : w; c.height = o > 4 ? w : h;
     const ctx = c.getContext("2d");
     // From the upright picture to the stored one, for each orientation.
     ctx.setTransform(...[[1, 0, 0, 1, 0, 0], [-1, 0, 0, 1, w, 0], [-1, 0, 0, -1, w, h], [1, 0, 0, -1, 0, h], [0, 1, 1, 0, 0, 0], [0, -1, 1, 0, 0, w], [0, -1, -1, 0, h, w], [0, 1, -1, 0, h, 0]][o - 1]);
     [["#f00", 0, 0], ["#0f0", 1, 0], ["#00f", 0, 1], ["#ff0", 1, 1]].forEach(([color, x, y]) => { ctx.fillStyle = color; ctx.fillRect(x * w / 2, y * h / 2, w / 2, h / 2); });
-    return c.toDataURL("image/jpeg", 0.95).split(",")[1];
-  }, [w, h, orientation]);
+    return c.toDataURL(type, 0.95).split(",")[1];
+  }, [w, h, orientation, type]);
   return Buffer.from(b64, "base64");
 }
-// Each page of a PDF as the site's PDF.js draws it: its size, and the colour at the middle of its four quarters.
-async function pdfQuarters(page, bytes) {
+// An image file as the browser shows it: its size, and the colours pdfQuarters() reads.
+function imageQuarters(page, bytes) {
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const at = (fx, fy) => [...ctx.getImageData(Math.floor(c.width * fx), Math.floor(c.height * fy), 1, 1).data.slice(0, 3)];
+    return { size: `${c.width}x${c.height}`, quarters: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)], centre: [at(0.46, 0.46), at(0.54, 0.46), at(0.46, 0.54), at(0.54, 0.54)] };
+  }, bytes.toString("base64"));
+}
+// Each page of a PDF as the site's PDF.js draws it: its size, and the colour at the middle of its four quarters. With
+// an area ({ x, y, w, h } in points from the page's top left, one per page), the same for that part of the page.
+async function pdfQuarters(page, bytes, areas = null) {
   if (!(await page.evaluate(() => typeof window.pdfjsLib === "object"))) await page.addScriptTag({ url: PDFJS });
-  return page.evaluate(async ([b64, worker]) => {
+  return page.evaluate(async ([b64, worker, areas]) => {
     pdfjsLib.GlobalWorkerOptions.workerSrc = worker;
     const pdf = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), isEvalSupported: false }).promise;
     const out = [];
@@ -993,12 +1009,17 @@ async function pdfQuarters(page, bytes) {
       c.width = viewport.width; c.height = viewport.height;
       const ctx = c.getContext("2d", { willReadFrequently: true });
       await p.render({ canvasContext: ctx, viewport }).promise;
-      const at = (fx, fy) => [...ctx.getImageData(Math.floor(c.width * fx), Math.floor(c.height * fy), 1, 1).data.slice(0, 3)];
+      const area = areas?.[n - 1] || { x: 0, y: 0, w: c.width, h: c.height };
+      // The middle value of the 7 x 7 pixels around a point, so a thin line or a letter drawn over the picture doesn't count.
+      const at = (fx, fy) => {
+        const d = ctx.getImageData(Math.floor(area.x + area.w * fx) - 3, Math.floor(area.y + area.h * fy) - 3, 7, 7).data;
+        return [0, 1, 2].map((k) => [...Array(49)].map((_, i) => d[i * 4 + k]).sort((a, b) => a - b)[24]);
+      };
       // Just inside each quarter's corner at the centre, too: the colours must meet in the middle of the page.
       out.push({ size: `${viewport.width}x${viewport.height}`, quarters: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)], centre: [at(0.46, 0.46), at(0.54, 0.46), at(0.46, 0.54), at(0.54, 0.54)] });
     }
     return out;
-  }, [bytes.toString("base64"), PDFJS_WORKER]);
+  }, [bytes.toString("base64"), PDFJS_WORKER, areas]);
 }
 const UPRIGHT = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
 function expectUpright(got, size, label, colors = UPRIGHT, tol = 30) {
@@ -1051,6 +1072,182 @@ async function runJpgToPdfPhotos(page) {
   return `8 orientations upright on 400x300 pages, a tall photo on 300x400, CMYK and greyscale right; upright photos keep their picture data and colour profile; no EXIF, GPS, XMP, IPTC or comment in the PDF; ` + [
     mustFail("a photo on its side", () => expectUpright({ ...drawn[0], quarters: [2, 0, 3, 1].map((k) => drawn[0].quarters[k]) }, "400x300", "negative")),
     mustFail("a PDF with EXIF", () => expectNoPrivateData(Buffer.concat([bytes, files[0].buffer]), "negative")),
+  ].join("; ");
+}
+
+// The camera, GPS and caption data of a PNG or a WebP: EXIF (with the orientation), XMP and, in the PNG, plain and
+// compressed texts. Both hold the browser's own copy of the four-colour picture.
+const PNG_NOTE = "OrisodTestComment, compressed";
+async function privatePng(page, w, h, orientation) {
+  const png = await browserImage(page, w, h, orientation, "image/png");
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]), out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const text = (s) => Buffer.from(s, "latin1");
+  return Buffer.concat([
+    png.subarray(0, 33), // the signature and IHDR
+    chunk("eXIf", cameraExif(orientation).subarray(6)),
+    chunk("tEXt", text(`Make\0${CAMERA}`)), chunk("zTXt", Buffer.concat([text("Comment\0\0"), deflateSync(text(PNG_NOTE))])),
+    chunk("iTXt", text(`XML:com.adobe.xmp\0\0\0\0\0<x:xmpmeta xmlns:tiff="http://ns.adobe.com/xap/1.0/"><tiff:Make>${CAMERA}</tiff:Make></x:xmpmeta>`)),
+    png.subarray(33),
+  ]);
+}
+async function privateWebp(page, w, h, orientation) {
+  const webp = await browserImage(page, w, h, orientation, "image/webp");
+  const turned = orientation > 4, stored = turned ? [h, w] : [w, h];
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8);
+    head.write(type, 0, "latin1"); head.writeUInt32LE(data.length, 4);
+    return Buffer.concat([head, data, Buffer.alloc(data.length % 2)]);
+  };
+  // The picture's own chunk (VP8 or VP8L), after the browser's VP8X header and colour profile if it wrote them.
+  const kept = [];
+  for (let at = 12; at + 8 <= webp.length;) {
+    const type = webp.toString("latin1", at, at + 4), size = webp.readUInt32LE(at + 4);
+    if (/^VP8[ L]$/.test(type)) kept.push(chunk(type, webp.subarray(at + 8, at + 8 + size)));
+    at += 8 + size + (size % 2);
+  }
+  const vp8x = Buffer.alloc(10);
+  vp8x[0] = 0x08 | 0x04; // EXIF and XMP
+  vp8x.writeUIntLE(stored[0] - 1, 4, 3); vp8x.writeUIntLE(stored[1] - 1, 7, 3);
+  const body = Buffer.concat([Buffer.from("WEBP"), chunk("VP8X", vp8x), ...kept, chunk("EXIF", cameraExif(orientation)),
+    chunk("XMP ", Buffer.from(`<x:xmpmeta xmlns:tiff="http://ns.adobe.com/xap/1.0/"><tiff:Make>${CAMERA}</tiff:Make></x:xmpmeta>`))]);
+  const head = Buffer.alloc(8);
+  head.write("RIFF", 0, "latin1"); head.writeUInt32LE(body.length, 4);
+  return Buffer.concat([head, body]);
+}
+// The hidden data anywhere in a file: as stored, or inside any part of it that is compressed (a PDF's streams, a PNG's
+// compressed texts).
+function unpacked(bytes) {
+  const parts = [bytes];
+  const raw = bytes.toString("latin1");
+  for (const m of raw.matchAll(/stream\r?\n/g)) {
+    if (raw.startsWith("end", m.index - 3)) continue;
+    try { parts.push(inflateSync(bytes.subarray(m.index + m[0].length, raw.indexOf("endstream", m.index + m[0].length)))); } catch {}
+  }
+  for (let at = 8; bytes[0] === 0x89 && at + 12 <= bytes.length; at += 12 + bytes.readUInt32BE(at)) {
+    const type = raw.slice(at + 4, at + 8), data = bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at));
+    if (type === "zTXt") parts.push(inflateSync(data.subarray(data.indexOf(0) + 2)));
+  }
+  return parts;
+}
+// The photos of the calendar and EXIF Remover cases: the four-colour picture as JPEGs in the 8 EXIF orientations, and as
+// a PNG and a WebP, each stored upright and turned, all with GPS and camera data. Browsers turn a JPEG and a PNG the way
+// their orientation says, but none turned a WebP when this was written (Chromium, Firefox and WebKit, 2026-12-31): size
+// and colors are how this browser shows each photo, which is how the tools must save it.
+const SIDEWAYS = [1, 3, 0, 2].map((i) => UPRIGHT[i]); // orientation 6, not turned
+async function privatePhotos(page) {
+  const photos = [];
+  for (let o = 1; o <= 8; o++) {
+    const plain = await turnedJpeg(page, 400, 300, o);
+    photos.push({ label: `JPG, orientation ${o}`, name: `photo${o}.jpg`, mimeType: "image/jpeg", buffer: withPrivateData(plain, o), kept: o === 1 && plain });
+  }
+  for (const o of [1, 6]) photos.push({ label: `WebP, orientation ${o}`, name: `photo${o}.webp`, mimeType: "image/webp", buffer: await privateWebp(page, 400, 300, o) });
+  for (const o of [1, 6]) photos.push({ label: `PNG, orientation ${o}`, name: `photo${o}.png`, mimeType: "image/png", buffer: await privatePng(page, 400, 300, o) });
+  for (const f of photos)
+    for (const k of ["the camera's name", "the GPS position", "XMP"])
+      expect(f.buffer.includes(PRIVATE_DATA[k]), `the test photo (${f.label}) has no ${k}`);
+  for (const f of photos) {
+    const shown = await imageQuarters(page, f.buffer);
+    f.turned = !(f.label === "WebP, orientation 6" && shown.size === "300x400");
+    [f.w, f.h, f.colors] = f.turned ? [400, 300, UPRIGHT] : [300, 400, SIDEWAYS];
+    expectUpright(shown, `${f.w}x${f.h}`, `${f.label}, as the browser shows the file`, f.colors);
+  }
+  expect(unpacked(photos.at(-1).buffer).some((p) => p.includes(PNG_NOTE)), "the test PNG has no compressed text");
+  return photos;
+}
+function expectNoneInside(bytes, label) {
+  unpacked(bytes).forEach((part, i) => expectNoPrivateData(part, i ? `${label} (a compressed part)` : label));
+}
+// Both calendars, a photo in each of the 12 months, with the photo on top and as the background.
+async function runCalendarPhotos(page) {
+  const photos = await privatePhotos(page);
+  for (let i = 0; i < photos.length; i++) {
+    const slot = page.locator(".photo-slot").nth(i);
+    await slot.waitFor({ timeout: 30000 });
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 10000 }), slot.click()]);
+    await chooser.setFiles({ name: photos[i].name, mimeType: photos[i].mimeType, buffer: photos[i].buffer });
+    await slot.locator("img").waitFor({ timeout: 10000 });
+  }
+  // The page's own preview of each photo: its size and the colours in its quarters, as the slot shows them.
+  const shown = [];
+  for (let i = 0; i < photos.length; i++) {
+    const slot = page.locator(".photo-slot").nth(i);
+    const size = await slot.locator("img").evaluate((img) => `${img.naturalWidth}x${img.naturalHeight}`);
+    const b64 = (await slot.screenshot()).toString("base64");
+    shown.push(await page.evaluate(async ([b64, size]) => {
+      const img = new Image();
+      img.src = "data:image/png;base64," + b64;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width; c.height = img.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const at = (fx, fy) => [...ctx.getImageData(Math.floor(c.width * fx), Math.floor(c.height * fy), 1, 1).data.slice(0, 3)];
+      return { size, quarters: [at(0.3, 0.35), at(0.7, 0.35), at(0.3, 0.7), at(0.7, 0.7)], centre: [at(0.42, 0.42), at(0.58, 0.42), at(0.42, 0.58), at(0.58, 0.58)] };
+    }, [b64, size]));
+    expectUpright(shown[i], `${photos[i].w}x${photos[i].h}`, `${photos[i].label}, in the page's preview`, photos[i].colors);
+  }
+  // Where a photo is on its page: centred, 200 points tall and 90 from the top; or centred and filling the page.
+  const fill = ({ w, h }, scale) => ({ x: (612 - w * scale) / 2, w: w * scale, h: h * scale });
+  const layouts = {
+    top: { area: (f) => ({ ...fill(f, 200 / f.h), y: 90 }), shade: 1 },
+    background: { area: (f) => { const a = fill(f, Math.max(612 / f.w, 792 / f.h)); return { ...a, y: (792 - a.h) / 2 }; }, shade: 0.55 }, // darkened by 45%
+  };
+  let last;
+  for (const [layout, { area, shade }] of Object.entries(layouts)) {
+    const colors = (f) => f.colors.map((c) => c.map((v) => Math.round(v * shade)));
+    await page.click(`.layout-pick [data-layout="${layout}"]`);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#downloadBtn")]).catch(async (e) => {
+      throw new Error(`${layout} layout: no PDF; the page says "${await page.textContent("#genError")}" (${e.message.split("\n")[0]})`);
+    });
+    const bytes = await readFile(await download.path());
+    await page.locator("#downloadBtn:not([disabled])").waitFor({ timeout: 10000 });
+    const drawn = await pdfQuarters(page, bytes, photos.map(area));
+    expect(drawn.length === 12 || drawn.length === 13, `${layout} layout: the PDF has ${drawn.length} pages`);
+    photos.forEach((f, i) => expectUpright(drawn[i], "612x792", `${f.label}, ${layout} layout`, colors(f)));
+    expectNoneInside(bytes, `the PDF (${layout} layout)`);
+    if (layout === "top") {
+      // An upright photo isn't re-encoded: its tables and picture data, and its colour profile, are those of the file.
+      const first = pdfJpegs(bytes)[0], picture = (jpeg) => jpeg.subarray(jpeg.indexOf(Buffer.from([0xFF, 0xDB])));
+      expect(first && picture(first).equals(picture(photos[0].kept)) && first.includes(ICC_TEST), "an upright JPG was re-encoded or lost its colour profile");
+    }
+    last = { drawn, bytes, colors: colors(photos[0]) };
+  }
+  // Both calendars, in both languages, hold the same copy of this code.
+  const copies = await Promise.all(["", "es/"].flatMap((l) => ["", "hebrew-"].map(async (h) => {
+    const html = (await readFile(`${REPO_ROOT}/${l}${h}calendar-generator/index.html`, "utf-8")).replace(/\r/g, "");
+    return html.slice(html.indexOf("// What pdf-lib can embed of a photo"), html.indexOf("async function generatePdf("));
+  })));
+  expect(copies[0].includes("function cleanImage(") && copies.every((c) => c === copies[0]), "the photo code differs between the four calendar pages");
+  const packed = Buffer.concat([last.bytes, Buffer.from("\nstream\n"), deflateSync(cameraExif(1)), Buffer.from("\nendstream\n")]);
+  return `JPGs in the 8 orientations, WebP and PNG with and without a turn: upright on the page, on top and as background, as in the page's preview${photos.every((f) => f.turned) ? "" : " (the browser doesn't turn a WebP)"}; no EXIF, GPS, XMP, IPTC or comment in the PDF or its compressed streams; the upright JPG kept its picture data; ` + [
+    mustFail("a photo on its side", () => expectUpright({ ...last.drawn[0], quarters: [2, 0, 3, 1].map((k) => last.drawn[0].quarters[k]) }, "612x792", "negative", last.colors)),
+    mustFail("GPS inside a compressed stream", () => expectNoneInside(packed, "negative")),
+  ].join("; ");
+}
+// The same photos through EXIF Remover: the clean copy has the size and look of the photo as shown, and no hidden data.
+async function runExifRemoverPhotos(page) {
+  const photos = await privatePhotos(page);
+  let last;
+  for (const f of photos) {
+    await page.evaluate(() => { document.getElementById("result").innerHTML = ""; });
+    await page.setInputFiles("#fileInput", { name: f.name, mimeType: f.mimeType, buffer: f.buffer });
+    await page.locator("#removeBtn:not([disabled])").waitFor({ timeout: 10000 });
+    await page.click("#removeBtn");
+    const link = page.locator("#result a[download]");
+    await link.waitFor({ timeout: 10000 });
+    const { bytes } = await savedFrom(page, () => link.click());
+    const got = await imageQuarters(page, bytes);
+    expectUpright(got, `${f.w}x${f.h}`, f.label, f.colors);
+    expectNoneInside(bytes, `the clean copy (${f.label})`);
+    last = { got, bytes };
+  }
+  return `JPGs in the 8 orientations, WebP and PNG with and without a turn: each clean copy is as the browser shows the photo (JPG and PNG upright, 400x300), with no EXIF, GPS, XMP, IPTC or comment; ` + [
+    mustFail("a copy on its side", () => expectUpright({ ...last.got, size: "300x400" }, "400x300", "negative")),
+    mustFail("a copy with GPS", () => expectNoneInside(photos.at(-1).buffer, "negative")),
   ].join("; ");
 }
 
@@ -2900,6 +3097,124 @@ const FILE_NAME_GEN_CASES = [
     },
   },
 ];
+// EXIF Remover keeps photos upright. A camera stores a turned photo as taken and records how to show it in the EXIF
+// orientation tag (1 to 8, with 2, 4, 5 and 7 mirrored); the browser already applies the tag when it decodes an <img>,
+// so the tool must draw what the browser shows and must not apply the tag a second time. Each fixture is one 80 x 48 JPEG
+// stored with a red block in its top-left corner and a blue block in its top-right corner, tagged 1 to 8, plus one with
+// no EXIF at all. EXIF_SHOWN is where the two blocks end up once the tag is applied (computed from the EXIF definition of
+// each value, not read from a browser), and the case checks the page's <img> and the downloaded copy against it, and that
+// the copy carries no EXIF segment, no thumbnail and none of the fixture's text.
+const EXIF_W = 80, EXIF_H = 48;
+const EXIF_SHOWN = {
+  0: { w: EXIF_W, h: EXIF_H, red: "TL", blue: "TR" },
+  1: { w: EXIF_W, h: EXIF_H, red: "TL", blue: "TR" },
+  2: { w: EXIF_W, h: EXIF_H, red: "TR", blue: "TL" },
+  3: { w: EXIF_W, h: EXIF_H, red: "BR", blue: "BL" },
+  4: { w: EXIF_W, h: EXIF_H, red: "BL", blue: "BR" },
+  5: { w: EXIF_H, h: EXIF_W, red: "TL", blue: "BL" },
+  6: { w: EXIF_H, h: EXIF_W, red: "TR", blue: "BR" },
+  7: { w: EXIF_H, h: EXIF_W, red: "BR", blue: "TR" },
+  8: { w: EXIF_H, h: EXIF_W, red: "BL", blue: "TL" },
+};
+// An APP1 Exif segment (little-endian TIFF) with IFD0 holding Make "TestCam" and, unless orientation is 0, the
+// orientation tag.
+function exifSegment(orientation) {
+  const entries = [[0x010f, 2, 8, "make"], ...(orientation ? [[0x0112, 3, 1, orientation]] : [])];
+  const ifdSize = 2 + entries.length * 12 + 4;
+  const tiff = Buffer.alloc(8 + ifdSize + 8);
+  tiff.write("II", 0, "latin1"); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
+  tiff.writeUInt16LE(entries.length, 8);
+  entries.forEach(([tag, type, count, value], i) => {
+    const at = 10 + i * 12;
+    tiff.writeUInt16LE(tag, at); tiff.writeUInt16LE(type, at + 2); tiff.writeUInt32LE(count, at + 4);
+    if (value === "make") { tiff.writeUInt32LE(8 + ifdSize, at + 8); tiff.write("TestCam\0", 8 + ifdSize, "latin1"); }
+    else tiff.writeUInt16LE(value, at + 8);
+  });
+  const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const head = Buffer.from([0xff, 0xe1, 0, 0]);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([head, body]);
+}
+async function exifFixture(page, orientation) {
+  const b64 = await page.evaluate(([w, h]) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#f00"; ctx.fillRect(0, 0, 16, 16);
+    ctx.fillStyle = "#00f"; ctx.fillRect(w - 16, 0, 16, 16);
+    return c.toDataURL("image/jpeg", 0.95).split(",")[1];
+  }, [EXIF_W, EXIF_H]);
+  const jpeg = Buffer.from(b64, "base64");
+  if (!orientation) return jpeg;
+  // After SOI and the APP0 (JFIF) segment if there is one.
+  const at = jpeg[3] === 0xe0 ? 4 + jpeg.readUInt16BE(4) : 2;
+  return Buffer.concat([jpeg.subarray(0, at), exifSegment(orientation), jpeg.subarray(at)]);
+}
+// The APPn segments of a JPEG (marker bytes), and whether a second SOI (an embedded thumbnail) appears after the first.
+function jpegAppSegments(buf) {
+  const apps = [];
+  for (let i = 2; i + 4 <= buf.length && buf[i] === 0xff;) {
+    const m = buf[i + 1];
+    if (m === 0xda) break;
+    if (m >= 0xe0 && m <= 0xef) apps.push(m.toString(16));
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return { apps, thumbnail: buf.indexOf(Buffer.from([0xff, 0xd8, 0xff]), 2) > -1 };
+}
+// Size and the colour at each corner (8 px in) of an image, from a data or blob address: red, blue, white or other.
+function exifCorners(page, src) {
+  return page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const name = ([r, g, b]) => (r > 200 && g < 80 && b < 80 ? "red" : b > 200 && r < 80 && g < 80 ? "blue" : r > 200 && g > 200 && b > 200 ? "white" : `rgb(${r},${g},${b})`);
+    const at = (x, y) => name(ctx.getImageData(x, y, 1, 1).data);
+    return { w, h, TL: at(8, 8), TR: at(w - 9, 8), BL: at(8, h - 9), BR: at(w - 9, h - 9) };
+  }, src);
+}
+function exifMatches(got, want) {
+  const corners = { TL: "white", TR: "white", BL: "white", BR: "white", [want.red]: "red", [want.blue]: "blue" };
+  return got.w === want.w && got.h === want.h && ["TL", "TR", "BL", "BR"].every((k) => got[k] === corners[k]);
+}
+const EXIF_ORIENTATION_CASE = {
+  name: "EXIF Remover keeps photos upright",
+  page: "/exif-remover/",
+  vendor: [],
+  async run(page) {
+    const rows = [], segments = new Set();
+    for (const o of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+      const want = EXIF_SHOWN[o];
+      const input = await exifFixture(page, o);
+      const shown = await exifCorners(page, "data:image/jpeg;base64," + input.toString("base64"));
+      expect(exifMatches(shown, want), `orientation ${o}: the browser shows the input as ${JSON.stringify(shown)}, expected ${JSON.stringify(want)}`);
+      await page.evaluate(() => { document.getElementById("result").innerHTML = ""; });
+      await page.setInputFiles("#fileInput", { name: `turned-${o}.jpg`, mimeType: "image/jpeg", buffer: input });
+      await page.locator("#removeBtn:not([disabled])").waitFor({ timeout: 10000 });
+      await page.click("#removeBtn");
+      const link = page.locator("#result a[download]");
+      await link.waitFor({ timeout: 10000 });
+      const href = await link.getAttribute("href");
+      const out = Buffer.from(await page.evaluate(async (u) => [...new Uint8Array(await (await fetch(u)).arrayBuffer())], href));
+      const got = await exifCorners(page, href);
+      expect(exifMatches(got, want), `orientation ${o}: the clean copy is ${JSON.stringify(got)}, expected ${JSON.stringify(want)} (as the browser shows the input)`);
+      const seg = jpegAppSegments(out);
+      expect(out[0] === 0xff && out[1] === 0xd8, `orientation ${o}: the clean copy isn't a JPEG`);
+      // APP0 is the JFIF header and APP2 the colour profile the browser's encoder writes; APP1 would be EXIF or XMP.
+      expect(!seg.apps.some((m) => m !== "e0" && m !== "e2") && !seg.thumbnail && out.indexOf("Exif") < 0 && out.indexOf("TestCam") < 0 && out.indexOf("http://ns.adobe.com/xap") < 0,
+        `orientation ${o}: the clean copy still carries metadata: segments ${seg.apps.join(",")}, thumbnail ${seg.thumbnail}`);
+      segments.add(seg.apps.join("+"));
+      rows.push(`${o || "none"}: ${got.w}x${got.h} red ${want.red} blue ${want.blue}`);
+    }
+    return `each turned photo (tag 1 to 8, and no EXIF) comes out as the browser shows it, with APP segments ${[...segments].join(" / ")} only (no EXIF or XMP, no thumbnail): ` +
+      rows.join("; ") + "; " + mustFail("a copy turned twice", () => expect(exifMatches({ ...EXIF_SHOWN[6], w: EXIF_W, h: EXIF_H, TL: "white", TR: "white", BL: "white", BR: "white" }, EXIF_SHOWN[6]), "x"));
+  },
+};
 
 const CASES = [
   {
@@ -3673,6 +3988,26 @@ const CASES = [
     run: runJpgToPdfPhotos,
   },
   {
+    name: "Calendar generator (photos upright, without their hidden data)",
+    page: "/calendar-generator/",
+    vendor: [PDFLIB],
+    noJspdf: true,
+    run: runCalendarPhotos,
+  },
+  {
+    name: "Hebrew calendar generator (photos upright, without their hidden data)",
+    page: "/hebrew-calendar-generator/",
+    vendor: [PDFLIB],
+    noJspdf: true,
+    run: runCalendarPhotos,
+  },
+  {
+    name: "EXIF Remover (photos upright, without their hidden data)",
+    page: "/exif-remover/",
+    vendor: [],
+    run: runExifRemoverPhotos,
+  },
+  {
     name: "Social Media Crop (the selected area is the one cropped)",
     page: "/social-media-crop/",
     vendor: [],
@@ -3700,6 +4035,7 @@ const CASES = [
   },
   ...FILE_NAME_CASES,
   ...FILE_NAME_IMAGE_CASES,
+  EXIF_ORIENTATION_CASE,
   ...FILE_NAME_ZIP_CASES,
   ...FILE_NAME_GEN_CASES,
   {
