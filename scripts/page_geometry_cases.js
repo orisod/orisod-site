@@ -157,15 +157,18 @@ export function geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
       expect(x > -0.5 && y > -0.5 && x < w + 0.5 && y < h + 0.5, `${label}: "${got.text}" runs off the page (${r1(x)}, ${r1(y)} on ${w} x ${h})`);
     }
   }
-  // What's new in the download against what the preview showed: same place, and the same shape the same way up.
-  function expectSameInk(got, want, size, label, tol = 2, alike = 20) {
+  // What's new in the download against what the preview showed: same place, and the same shape the same way up. `alike`
+  // is how far apart the two may look. Without it they only have to be closer than with one of them upside down: the
+  // letters of a watermark's preview come from the device's fonts, so on Linux they differ from the PDF's a little.
+  function expectSameInk(got, want, size, label, tol = 2, alike = 0) {
     expect(want, `${label}: nothing in the preview`);
     expect(got, `${label}: nothing of it shows in the download`);
     const box = (i) => `${r1(i.x * size.w)}, ${r1(i.y * size.h)} to ${r1(i.right * size.w)}, ${r1(i.bottom * size.h)}`;
     expect(["x", "right"].every((k) => near(got[k] * size.w, want[k] * size.w, tol)) && ["y", "bottom"].every((k) => near(got[k] * size.h, want[k] * size.h, tol)),
       `${label}: it's at ${box(got)} in the download and at ${box(want)} in the preview`);
-    const apart = got.grid.reduce((sum, v, i) => sum + Math.abs(v - want.grid[i]), 0) / 2;
-    expect(apart < alike, `${label}: it's in the right place but looks different (${Math.round(apart)}% apart), as if turned`);
+    const from = (grid) => got.grid.reduce((sum, v, i) => sum + Math.abs(v - grid[i]), 0) / 2;
+    const apart = from(want.grid), most = alike || from(flipped(want).grid);
+    expect(apart < most, `${label}: it's in the right place but looks different (${r1(apart)}% apart, not under ${r1(most)}%), as if turned`);
   }
   // Everything a PDF draws, as text (its fonts get a random name each time).
   const drawnOn = (bytes) => {
@@ -381,6 +384,7 @@ export function geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
     expectText(last.text, { text: "CONFIDENTIAL", angle: 45, x: (n.w - last.text.length) / 2, y: n.h / 2, size: 48 }, "the default watermark on a normal page");
     return `${checked} downloads, each kind of page first in turn: the whole text on every page as shown, reading at the chosen angle, shrunk only when it can't fit, and page 1 as in the preview; ` + [
       mustFail("text off the page", () => expectInside({ ...last.text, x: last.text.x + 300 }, n, "negative")),
+      mustFail("a preview upside down", () => expectSameInk(last.got, flipped(last.preview), n, "negative", 3)),
       mustFail("a preview somewhere else", () => expectSameInk(last.got, { ...last.preview, y: last.preview.y + 0.05 }, n, "negative", 3)),
     ].join("; ");
   }
