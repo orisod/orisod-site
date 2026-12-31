@@ -55,6 +55,7 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
 import { chromium } from "playwright";
 import { FONT_DIR, FONT_FILES, rangesLiteral, supportedRanges } from "./font_ranges.js";
+import { geometryCases } from "./page_geometry_cases.js";
 import { GOATCOUNTER, SITE, annotate, cell, localSite, referenceIn, siteRoot, sourceOf, stackLocation, summary, where } from "./browser_check_lib.js";
 
 const REPO_ROOT = siteRoot(import.meta.url);
@@ -1069,7 +1070,19 @@ async function runJpgToPdfPhotos(page) {
     expect(picture(jpegs[i]).equals(picture(f.kept)), `${f.label}: an upright photo was re-encoded`);
     expect(jpegs[i].includes(ICC_TEST), `${f.label}: the colour profile is gone`);
   });
-  return `8 orientations upright on 400x300 pages, a tall photo on 300x400, CMYK and greyscale right; upright photos keep their picture data and colour profile; no EXIF, GPS, XMP, IPTC or comment in the PDF; ` + [
+  // A photo that has to be redrawn goes in with at most 16 million pixels (some phones hold no more), on a page of its full size.
+  await page.reload({ waitUntil: "load" });
+  await page.setInputFiles("#fileInput", { name: "big.jpg", mimeType: "image/jpeg", buffer: withPrivateData(await turnedJpeg(page, 5000, 3600, 6), 6) });
+  await page.click("#convertBtn");
+  const bigLink = page.locator('#result a[download="big-orisod.pdf"]');
+  await bigLink.waitFor({ timeout: 60000 });
+  const big = (await savedFrom(page, () => bigLink.click())).bytes, bigSize = jpegSize(pdfJpegs(big)[0]);
+  const expectCapped = ({ w, h }) => expect(w * h <= 16e6 && w * h > 15.9e6 && Math.abs(w / h - 5000 / 3600) < 0.001, `the 18-megapixel photo is ${w}x${h} in the PDF, not just under 16 million pixels`);
+  expectCapped(bigSize);
+  expectUpright((await pdfQuarters(page, big))[0], "5000x3600", "the 18-megapixel photo");
+  expectNoPrivateData(big, "the 18-megapixel photo's PDF");
+  return `8 orientations upright on 400x300 pages, a tall photo on 300x400, CMYK and greyscale right; upright photos keep their picture data and colour profile; an 18-megapixel turned photo goes in as ${bigSize.w}x${bigSize.h}; no EXIF, GPS, XMP, IPTC or comment in the PDF; ` + [
+    mustFail("a photo over 16 million pixels", () => expectCapped({ w: 5000, h: 3600 })),
     mustFail("a photo on its side", () => expectUpright({ ...drawn[0], quarters: [2, 0, 3, 1].map((k) => drawn[0].quarters[k]) }, "400x300", "negative")),
     mustFail("a PDF with EXIF", () => expectNoPrivateData(Buffer.concat([bytes, files[0].buffer]), "negative")),
   ].join("; ");
@@ -6457,6 +6470,7 @@ const CASES = [
           mustFail("the wrong version at 320px", () => expectOneDiagram(last.svgs, last.imgs, 320, "rbp-flow"))].join("; ");
     },
   },
+  ...geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB }),
 ];
 
 async function runCase(browser, c, lang) {

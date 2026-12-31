@@ -733,10 +733,12 @@ async function loadImage(file) {
   }
 }
 
+// At most 16 million pixels, the most a canvas holds on some phones and far more than a page can show.
 async function redrawImage(img) {
+  const scale = Math.min(1, Math.sqrt(16e6 / (img.width * img.height)));
   const canvas = document.createElement('canvas');
-  canvas.width = img.width;
-  canvas.height = img.height;
+  canvas.width = Math.max(1, Math.floor(img.width * scale));
+  canvas.height = Math.max(1, Math.floor(img.height * scale));
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);

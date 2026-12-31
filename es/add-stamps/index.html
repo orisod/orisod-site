@@ -645,6 +645,54 @@ function orisodZipName(options) {
   return orisodFileName({ ...options, ext: "zip" });
 }
 // Orisod file name: end
+// Orisod page view: start. Generated from assets/js/orisod-page-view.js by scripts/sync_page_view.py; edit that file, not this block.
+// Page view: orisodPageView(page) says how a viewer shows a pdf-lib page, and turns a place on the page as shown
+// into the place pdf-lib has to draw at. Pages can be turned (/Rotate), cropped (/CropBox) or start away from 0,0,
+// and pdf-lib draws on the page as it is stored, so anything placed by what the person sees goes through here.
+//
+// orisodPageView(page) returns { width, height, rotation, at }: the size in points of the page as shown, its turn
+// (0, 90, 180 or 270, clockwise), and at(x, y, angle), where x and y are points from the bottom left corner of the
+// page as shown (y goes up) and angle turns what is drawn there (0 is upright, counterclockwise). at() returns
+// { x, y, rotate } for pdf-lib's drawText, drawImage, drawRectangle and drawLine. On a page with no turn and no
+// crop that starts at 0,0, at(x, y) is { x, y } unchanged. It only reads the page: never its turn or its boxes.
+//
+// It reads the page exactly as PDF.js does, so the sizes are those of getViewport({ scale: 1 }): both boxes and the
+// turn can come from the page's parents, corners can be in any order, the crop is cut to the media box, a crop
+// that can't be read or lies outside is ignored, and a turn that isn't a multiple of 90 counts as none.
+function orisodPageView(page) {
+  const read = (name) => {
+    try {
+      const { x, y, width, height } = page.node[name]().asRectangle();
+      return width && height ? [Math.min(x, x + width), Math.min(y, y + height), Math.max(x, x + width), Math.max(y, y + height)] : null;
+    } catch (err) {
+      return null; // missing, or not four numbers
+    }
+  };
+  const media = read("MediaBox") || [0, 0, 612, 792];
+  const crop = read("CropBox") || media;
+  let box = [Math.max(media[0], crop[0]), Math.max(media[1], crop[1]), Math.min(media[2], crop[2]), Math.min(media[3], crop[3])];
+  if (!(box[2] > box[0] && box[3] > box[1])) box = media;
+  const [left, bottom, right, top] = box;
+
+  let turn = 0;
+  try { turn = page.node.Rotate().asNumber(); } catch (err) { /* none */ }
+  turn = turn % 90 ? 0 : ((turn % 360) + 360) % 360;
+
+  const sideways = turn === 90 || turn === 270;
+  return {
+    width: sideways ? top - bottom : right - left,
+    height: sideways ? right - left : top - bottom,
+    rotation: turn,
+    at(x, y, angle = 0) {
+      const place = turn === 90 ? { x: right - y, y: bottom + x }
+        : turn === 180 ? { x: right - x, y: top - y }
+        : turn === 270 ? { x: left + y, y: top - x }
+        : { x: left + x, y: bottom + y };
+      return { ...place, rotate: { type: "degrees", angle: turn + angle } };
+    }
+  };
+}
+// Orisod page view: end
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/3.11.174/pdf.worker.min.js";
 
 const fileInput = document.getElementById('fileInput');
@@ -668,15 +716,13 @@ let pdfJsDoc = null;
 let numPages = 0;
 let baseImageCanvas = null;
 let pageScale = 1;
-let pageWidthPt = 0;
-let pageHeightPt = 0;
 let placeX = 0;
 let placeY = 0;
 let placed = false;
 let activeStamp = { text: 'APROBADO', color: '#15803d' };
 let stampCanvas = null;
 
-const STAMP_ASPECT = 100 / 300; // height / width
+const STAMP_ASPECT = 150 / 300; // height / width: room for the whole frame, slanted
 
 function renderStampCanvas(text, color) {
   const w = 300, h = Math.round(300 * STAMP_ASPECT);
@@ -688,14 +734,14 @@ function renderStampCanvas(text, color) {
   ctx.save();
   ctx.translate(w / 2, h / 2);
   ctx.rotate((15 * Math.PI) / 180);
-  const boxW = w * 0.92, boxH = h * 0.72;
+  const boxW = 276, boxH = 72;
   ctx.strokeStyle = color;
   ctx.lineWidth = 6;
   ctx.strokeRect(-boxW / 2, -boxH / 2, boxW, boxH);
   ctx.fillStyle = color;
   let fontSize = 34;
   ctx.font = `bold ${fontSize}px Arial`;
-  while (ctx.measureText(text).width > boxW - 24 && fontSize > 10) {
+  while (ctx.measureText(text).width > boxW - 24 && fontSize > 6) {
     fontSize -= 2;
     ctx.font = `bold ${fontSize}px Arial`;
   }
@@ -780,8 +826,6 @@ async function handleFile(file) {
 async function loadPlacementPage(pageNum) {
   const page = await pdfJsDoc.getPage(pageNum);
   const nativeViewport = page.getViewport({ scale: 1 });
-  pageWidthPt = nativeViewport.width;
-  pageHeightPt = nativeViewport.height;
   pageScale = Math.min(1, 650 / nativeViewport.width);
   const viewport = page.getViewport({ scale: pageScale });
 
@@ -796,7 +840,7 @@ async function loadPlacementPage(pageNum) {
 
   const widthPx = parseInt(sizeSlider.value, 10) * pageScale;
   const heightPx = widthPx * STAMP_ASPECT;
-  placeX = viewport.width - widthPx - 20;
+  placeX = Math.max(0, viewport.width - widthPx - 20);
   placeY = 20;
   placed = true;
 
@@ -865,15 +909,16 @@ downloadBtn.addEventListener('click', async () => {
 
     const widthPt = parseInt(sizeSlider.value, 10);
     const heightPt = widthPt * STAMP_ASPECT;
-    const xPt = placeX / pageScale;
-    const yPt = pageHeightPt - (placeY / pageScale) - heightPt;
 
     const pngDataUrl = stampCanvas.toDataURL('image/png');
     const pngImage = await pdfDoc.embedPng(pngDataUrl);
 
     const pageNum = parseInt(pageInput.value, 10);
     const targetPage = pdfDoc.getPages()[pageNum - 1];
-    targetPage.drawImage(pngImage, { x: xPt, y: yPt, width: widthPt, height: heightPt });
+    const view = orisodPageView(targetPage);
+    const xPt = placeX / pageScale;
+    const yPt = view.height - (placeY / pageScale) - heightPt;
+    targetPage.drawImage(pngImage, { ...view.at(xPt, yPt), width: widthPt, height: heightPt });
 
     const bytes = await pdfDoc.save();
     const blob = new Blob([bytes], { type: 'application/pdf' });
