@@ -578,7 +578,9 @@ async function cropArea(page, src, size) {
 // is outside it), with the mouse or with one finger (real touch events, through CDP).
 async function cropDrag(page, from, to, touch) {
   await page.locator("#sourceCanvas").scrollIntoViewIfNeeded();
-  const { pic } = await cropState(page);
+  await pointerDrag(page, (await cropState(page)).pic, from, to, touch);
+}
+async function pointerDrag(page, pic, from, to, touch) {
   const at = ([fx, fy]) => ({ x: pic.x + fx * pic.w, y: pic.y + fy * pic.h });
   // Mouse positions are whole pixels: 0 and 1 mean the pixel on the canvas's 1 px border, at or just past the picture's edge.
   const edge = (f, v) => (f === 0 ? Math.floor(v) : f === 1 ? Math.ceil(v) : v);
@@ -676,6 +678,379 @@ async function runCropTool(page, { cropped, presets }) {
     mustFail("a crop measured in the wrong pixels", () => expectCrop({ ...got, file: shifted(got.file) }, want, tol, "negative")),
     mustFail("a preview of another area", () => expectCrop({ ...got, preview: shifted(got.preview) }, want, tol, "negative")),
     mustFail("a box past the picture's edge", () => expectCrop({ ...got, box: { ...got.box, x1: 1.02 } }, want, 1e6, "negative")),
+  ].join("; ");
+}
+
+// The Blur Area Tool's pictures: random grey cells, and in the middle a white plate with large
+// and small black text. The page keeps the picture's pixels as window.__src for blurMeasure().
+const BLUR_PHOTO = { w: 4000, h: 3000, cell: 20, big: 260, small: 60 };
+const BLUR_SMALL = { w: 300, h: 200, cell: 10, big: 40, small: 14 };
+async function blurPicture(page, { w, h, cell, big, small }) {
+  const b64 = await page.evaluate(({ w, h, cell, big, small }) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    let seed = 7;
+    for (let y = 0; y < h; y += cell) for (let x = 0; x < w; x += cell) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      const v = 30 + (seed >> 12) % 190;
+      ctx.fillStyle = `rgb(${v},${v},${v})`; ctx.fillRect(x, y, cell, cell);
+    }
+    const plate = { x: Math.round(w * 0.3), y: Math.round(h * 0.35), w: Math.round(w * 0.4), h: Math.round(h * 0.3) };
+    ctx.fillStyle = "#fff"; ctx.fillRect(plate.x, plate.y, plate.w, plate.h);
+    ctx.fillStyle = "#000"; ctx.textAlign = "center";
+    ctx.font = `bold ${big}px sans-serif`; ctx.fillText("7KX 294", w / 2, plate.y + plate.h * 0.5, plate.w * 0.95);
+    ctx.font = `${small}px sans-serif`; ctx.fillText("Calle Mayor 25, 3B", w / 2, plate.y + plate.h * 0.8, plate.w * 0.95);
+    window.__src = { w, h, plate, data: ctx.getImageData(0, 0, w, h).data };
+    return c.toDataURL("image/png").split(",")[1];
+  }, { w, h, cell, big, small });
+  return Buffer.from(b64, "base64");
+}
+// Compares a download with the picture it was made from: the part that changed (area), whether
+// each block of the given size inside it is one flat colour, and the right one (the average of
+// the picture there), how much the rest changed, how far apart the plate's text and background
+// still are, and how far the live preview is from the download shrunk to the preview's size.
+async function blurMeasure(page, jpeg, size) {
+  return page.evaluate(async ([src, size]) => {
+    const { w, h, plate, data: from } = window.__src;
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    if (img.naturalWidth !== w || img.naturalHeight !== h) return { wrongSize: `${img.naturalWidth}x${img.naturalHeight}` };
+    const draw = (cw, ch) => {
+      const c = document.createElement("canvas");
+      c.width = cw; c.height = ch;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, cw, ch);
+      return ctx.getImageData(0, 0, cw, ch).data;
+    };
+    const got = draw(w, h);
+    const diff = (x, y) => Math.abs(got[(y * w + x) * 4 + 1] - from[(y * w + x) * 4 + 1]);
+    // A row or column belongs to the area when over 6% of its pixels changed clearly.
+    const span = (len, across, at) => {
+      let first = -1, last = -1;
+      for (let i = 0; i < len; i++) {
+        let n = 0, all = 0;
+        for (let j = 0; j < across; j += 3) { all++; if (at(i, j) > 24) n++; }
+        if (n / all > 0.06) { if (first < 0) first = i; last = i; }
+      }
+      return [first, last + 1];
+    };
+    const [x0, x1] = span(w, h, (x, y) => diff(x, y));
+    const [y0, y1] = span(h, w, (y, x) => diff(x, y));
+    const area = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    // JPG compression mixes colours up to 16 px across an edge, so each block is read away from its sides.
+    const inset = Math.min(18, Math.floor(size / 3));
+    let blocks = 0, uneven = 0, wrong = 0;
+    for (let by = y0; by < y1; by += size) for (let bx = x0; bx < x1; bx += size) {
+      const ex = Math.min(bx + size, x1), ey = Math.min(by + size, y1);
+      if (ex - bx < size || ey - by < size) continue;
+      let sum = 0, n = 0, lo = 255, hi = 0;
+      for (let y = by; y < ey; y++) for (let x = bx; x < ex; x++) { sum += from[(y * w + x) * 4 + 1]; n++; }
+      for (let y = by + inset; y < ey - inset; y++) for (let x = bx + inset; x < ex - inset; x++) {
+        const v = got[(y * w + x) * 4 + 1];
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      blocks++;
+      uneven = Math.max(uneven, hi - lo);
+      wrong = Math.max(wrong, Math.abs((hi + lo) / 2 - sum / n));
+    }
+    let outside = 0, outsideSum = 0, outsideCount = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (x >= x0 - 18 && x < x1 + 18 && y >= y0 - 18 && y < y1 + 18) continue;
+      const d = diff(x, y);
+      if (d > outside) outside = d;
+      outsideSum += d; outsideCount++;
+    }
+    // Text against background, line by line: the mean difference between dark and white pixels.
+    const contrast = (data, a, b) => {
+      let dark = 0, dn = 0, light = 0, ln = 0;
+      for (let y = Math.round(plate.y + plate.h * a); y < plate.y + plate.h * b; y++) for (let x = plate.x; x < plate.x + plate.w; x++) {
+        const i = (y * w + x) * 4 + 1;
+        if (from[i] < 64) { dark += data[i]; dn++; } else if (from[i] > 192) { light += data[i]; ln++; }
+      }
+      return light / ln - dark / dn;
+    };
+    const lines = { big: [0.28, 0.52], small: [0.7, 0.85] };
+    const text = Object.fromEntries(Object.entries(lines).map(([k, [a, b]]) => [k, { before: contrast(from, a, b), after: contrast(got, a, b) }]));
+    const pc = document.getElementById("previewCanvas");
+    const shown = pc.getContext("2d").getImageData(0, 0, pc.width, pc.height).data;
+    const want = draw(pc.width, pc.height);
+    let previewDiff = 0, pn = 0;
+    for (let y = Math.ceil(y0 * pc.height / h); y < Math.floor(y1 * pc.height / h); y++) for (let x = Math.ceil(x0 * pc.width / w); x < Math.floor(x1 * pc.width / w); x++) {
+      previewDiff += Math.abs(shown[(y * pc.width + x) * 4 + 1] - want[(y * pc.width + x) * 4 + 1]); pn++;
+    }
+    return { area, blocks, uneven, wrong, outside, outsideMean: outsideCount ? outsideSum / outsideCount : 0, text, preview: previewDiff / pn };
+  }, ["data:image/jpeg;base64," + jpeg.toString("base64"), size]);
+}
+// The picture on screen (inside the canvas's border), and each area's box as fractions of it.
+function blurState(page) {
+  return page.evaluate(() => {
+    const canvas = document.getElementById("sourceCanvas"), r = canvas.getBoundingClientRect();
+    const border = parseFloat(getComputedStyle(canvas).borderLeftWidth);
+    const pic = { x: r.x + border, y: r.y + border, w: r.width - 2 * border, h: r.height - 2 * border };
+    const boxes = [...document.querySelectorAll("#regionsOverlay .region-box")].map((el) => {
+      const b = el.getBoundingClientRect();
+      return { x0: (b.left - pic.x) / pic.w, y0: (b.top - pic.y) / pic.h, x1: (b.right - pic.x) / pic.w, y1: (b.bottom - pic.y) / pic.h };
+    });
+    return { pic, internal: canvas.width, boxes, count: document.getElementById("regionCount").textContent, preview: document.getElementById("previewCanvas").toDataURL() };
+  });
+}
+// Waits until the picture has stood still for 10 frames (the 2.0 pages slide the tool in when a picture opens).
+function pictureStill(page) {
+  return page.evaluate(() => new Promise((done) => {
+    let last = "", still = 0;
+    const look = () => {
+      const r = document.getElementById("sourceCanvas").getBoundingClientRect(), now = [r.x, r.y, r.width].join();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still < 10) requestAnimationFrame(look); else done();
+    };
+    look();
+  }));
+}
+function expectBlurBox(box, want, tol, label) {
+  const sides = ["x0", "y0", "x1", "y1"];
+  const show = (b) => sides.map((k) => b[k].toFixed(3)).join(", ");
+  expect(sides.every((k) => Math.abs(box[k] - want[k]) <= tol), `${label}: the box covers ${show(box)} of the picture, not ${show(want)}`);
+  expect(Math.min(box.x0, box.y0) > -0.002 && Math.max(box.x1, box.y1) < 1.002, `${label}: the box goes outside the picture (${show(box)})`);
+}
+// want: the marked area as fractions of the picture; tol: how far off each side may be, in its pixels.
+function expectBlur(m, { w, h }, want, size, tol, label, { textGone = true } = {}) {
+  expect(!m.wrongSize, `${label}: the download is ${m.wrongSize}, not ${w}x${h}`);
+  expect(m.uneven <= 12, `${label}: a ${size} px block isn't one flat colour (its pixels differ by up to ${m.uneven}); large text contrast ${Math.round(m.text.big.before)} became ${Math.round(m.text.big.after)}`);
+  const a = m.area, wa = { x: want.x0 * w, y: want.y0 * h, w: (want.x1 - want.x0) * w, h: (want.y1 - want.y0) * h };
+  const show = (r) => `${Math.round(r.w)}x${Math.round(r.h)} at ${Math.round(r.x)},${Math.round(r.y)}`;
+  expect(["x", "y", "w", "h"].every((k) => Math.abs(a[k] - wa[k]) <= tol), `${label}: the blurred part is ${show(a)}, not ${show(wa)}`);
+  expect(m.blocks >= 1 && m.wrong <= 12, `${label}: a block's colour is ${m.wrong.toFixed(1)} away from the average of its ${size} px square (${m.blocks} blocks)`);
+  expect(m.outsideMean <= 3 && m.outside <= 60, `${label}: pixels outside the area changed (by ${m.outsideMean.toFixed(1)} on average, ${m.outside} at most)`);
+  if (textGone) for (const [k, t] of Object.entries(m.text)) expect(t.before > 200 && t.after < t.before * 0.3, `${label}: the ${k} text's contrast is still ${Math.round(t.after)} of ${Math.round(t.before)}`);
+  expect(m.preview <= 6, `${label}: the live preview differs from the download by ${m.preview.toFixed(1)} on average`);
+}
+const BLUR_MIDDLE = { x0: 0.25, y0: 0.3, x1: 0.75, y1: 0.7 };
+const BLUR_WHOLE = { x0: 0, y0: 0, x1: 1, y1: 1 };
+async function runBlurTool(page) {
+  const lines = [], whole = [];
+  let last;
+  const save = async () => {
+    const [d] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#applyBtn")]);
+    return readFile(await d.path());
+  };
+  const resize = async (width, height, was) => {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction((w) => Math.abs(document.getElementById("sourceCanvas").getBoundingClientRect().width - w) > 5, was, { timeout: 10000 });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
+  const strength = (v) => page.evaluate((v) => { const s = document.getElementById("intensitySlider"); s.value = v; s.dispatchEvent(new Event("input")); }, v);
+  for (const [width, height, width2, height2] of [[1280, 900, 800, 900], [390, 844, 844, 390]]) {
+    for (const pic of [BLUR_PHOTO, BLUR_SMALL]) {
+      const name = `${pic.w}x${pic.h} at ${width} px`;
+      const sizeOf = (slider) => Math.round(slider * Math.max(1, Math.max(pic.w, pic.h) / 460));
+      await page.setViewportSize({ width, height });
+      await page.reload({ waitUntil: "load" });
+      const load = async () => page.setInputFiles("#fileInput", { name: "photo.png", mimeType: "image/png", buffer: await blurPicture(page, pic) });
+      await load();
+      await page.locator("#sourceCanvas").waitFor({ state: "visible", timeout: 30000 });
+      const start = await blurState(page);
+      const px = pic.w / start.pic.w; // one screen pixel, in the picture's pixels
+      const tol = 2 * px + 3, boxTol = 2 / Math.min(start.pic.w, start.pic.h);
+      const mark = async (from, to, touch) => {
+        await page.locator("#sourceCanvas").scrollIntoViewIfNeeded();
+        await pictureStill(page);
+        await pointerDrag(page, (await blurState(page)).pic, from, to, touch);
+      };
+      const check = async (want, slider, label, options) => {
+        const s = await blurState(page);
+        expectBlurBox(s.boxes.at(-1), want, boxTol, label);
+        const bytes = await save();
+        const m = await blurMeasure(page, bytes, sizeOf(slider));
+        expectBlur(m, pic, want, sizeOf(slider), tol, label, options);
+        last = { m, pic, want, size: sizeOf(slider), tol, box: s.boxes.at(-1), boxTol };
+        return bytes;
+      };
+      const clear = () => page.click("#clearBtn");
+      await mark([0.25, 0.3], [0.75, 0.7]);
+      const middle = await check(BLUR_MIDDLE, 12, `middle, ${name}`);
+      const kept = last;
+      lines.push(`${name}: ${sizeOf(12)} px blocks, text contrast ${Object.values(last.m.text).map((t) => `${Math.round(t.before)} to ${Math.round(t.after)}`).join(" and ")}`);
+      if (pic === BLUR_PHOTO) {
+        // The same areas after the window is resized or the phone turned, then a second area marked at the new size.
+        await page.locator("#canvasWrap").scrollIntoViewIfNeeded();
+        await resize(width2, height2, start.pic.w + 2);
+        expectBlurBox((await blurState(page)).boxes[0], BLUR_MIDDLE, boxTol, `after a resize from ${width} to ${width2} px`);
+        expect((await save()).equals(middle), `the download changed after a resize from ${width} to ${width2} px`);
+        await mark([0.05, 0.05], [0.2, 0.2]);
+        const two = await blurState(page);
+        expect(two.boxes.length === 2 && /2/.test(two.count), `after a second area there are ${two.boxes.length} boxes and the count says "${two.count}"`);
+        expectBlurBox(two.boxes[1], { x0: 0.05, y0: 0.05, x1: 0.2, y1: 0.2 }, 2 / Math.min(two.pic.w, two.pic.h), `a second area at ${width2} px`);
+        await page.click("#undoBtn");
+        const one = await blurState(page);
+        expect(one.boxes.length === 1 && /1/.test(one.count), `after Undo there are ${one.boxes.length} boxes and the count says "${one.count}"`);
+        expect((await save()).equals(middle), "the download after Undo isn't the one before the second area");
+        await clear();
+        const none = await blurState(page);
+        expect(!none.boxes.length && none.count === start.count && none.preview === start.preview, `after Clear All there are ${none.boxes.length} boxes, the count says "${none.count}", and the preview is ${none.preview === start.preview ? "clean" : "still blurred"}`);
+        await resize(width, height, none.pic.w + 2);
+        await strength(30);
+        await mark([0.25, 0.3], [0.75, 0.7]);
+        await check(BLUR_MIDDLE, 30, `strength 30, ${name}`);
+        await strength(12);
+        await clear();
+      } else await clear();
+      // All four edges can be reached, and a drag past them stops there.
+      await mark([0, 0], [1.1, 1.1]);
+      const all = await check(BLUR_WHOLE, 12, `top left to past the bottom right, ${name}`);
+      if (pic === BLUR_PHOTO) whole.push(all);
+      await clear();
+      await mark([1, 1], [-0.03, -0.1]);
+      expect((await check(BLUR_WHOLE, 12, `bottom right to past the top left, ${name}`)).equals(all), `${name}: the whole picture marked from the other corner gives another file`);
+      await clear();
+      await mark([0.25, 0.3], [0.75, 0.7], true);
+      await check(BLUR_MIDDLE, 12, `touch, ${name}`);
+      await clear();
+      await mark([0.5, 0.5], [0.5, 0.5]);
+      expect(!(await blurState(page)).boxes.length, `${name}: a click alone marked an area`);
+      last = kept;
+    }
+  }
+  expect(whole[0].equals(whole[1]), "the same photo, area and strength give another download on a phone than on a computer");
+  const { m, pic, want, size, tol, box, boxTol } = last;
+  const bad = (change) => () => expectBlur({ ...m, ...change }, pic, want, size, tol, "negative");
+  return `${lines.join("; ")}; preview matches; same file after a resize and on both screens; edges, touch, Undo, Clear All and the count; ` + [
+    mustFail("blocks that aren't flat", bad({ uneven: 60 })),
+    mustFail("another part blurred", bad({ area: { ...m.area, x: m.area.x + 2 * tol } })),
+    mustFail("pixels changed outside", bad({ outside: 120 })),
+    mustFail("a preview unlike the download", bad({ preview: 15 })),
+    mustFail("text left readable", bad({ text: { ...m.text, big: { before: 250, after: 200 } } })),
+    mustFail("a box past the picture's edge", () => expectBlurBox({ ...box, x1: 1.02 }, { ...want, x1: 1.02 }, boxTol, "negative")),
+  ].join("; ");
+}
+
+// One JPEG segment: FF, the marker, the length, the data.
+function jpegSegment(marker, data) {
+  const head = Buffer.from([0xFF, marker, 0, 0]);
+  head.writeUInt16BE(data.length + 2, 2);
+  return Buffer.concat([head, data]);
+}
+// A phone's EXIF: camera make, orientation and a GPS position (big-endian TIFF).
+const CAMERA = "OrisodTestCamera";
+function cameraExif(orientation) {
+  const t = Buffer.alloc(170);
+  const entry = (at, tag, type, count, value) => { t.writeUInt16BE(tag, at); t.writeUInt16BE(type, at + 2); t.writeUInt32BE(count, at + 4); if (type === 3) t.writeUInt16BE(value, at + 8); else if (Buffer.isBuffer(value)) value.copy(t, at + 8); else t.writeUInt32BE(value, at + 8); };
+  t.write("MM\0*", 0, "latin1"); t.writeUInt32BE(8, 4);
+  t.writeUInt16BE(3, 8);
+  entry(10, 0x010F, 2, CAMERA.length + 1, 50);
+  entry(22, 0x0112, 3, 1, orientation);
+  entry(34, 0x8825, 4, 1, 68);
+  t.write(CAMERA, 50, "latin1");
+  t.writeUInt16BE(4, 68);
+  entry(70, 1, 2, 2, Buffer.from("N\0"));
+  entry(82, 2, 5, 3, 122);
+  entry(94, 3, 2, 2, Buffer.from("W\0"));
+  entry(106, 4, 5, 3, 146);
+  [40, 1, 41, 1, 4242, 100, 73, 1, 59, 1, 777, 100].forEach((v, i) => t.writeUInt32BE(v, 122 + i * 4));
+  return Buffer.concat([Buffer.from("Exif\0\0", "latin1"), t]);
+}
+const GPS_BYTES = cameraExif(1).subarray(6 + 122, 6 + 170); // the latitude and longitude as stored
+const PRIVATE_DATA = { "EXIF": "Exif\0", "the camera's name": CAMERA, "the GPS position": GPS_BYTES, "XMP": "ns.adobe.com/xap", "IPTC": "Photoshop 3.0", "a comment": "OrisodTestComment" };
+const ICC_TEST = Buffer.from("ICC_PROFILE\0\x01\x01OrisodTestProfile", "latin1");
+// The same JPEG as a phone or an editor would save it: EXIF, XMP, IPTC, a colour profile, a
+// comment, and after its end a second photo with an EXIF of its own (as in MPF files).
+function withPrivateData(jpeg, orientation) {
+  return Buffer.concat([
+    jpeg.subarray(0, 2), jpegSegment(0xE1, cameraExif(orientation)),
+    jpegSegment(0xE1, Buffer.from(`http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><tiff:Make>${CAMERA}</tiff:Make></x:xmpmeta>`, "latin1")),
+    jpegSegment(0xE2, ICC_TEST), jpegSegment(0xED, Buffer.from("Photoshop 3.0\x008BIM\x04\x04\0\0\0\0", "latin1")), jpegSegment(0xFE, Buffer.from("OrisodTestComment")),
+    jpeg.subarray(2), jpeg.subarray(0, 2), jpegSegment(0xE1, cameraExif(orientation)), jpeg.subarray(2),
+  ]);
+}
+// The four-colour picture (red, green / blue, yellow; w x h once upright) stored turned, so that
+// the given EXIF orientation puts it upright.
+async function turnedJpeg(page, w, h, orientation) {
+  const b64 = await page.evaluate(([w, h, o]) => {
+    const c = document.createElement("canvas");
+    c.width = o > 4 ? h : w; c.height = o > 4 ? w : h;
+    const ctx = c.getContext("2d");
+    // From the upright picture to the stored one, for each orientation.
+    ctx.setTransform(...[[1, 0, 0, 1, 0, 0], [-1, 0, 0, 1, w, 0], [-1, 0, 0, -1, w, h], [1, 0, 0, -1, 0, h], [0, 1, 1, 0, 0, 0], [0, -1, 1, 0, 0, w], [0, -1, -1, 0, h, w], [0, 1, -1, 0, h, 0]][o - 1]);
+    [["#f00", 0, 0], ["#0f0", 1, 0], ["#00f", 0, 1], ["#ff0", 1, 1]].forEach(([color, x, y]) => { ctx.fillStyle = color; ctx.fillRect(x * w / 2, y * h / 2, w / 2, h / 2); });
+    return c.toDataURL("image/jpeg", 0.95).split(",")[1];
+  }, [w, h, orientation]);
+  return Buffer.from(b64, "base64");
+}
+// Each page of a PDF as the site's PDF.js draws it: its size, and the colour at the middle of its four quarters.
+async function pdfQuarters(page, bytes) {
+  if (!(await page.evaluate(() => typeof window.pdfjsLib === "object"))) await page.addScriptTag({ url: PDFJS });
+  return page.evaluate(async ([b64, worker]) => {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = worker;
+    const pdf = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), isEvalSupported: false }).promise;
+    const out = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const p = await pdf.getPage(n), viewport = p.getViewport({ scale: 1 });
+      const c = document.createElement("canvas");
+      c.width = viewport.width; c.height = viewport.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      await p.render({ canvasContext: ctx, viewport }).promise;
+      const at = (fx, fy) => [...ctx.getImageData(Math.floor(c.width * fx), Math.floor(c.height * fy), 1, 1).data.slice(0, 3)];
+      // Just inside each quarter's corner at the centre, too: the colours must meet in the middle of the page.
+      out.push({ size: `${viewport.width}x${viewport.height}`, quarters: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)], centre: [at(0.46, 0.46), at(0.54, 0.46), at(0.46, 0.54), at(0.54, 0.54)] });
+    }
+    return out;
+  }, [bytes.toString("base64"), PDFJS_WORKER]);
+}
+const UPRIGHT = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
+function expectUpright(got, size, label, colors = UPRIGHT, tol = 30) {
+  expect(got.size === size, `${label}: the page is ${got.size}, not ${size}`);
+  for (const where of ["quarters", "centre"])
+    expect(got[where].every((c, i) => c.every((v, k) => Math.abs(v - colors[i][k]) <= tol)), `${label}: the page's ${where} are ${got[where].map((c) => c.join(",")).join(" | ")}, not ${colors.map((c) => c.join(",")).join(" | ")}`);
+}
+function expectNoPrivateData(bytes, label) {
+  const found = Object.entries(PRIVATE_DATA).filter(([, what]) => bytes.includes(Buffer.isBuffer(what) ? what : Buffer.from(what, "latin1"))).map(([k]) => k);
+  expect(!found.length, `${label} still holds ${found.join(", ")}`);
+}
+// 80x60 four-colour JPEGs the browser can't write: CMYK (with Adobe's marker, as Photoshop saves it) and greyscale.
+const CMYK_JPEG = Buffer.from("/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwAFAwQEBAMFBAQEBQUFBgcMCAcHBwcPCwsJDBEPEhIRDxERExYcFxMUGhURERghGBodHR8fHxMXIiQiHiQcHh8e/8AAFAgAPABQBEMRAE0RAFkRAEsRAP/EABcAAQEBAQAAAAAAAAAAAAAAAAAJCAf/xAAaEAEAAQUAAAAAAAAAAAAAAAAABAcYVqXT/9oADgRDAE0AWQBLAAA/ANlsZMZNlgAAAACM6zAAAAAACzCM4AAAAACM6zAAAAAACzCM4AAAAACM6zAAAAAACmV0dCc51M3ijO7Na5XbBttC7BdHQnOdTN4ha5XbBttC7BdHQnOdTN4ha5XbBttC7BdHQnOdTN4ha5XbBttC7BdHQnOdTN4ha5XbBttC7DGdrldsG20Lssw4yFrldsG20LsAWuV2wbbQuwBa5XbBttC7AFrldsG20LsA4yjOswAAAAACzCzCM4AAAAAIzozrMAAAAAAswswjOAAAAACM6M6zAAAAAALMLMIzgAAAAAjOjOswAAAAACzCzCM4AAAAAP/Z", "base64");
+const GREY_JPEG = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/wAALCAA8AFABAREA/8QAFwABAQEBAAAAAAAAAAAAAAAAAAkHCP/EAB8QAQAABAcAAAAAAAAAAAAAAAACAwWjBhUWVFXR0v/aAAgBAQAAPwDLABuwAwkAbsAMJAG7ADnbPqTu7cXRn1J3duLoz6k7u3F0Z9Sd3bi6M+pO7txdOqNHYj46/L9GjsR8dfl+jR2I+Ovy/Ro7EfHX5fo0diPjr8v04fAFOwBMQAU7AExABTsATEAFOwB//9k=", "base64");
+async function runJpgToPdfPhotos(page) {
+  // What the PDF's image must keep of a JPEG that isn't redrawn: its tables and picture data, byte for byte.
+  const picture = (jpeg) => jpeg.subarray(jpeg.indexOf(Buffer.from([0xFF, 0xDB])));
+  const plain = {}, files = [];
+  for (let o = 1; o <= 8; o++) {
+    plain[o] = await turnedJpeg(page, 400, 300, o);
+    files.push({ label: `orientation ${o}`, size: "400x300", kept: o === 1 && plain[o], buffer: withPrivateData(plain[o], o) });
+  }
+  files.push({ label: "orientation 6, upright shape", size: "300x400", buffer: withPrivateData(await turnedJpeg(page, 300, 400, 6), 6) });
+  const greys = [76, 150, 29, 226].map((v) => [v, v, v]);
+  files.push({ label: "CMYK", size: "80x60", kept: CMYK_JPEG, tol: 110, // PDF.js shows CMYK as ink would print it, duller than the screen's colours
+     buffer: withPrivateData(CMYK_JPEG, 1) });
+  files.push({ label: "greyscale", size: "80x60", kept: GREY_JPEG, colors: greys, buffer: withPrivateData(GREY_JPEG, 1) });
+  files.push({ label: "greyscale, orientation 3", size: "80x60", colors: [...greys].reverse(), buffer: withPrivateData(GREY_JPEG, 3) });
+  for (const f of files) expectAll(PRIVATE_DATA, f);
+  function expectAll(what, f) { for (const [k, v] of Object.entries(what)) expect(f.buffer.includes(Buffer.isBuffer(v) ? v : Buffer.from(v, "latin1")), `the test photo (${f.label}) has no ${k}`); }
+  await page.setInputFiles("#fileInput", files.map((f, i) => ({ name: `photo${i + 1}.jpg`, mimeType: "image/jpeg", buffer: f.buffer })));
+  await page.click("#convertBtn");
+  const link = page.locator('#result a[download="photo1-orisod.pdf"]');
+  await link.waitFor({ timeout: 30000 });
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), link.click()]);
+  const bytes = await readFile(await download.path());
+  const drawn = await pdfQuarters(page, bytes);
+  expect(drawn.length === files.length, `the PDF has ${drawn.length} pages, not ${files.length}`);
+  files.forEach((f, i) => expectUpright(drawn[i], f.size, f.label, f.colors, f.tol));
+  expectNoPrivateData(bytes, "the PDF");
+  const jpegs = pdfJpegs(bytes);
+  expect(jpegs.length === files.length, `the PDF holds ${jpegs.length} JPEGs, not ${files.length}`);
+  files.forEach((f, i) => {
+    const size = jpegSize(jpegs[i]);
+    expect(size && `${size.w}x${size.h}` === f.size, `${f.label}: the image in the PDF is ${size?.w}x${size?.h}, not ${f.size}`);
+    if (!f.kept) return;
+    expect(picture(jpegs[i]).equals(picture(f.kept)), `${f.label}: an upright photo was re-encoded`);
+    expect(jpegs[i].includes(ICC_TEST), `${f.label}: the colour profile is gone`);
+  });
+  return `8 orientations upright on 400x300 pages, a tall photo on 300x400, CMYK and greyscale right; upright photos keep their picture data and colour profile; no EXIF, GPS, XMP, IPTC or comment in the PDF; ` + [
+    mustFail("a photo on its side", () => expectUpright({ ...drawn[0], quarters: [2, 0, 3, 1].map((k) => drawn[0].quarters[k]) }, "400x300", "negative")),
+    mustFail("a PDF with EXIF", () => expectNoPrivateData(Buffer.concat([bytes, files[0].buffer]), "negative")),
   ].join("; ");
 }
 
@@ -3283,6 +3658,19 @@ const CASES = [
         },
       }],
     }),
+  },
+  {
+    // The preview is a few hundred pixels wide and the download thousands: both must hide the same details.
+    name: "Blur Area Tool (the download is as blurred as the preview)",
+    page: "/blur-area-tool/",
+    vendor: [],
+    run: runBlurTool,
+  },
+  {
+    name: "JPG to PDF (photos upright, without their hidden data)",
+    page: "/jpg-to-pdf/",
+    vendor: [JSPDF],
+    run: runJpgToPdfPhotos,
   },
   {
     name: "Social Media Crop (the selected area is the one cropped)",
