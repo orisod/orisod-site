@@ -1329,9 +1329,9 @@ function updatePreview() {
   orderLines.appendChild(frag);
 
   if (numPagesA !== numPagesB) {
-    const longer = numPagesA > numPagesB ? 'el Archivo A' : 'el Archivo B';
+    const longer = numPagesA > numPagesB ? 'del Archivo A' : 'del Archivo B';
     const extra = Math.abs(numPagesA - numPagesB);
-    warnNote.textContent = `⚠️ El Archivo A tiene ${numPagesA} página${numPagesA === 1 ? '' : 's'} y el Archivo B tiene ${numPagesB} página${numPagesB === 1 ? '' : 's'}. ${extra} página${extra === 1 ? '' : 's'} extra de ${longer} se añadirá${extra === 1 ? '' : 'n'} al final.`;
+    warnNote.textContent = `⚠️ El Archivo A tiene ${numPagesA} página${numPagesA === 1 ? '' : 's'} y el Archivo B tiene ${numPagesB} página${numPagesB === 1 ? '' : 's'}. ${extra} página${extra === 1 ? '' : 's'} extra ${longer} se añadirá${extra === 1 ? '' : 'n'} al final.`;
     warnNote.style.display = 'block';
   } else {
     warnNote.style.display = 'none';
