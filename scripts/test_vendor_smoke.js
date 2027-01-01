@@ -7,13 +7,14 @@
  * locally too after adding or updating a library in assets/vendor, or after
  * changing how a page loads one:
  *
- *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|frame-tools|share|libraries|rest] [case name ...]
+ *   node scripts/test_vendor_smoke.js [--root DIR] [--group file-names|frame|image-formats|frame-tools|share|libraries|tool-results|rest] [case name ...]
  *
  * --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
  * ("Page frame (every frame page) ..."), --group image-formats only the image output format cases (FORMAT_CASES), --group
  * frame-tools the behaviour cases of the tools in the frame (FRAME_TOOL_CASES and every "Frame batch ..." case), --group share the "Share this tool (every
  * page that carries it) ..." cases, --group libraries every other one of the remaining cases that run a self-hosted library
- * (a non-empty vendor list), --group rest the others (CI runs them as seven parallel jobs).
+ * (a non-empty vendor list), --group
+ * tool-results the ones that read what a tool made from awkward photos, PDFs and dates (RESULT_CASE), --group rest the others (CI runs them as eight parallel jobs).
  *
  * How it works: a headless Chromium loads each tool page as https://orisod.com/...,
  * and every orisod.com request is answered from the local files, so root-absolute
@@ -36,6 +37,8 @@
  * either, with the page's real clock (the Hebrew calendar's city list). Its run() gets a third
  * argument with repair(), which serves the file normally from then on (and answers a
  * stalled request late), and held, which resolves once a stalled request arrives.
+ * Its freshPage() opens the case's page again in a new tab (watched like the first one),
+ * for a case with more than 10 quick downloads: Chromium drops the ones after the 10th.
  *
  * Every case whose vendor files include jsPDF also checks that the page runs exactly
  * JSPDF_VERSION (window.jspdf.jsPDF.version), and autotable's cases that the plugin
@@ -59,9 +62,12 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { crc32, inflateRawSync, inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
 import { chromium } from "playwright";
 import { FONT_DIR, FONT_FILES, rangesLiteral, supportedRanges } from "./font_ranges.js";
+import { formCases } from "./form_cases.js";
+import { geometryCases, tap } from "./page_geometry_cases.js";
+import { pageOutputCases } from "./page_output_cases.js";
 import { GOATCOUNTER, SITE, annotate, cell, localSite, referenceIn, siteRoot, sourceOf, stackLocation, summary, where } from "./browser_check_lib.js";
 
 const REPO_ROOT = siteRoot(import.meta.url);
@@ -285,6 +291,11 @@ function citySearchState(page) {
       alerts,
     };
   });
+}
+// The paragraphs of a .docx, as plain text.
+function docxLines(bytes) {
+  const xml = zipEntries(bytes).find((f) => f.name === "word/document.xml").data.toString("utf-8");
+  return [...xml.matchAll(/<w:p[ >].*?<\/w:p>/gs)].map((p) => [...p[0].matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join(""));
 }
 // Waits for a promise the test controls, failing the case (rather than hanging) if it never settles.
 function withinCase(promise, message, ms = 15000) {
@@ -524,6 +535,753 @@ async function fixtureImage(page, w, h, mime, { transparent = false, left = "#00
 
 function expect(ok, message) {
   if (!ok) throw new Error(message);
+}
+
+// The crop tools' picture: 2400x1600, four coloured quarters meeting at (1200, 800), so
+// where the colours meet in a crop tells which part of the picture it holds.
+const QUARTERS = { w: 2400, h: 1600 };
+async function quartersPng(page) {
+  const b64 = await page.evaluate(({ w, h }) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    [["#f00", 0, 0], ["#0f0", 1, 0], ["#00f", 0, 1], ["#ff0", 1, 1]].forEach(([color, x, y]) => {
+      ctx.fillStyle = color; ctx.fillRect(x * w / 2, y * h / 2, w / 2, h / 2);
+    });
+    return c.toDataURL("image/png").split(",")[1];
+  }, QUARTERS);
+  return Buffer.from(b64, "base64");
+}
+// A crop tool's page as the visitor sees it: the picture's box on screen (inside the canvas's
+// border), the selection box as fractions of it, the size line and the live preview.
+function cropState(page) {
+  return page.evaluate(() => {
+    const canvas = document.getElementById("sourceCanvas"), r = canvas.getBoundingClientRect();
+    const border = parseFloat(getComputedStyle(canvas).borderLeftWidth);
+    const pic = { x: r.x + border, y: r.y + border, w: r.width - 2 * border, h: r.height - 2 * border };
+    const el = document.getElementById("selectionBox"), b = el.getBoundingClientRect();
+    const preview = document.getElementById("previewCanvas");
+    const size = /(\d+) × (\d+) px/.exec(document.getElementById("dimNote").textContent);
+    return {
+      pic, internal: canvas.width,
+      box: getComputedStyle(el).display === "none" ? null : { x0: (b.left - pic.x) / pic.w, y0: (b.top - pic.y) / pic.h, x1: (b.right - pic.x) / pic.w, y1: (b.bottom - pic.y) / pic.h },
+      size: size && [+size[1], +size[2]],
+      preview: getComputedStyle(preview).display === "none" ? null : preview.toDataURL("image/png"),
+    };
+  });
+}
+// The part of the four-colour picture a crop shows, from where its colours meet. A crop
+// resized on export (Social Media Crop) needs the selected size, from the size line.
+async function cropArea(page, src, size) {
+  const m = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    const color = (x, y) => [0, 1, 2].map((i) => (data[(y * c.width + x) * 4 + i] > 128 ? 1 : 0)).join("");
+    const first = color(0, 0);
+    let x = 0, y = 0;
+    while (x < c.width && color(x, 0) === first) x++;
+    while (y < c.height && color(0, y) === first) y++;
+    return { w: c.width, h: c.height, x, y, corners: [first, color(c.width - 1, 0), color(0, c.height - 1), color(c.width - 1, c.height - 1)].join(" ") };
+  }, src);
+  const [w, h] = size || [m.w, m.h];
+  return { file: [m.w, m.h], corners: m.corners, x: QUARTERS.w / 2 - m.x * w / m.w, y: QUARTERS.h / 2 - m.y * h / m.h, w, h };
+}
+// Drags over the picture between two points given as fractions of it as shown (past 0 or 1
+// is outside it), with the mouse or with one finger (real touch events, through CDP).
+async function cropDrag(page, from, to, touch) {
+  await page.locator("#sourceCanvas").scrollIntoViewIfNeeded();
+  await pointerDrag(page, (await cropState(page)).pic, from, to, touch);
+}
+async function pointerDrag(page, pic, from, to, touch) {
+  const at = ([fx, fy]) => ({ x: pic.x + fx * pic.w, y: pic.y + fy * pic.h });
+  // Mouse positions are whole pixels: 0 and 1 mean the pixel on the canvas's 1 px border, at or just past the picture's edge.
+  const edge = (f, v) => (f === 0 ? Math.floor(v) : f === 1 ? Math.ceil(v) : v);
+  const path = [from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], to].map(at);
+  path[0] = { x: edge(from[0], path[0].x), y: edge(from[1], path[0].y) };
+  if (touch) {
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await send("touchStart", [path[0]]);
+    await send("touchMove", [path[1]]);
+    await send("touchMove", [path[2]]);
+    await send("touchEnd", []);
+    await cdp.detach();
+  } else {
+    await page.mouse.move(path[0].x, path[0].y);
+    await page.mouse.down();
+    await page.mouse.move(path[1].x, path[1].y);
+    await page.mouse.move(path[2].x, path[2].y);
+    await page.mouse.up();
+  }
+}
+// want: the area in the picture's pixels {x, y, w, h}; tol: how far off each side may be.
+function expectCrop(got, want, tol, label) {
+  const near = (a, b, t) => Math.abs(a - b) <= t;
+  const rect = (a) => `${Math.round(a.w)}x${Math.round(a.h)} at ${Math.round(a.x)},${Math.round(a.y)}`;
+  // The preview is at most 320 px, so where its colours meet is only known to one of its pixels.
+  for (const [what, a, t] of [["download", got.file, tol], ["live preview", got.preview, tol + want.w / got.preview.file[0]]]) {
+    expect(a.corners === "100 010 001 110", `${label}: the ${what} doesn't hold all four colours (corners ${a.corners}), size line ${got.size.join(" x ")}`);
+    expect(["x", "y", "w", "h"].every((k) => near(a[k], want[k], t)), `${label}: the ${what} is ${rect(a)}, not ${rect(want)}`);
+  }
+  const b = got.box, box = { x: b.x0 * QUARTERS.w, y: b.y0 * QUARTERS.h, w: (b.x1 - b.x0) * QUARTERS.w, h: (b.y1 - b.y0) * QUARTERS.h };
+  expect(["x", "y", "w", "h"].every((k) => near(box[k], want[k], tol)), `${label}: the box covers ${rect(box)}, not ${rect(want)}`);
+  expect(Math.min(b.x0, b.y0) > -0.002 && Math.max(b.x1, b.y1) < 1.002, `${label}: the box goes outside the picture (${JSON.stringify(b)})`);
+}
+// Both crop tools, at a computer's and a phone's width. preset() picks a proportion first.
+// ratio is null for a free selection; out is the export size of a preset.
+async function runCropTool(page, { cropped, presets }) {
+  const png = await quartersPng(page);
+  const lines = [];
+  let last;
+  for (const [width, height, width2, height2] of [[1280, 900, 800, 900], [390, 844, 844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.reload({ waitUntil: "load" });
+    await page.setInputFiles("#fileInput", { name: "quarters.png", mimeType: "image/png", buffer: png });
+    await page.locator("#sourceCanvas").waitFor({ state: "visible", timeout: 30000 });
+    const start = await cropState(page);
+    expect(start.pic.w < start.internal - 10, `at ${width} px the canvas is shown at its own size (${start.pic.w} of ${start.internal}), so this case can't catch the bug`);
+    // One screen pixel of the pointer, in the picture's pixels, twice over.
+    const tol = 2 * QUARTERS.w / start.pic.w;
+    const result = async () => {
+      const s = await cropState(page);
+      expect(s.box && s.size && s.preview, `at ${width} px nothing is selected after a drag`);
+      const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.click("#cropBtn")]);
+      const bytes = await readFile(await download.path());
+      const file = await cropArea(page, "data:image/jpeg;base64," + bytes.toString("base64"), s.size);
+      return { ...s, bytes, file, preview: await cropArea(page, s.preview, s.size) };
+    };
+    const checkFile = (got, label, out) => {
+      const want = out || got.size;
+      expect(got.file.file.join() === want.join(), `${label}: the file is ${got.file.file.join("x")}, not ${want.join("x")}`);
+    };
+    for (const { pick, out, middle, edges } of presets) {
+      if (pick) await page.click(`#presetGrid .preset-btn:nth-child(${pick})`);
+      const drag = async (label, d, touch) => {
+        await cropDrag(page, d.from, d.to, touch);
+        const got = await result();
+        expectCrop(got, d.want, d.exact ? 2.5 : tol, `${label} at ${width} px`);
+        checkFile(got, `${label} at ${width} px`, out);
+        return got;
+      };
+      // Not from the middle's own corner: each drag also starts on top of the selection before it.
+      const mid = await drag("middle", middle);
+      // The same area after the window is resized or the phone turned, without a new drag.
+      await page.setViewportSize({ width: width2, height: height2 });
+      await page.waitForFunction((w) => Math.abs(document.getElementById("sourceCanvas").getBoundingClientRect().width - w) > 5, start.pic.w + 2, { timeout: 10000 });
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const turned = await result();
+      expectCrop(turned, middle.want, tol, `middle after a resize to ${width2} px`);
+      expect(turned.bytes.equals(mid.bytes), `the download changed after a resize from ${width} to ${width2} px`);
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction((w) => Math.abs(document.getElementById("sourceCanvas").getBoundingClientRect().width - w) < 1, start.pic.w + 2, { timeout: 10000 });
+      for (const [label, d] of Object.entries(edges)) await drag(label, { ...d, exact: true });
+      last = await drag("touch", middle, true);
+      lines.push(`${width} px${out ? ` ${out.join("x")}` : ""}: ${last.size.join("x")} of the middle, all four edges`);
+      last = { got: last, want: middle.want, tol };
+    }
+    // A click alone selects nothing: no box, no preview, no size line.
+    await cropDrag(page, [0.5, 0.5], [0.5, 0.5]);
+    const none = await cropState(page);
+    expect(!none.box && !none.preview && !none.size, `after a click at ${width} px the box, preview or size line still shows an area`);
+  }
+  const { got, want, tol } = last;
+  const shifted = (a) => ({ ...a, x: a.x * 0.73, y: a.y * 0.73, w: a.w * 0.73, h: a.h * 0.73 });
+  return `${cropped}; ${lines.join("; ")}; same file after a resize; mouse and touch; ` + [
+    mustFail("a crop measured in the wrong pixels", () => expectCrop({ ...got, file: shifted(got.file) }, want, tol, "negative")),
+    mustFail("a preview of another area", () => expectCrop({ ...got, preview: shifted(got.preview) }, want, tol, "negative")),
+    mustFail("a box past the picture's edge", () => expectCrop({ ...got, box: { ...got.box, x1: 1.02 } }, want, 1e6, "negative")),
+  ].join("; ");
+}
+
+// The Blur Area Tool's pictures: random grey cells, and in the middle a white plate with large
+// and small black text. The page keeps the picture's pixels as window.__src for blurMeasure().
+const BLUR_PHOTO = { w: 4000, h: 3000, cell: 20, big: 260, small: 60 };
+const BLUR_SMALL = { w: 300, h: 200, cell: 10, big: 40, small: 14 };
+async function blurPicture(page, { w, h, cell, big, small }) {
+  const b64 = await page.evaluate(({ w, h, cell, big, small }) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    let seed = 7;
+    for (let y = 0; y < h; y += cell) for (let x = 0; x < w; x += cell) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      const v = 30 + (seed >> 12) % 190;
+      ctx.fillStyle = `rgb(${v},${v},${v})`; ctx.fillRect(x, y, cell, cell);
+    }
+    const plate = { x: Math.round(w * 0.3), y: Math.round(h * 0.35), w: Math.round(w * 0.4), h: Math.round(h * 0.3) };
+    ctx.fillStyle = "#fff"; ctx.fillRect(plate.x, plate.y, plate.w, plate.h);
+    ctx.fillStyle = "#000"; ctx.textAlign = "center";
+    ctx.font = `bold ${big}px sans-serif`; ctx.fillText("7KX 294", w / 2, plate.y + plate.h * 0.5, plate.w * 0.95);
+    ctx.font = `${small}px sans-serif`; ctx.fillText("Calle Mayor 25, 3B", w / 2, plate.y + plate.h * 0.8, plate.w * 0.95);
+    window.__src = { w, h, plate, data: ctx.getImageData(0, 0, w, h).data };
+    return c.toDataURL("image/png").split(",")[1];
+  }, { w, h, cell, big, small });
+  return Buffer.from(b64, "base64");
+}
+// Compares a download with the picture it was made from: the part that changed (area), whether
+// each block of the given size inside it is one flat colour, and the right one (the average of
+// the picture there), how much the rest changed, how far apart the plate's text and background
+// still are, and how far the live preview is from the download shrunk to the preview's size.
+async function blurMeasure(page, jpeg, size) {
+  return page.evaluate(async ([src, size]) => {
+    const { w, h, plate, data: from } = window.__src;
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    if (img.naturalWidth !== w || img.naturalHeight !== h) return { wrongSize: `${img.naturalWidth}x${img.naturalHeight}` };
+    const draw = (cw, ch) => {
+      const c = document.createElement("canvas");
+      c.width = cw; c.height = ch;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, cw, ch);
+      return ctx.getImageData(0, 0, cw, ch).data;
+    };
+    const got = draw(w, h);
+    const diff = (x, y) => Math.abs(got[(y * w + x) * 4 + 1] - from[(y * w + x) * 4 + 1]);
+    // A row or column belongs to the area when over 6% of its pixels changed clearly.
+    const span = (len, across, at) => {
+      let first = -1, last = -1;
+      for (let i = 0; i < len; i++) {
+        let n = 0, all = 0;
+        for (let j = 0; j < across; j += 3) { all++; if (at(i, j) > 24) n++; }
+        if (n / all > 0.06) { if (first < 0) first = i; last = i; }
+      }
+      return [first, last + 1];
+    };
+    const [x0, x1] = span(w, h, (x, y) => diff(x, y));
+    const [y0, y1] = span(h, w, (y, x) => diff(x, y));
+    const area = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    // JPG compression mixes colours up to 16 px across an edge, so each block is read away from its sides.
+    const inset = Math.min(18, Math.floor(size / 3));
+    let blocks = 0, uneven = 0, wrong = 0;
+    for (let by = y0; by < y1; by += size) for (let bx = x0; bx < x1; bx += size) {
+      const ex = Math.min(bx + size, x1), ey = Math.min(by + size, y1);
+      if (ex - bx < size || ey - by < size) continue;
+      let sum = 0, n = 0, lo = 255, hi = 0;
+      for (let y = by; y < ey; y++) for (let x = bx; x < ex; x++) { sum += from[(y * w + x) * 4 + 1]; n++; }
+      for (let y = by + inset; y < ey - inset; y++) for (let x = bx + inset; x < ex - inset; x++) {
+        const v = got[(y * w + x) * 4 + 1];
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      blocks++;
+      uneven = Math.max(uneven, hi - lo);
+      wrong = Math.max(wrong, Math.abs((hi + lo) / 2 - sum / n));
+    }
+    let outside = 0, outsideSum = 0, outsideCount = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (x >= x0 - 18 && x < x1 + 18 && y >= y0 - 18 && y < y1 + 18) continue;
+      const d = diff(x, y);
+      if (d > outside) outside = d;
+      outsideSum += d; outsideCount++;
+    }
+    // Text against background, line by line: the mean difference between dark and white pixels.
+    const contrast = (data, a, b) => {
+      let dark = 0, dn = 0, light = 0, ln = 0;
+      for (let y = Math.round(plate.y + plate.h * a); y < plate.y + plate.h * b; y++) for (let x = plate.x; x < plate.x + plate.w; x++) {
+        const i = (y * w + x) * 4 + 1;
+        if (from[i] < 64) { dark += data[i]; dn++; } else if (from[i] > 192) { light += data[i]; ln++; }
+      }
+      return light / ln - dark / dn;
+    };
+    const lines = { big: [0.28, 0.52], small: [0.7, 0.85] };
+    const text = Object.fromEntries(Object.entries(lines).map(([k, [a, b]]) => [k, { before: contrast(from, a, b), after: contrast(got, a, b) }]));
+    const pc = document.getElementById("previewCanvas");
+    const shown = pc.getContext("2d").getImageData(0, 0, pc.width, pc.height).data;
+    const want = draw(pc.width, pc.height);
+    let previewDiff = 0, pn = 0;
+    for (let y = Math.ceil(y0 * pc.height / h); y < Math.floor(y1 * pc.height / h); y++) for (let x = Math.ceil(x0 * pc.width / w); x < Math.floor(x1 * pc.width / w); x++) {
+      previewDiff += Math.abs(shown[(y * pc.width + x) * 4 + 1] - want[(y * pc.width + x) * 4 + 1]); pn++;
+    }
+    return { area, blocks, uneven, wrong, outside, outsideMean: outsideCount ? outsideSum / outsideCount : 0, text, preview: previewDiff / pn };
+  }, ["data:image/jpeg;base64," + jpeg.toString("base64"), size]);
+}
+// The picture on screen (inside the canvas's border), and each area's box as fractions of it.
+function blurState(page) {
+  return page.evaluate(() => {
+    const canvas = document.getElementById("sourceCanvas"), r = canvas.getBoundingClientRect();
+    const border = parseFloat(getComputedStyle(canvas).borderLeftWidth);
+    const pic = { x: r.x + border, y: r.y + border, w: r.width - 2 * border, h: r.height - 2 * border };
+    const boxes = [...document.querySelectorAll("#regionsOverlay .region-box")].map((el) => {
+      const b = el.getBoundingClientRect();
+      return { x0: (b.left - pic.x) / pic.w, y0: (b.top - pic.y) / pic.h, x1: (b.right - pic.x) / pic.w, y1: (b.bottom - pic.y) / pic.h };
+    });
+    return { pic, internal: canvas.width, boxes, count: document.getElementById("regionCount").textContent, preview: document.getElementById("previewCanvas").toDataURL() };
+  });
+}
+// Waits until the picture has stood still for 10 frames (the 2.0 pages slide the tool in when a picture opens).
+function pictureStill(page) {
+  return page.evaluate(() => new Promise((done) => {
+    let last = "", still = 0;
+    const look = () => {
+      const r = document.getElementById("sourceCanvas").getBoundingClientRect(), now = [r.x, r.y, r.width].join();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still < 10) requestAnimationFrame(look); else done();
+    };
+    look();
+  }));
+}
+function expectBlurBox(box, want, tol, label) {
+  const sides = ["x0", "y0", "x1", "y1"];
+  const show = (b) => sides.map((k) => b[k].toFixed(3)).join(", ");
+  expect(sides.every((k) => Math.abs(box[k] - want[k]) <= tol), `${label}: the box covers ${show(box)} of the picture, not ${show(want)}`);
+  expect(Math.min(box.x0, box.y0) > -0.002 && Math.max(box.x1, box.y1) < 1.002, `${label}: the box goes outside the picture (${show(box)})`);
+}
+// want: the marked area as fractions of the picture; tol: how far off each side may be, in its pixels.
+function expectBlur(m, { w, h }, want, size, tol, label, { textGone = true } = {}) {
+  expect(!m.wrongSize, `${label}: the download is ${m.wrongSize}, not ${w}x${h}`);
+  expect(m.uneven <= 12, `${label}: a ${size} px block isn't one flat colour (its pixels differ by up to ${m.uneven}); large text contrast ${Math.round(m.text.big.before)} became ${Math.round(m.text.big.after)}`);
+  const a = m.area, wa = { x: want.x0 * w, y: want.y0 * h, w: (want.x1 - want.x0) * w, h: (want.y1 - want.y0) * h };
+  const show = (r) => `${Math.round(r.w)}x${Math.round(r.h)} at ${Math.round(r.x)},${Math.round(r.y)}`;
+  expect(["x", "y", "w", "h"].every((k) => Math.abs(a[k] - wa[k]) <= tol), `${label}: the blurred part is ${show(a)}, not ${show(wa)}`);
+  expect(m.blocks >= 1 && m.wrong <= 12, `${label}: a block's colour is ${m.wrong.toFixed(1)} away from the average of its ${size} px square (${m.blocks} blocks)`);
+  expect(m.outsideMean <= 3 && m.outside <= 60, `${label}: pixels outside the area changed (by ${m.outsideMean.toFixed(1)} on average, ${m.outside} at most)`);
+  if (textGone) for (const [k, t] of Object.entries(m.text)) expect(t.before > 200 && t.after < t.before * 0.3, `${label}: the ${k} text's contrast is still ${Math.round(t.after)} of ${Math.round(t.before)}`);
+  expect(m.preview <= 6, `${label}: the live preview differs from the download by ${m.preview.toFixed(1)} on average`);
+}
+const BLUR_MIDDLE = { x0: 0.25, y0: 0.3, x1: 0.75, y1: 0.7 };
+const BLUR_WHOLE = { x0: 0, y0: 0, x1: 1, y1: 1 };
+async function runBlurTool(page) {
+  const lines = [], whole = [];
+  let last;
+  const save = async () => {
+    const [d] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#applyBtn")]);
+    return readFile(await d.path());
+  };
+  const resize = async (width, height, was) => {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction((w) => Math.abs(document.getElementById("sourceCanvas").getBoundingClientRect().width - w) > 5, was, { timeout: 10000 });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
+  const strength = (v) => page.evaluate((v) => { const s = document.getElementById("intensitySlider"); s.value = v; s.dispatchEvent(new Event("input")); }, v);
+  for (const [width, height, width2, height2] of [[1280, 900, 800, 900], [390, 844, 844, 390]]) {
+    for (const pic of [BLUR_PHOTO, BLUR_SMALL]) {
+      const name = `${pic.w}x${pic.h} at ${width} px`;
+      const sizeOf = (slider) => Math.round(slider * Math.max(1, Math.max(pic.w, pic.h) / 460));
+      await page.setViewportSize({ width, height });
+      await page.reload({ waitUntil: "load" });
+      const load = async () => page.setInputFiles("#fileInput", { name: "photo.png", mimeType: "image/png", buffer: await blurPicture(page, pic) });
+      await load();
+      await page.locator("#sourceCanvas").waitFor({ state: "visible", timeout: 30000 });
+      const start = await blurState(page);
+      const px = pic.w / start.pic.w; // one screen pixel, in the picture's pixels
+      const tol = 2 * px + 3, boxTol = 2 / Math.min(start.pic.w, start.pic.h);
+      const mark = async (from, to, touch) => {
+        await page.locator("#sourceCanvas").scrollIntoViewIfNeeded();
+        await pictureStill(page);
+        await pointerDrag(page, (await blurState(page)).pic, from, to, touch);
+      };
+      const check = async (want, slider, label, options) => {
+        const s = await blurState(page);
+        expectBlurBox(s.boxes.at(-1), want, boxTol, label);
+        const bytes = await save();
+        const m = await blurMeasure(page, bytes, sizeOf(slider));
+        expectBlur(m, pic, want, sizeOf(slider), tol, label, options);
+        last = { m, pic, want, size: sizeOf(slider), tol, box: s.boxes.at(-1), boxTol };
+        return bytes;
+      };
+      const clear = () => page.click("#clearBtn");
+      await mark([0.25, 0.3], [0.75, 0.7]);
+      const middle = await check(BLUR_MIDDLE, 12, `middle, ${name}`);
+      const kept = last;
+      lines.push(`${name}: ${sizeOf(12)} px blocks, text contrast ${Object.values(last.m.text).map((t) => `${Math.round(t.before)} to ${Math.round(t.after)}`).join(" and ")}`);
+      if (pic === BLUR_PHOTO) {
+        // The same areas after the window is resized or the phone turned, then a second area marked at the new size.
+        await page.locator("#canvasWrap").scrollIntoViewIfNeeded();
+        await resize(width2, height2, start.pic.w + 2);
+        expectBlurBox((await blurState(page)).boxes[0], BLUR_MIDDLE, boxTol, `after a resize from ${width} to ${width2} px`);
+        expect((await save()).equals(middle), `the download changed after a resize from ${width} to ${width2} px`);
+        await mark([0.05, 0.05], [0.2, 0.2]);
+        const two = await blurState(page);
+        expect(two.boxes.length === 2 && /2/.test(two.count), `after a second area there are ${two.boxes.length} boxes and the count says "${two.count}"`);
+        expectBlurBox(two.boxes[1], { x0: 0.05, y0: 0.05, x1: 0.2, y1: 0.2 }, 2 / Math.min(two.pic.w, two.pic.h), `a second area at ${width2} px`);
+        await page.click("#undoBtn");
+        const one = await blurState(page);
+        expect(one.boxes.length === 1 && /1/.test(one.count), `after Undo there are ${one.boxes.length} boxes and the count says "${one.count}"`);
+        expect((await save()).equals(middle), "the download after Undo isn't the one before the second area");
+        await clear();
+        const none = await blurState(page);
+        expect(!none.boxes.length && none.count === start.count && none.preview === start.preview, `after Clear All there are ${none.boxes.length} boxes, the count says "${none.count}", and the preview is ${none.preview === start.preview ? "clean" : "still blurred"}`);
+        await resize(width, height, none.pic.w + 2);
+        await strength(30);
+        await mark([0.25, 0.3], [0.75, 0.7]);
+        await check(BLUR_MIDDLE, 30, `strength 30, ${name}`);
+        await strength(12);
+        await clear();
+      } else await clear();
+      // All four edges can be reached, and a drag past them stops there.
+      await mark([0, 0], [1.1, 1.1]);
+      const all = await check(BLUR_WHOLE, 12, `top left to past the bottom right, ${name}`);
+      if (pic === BLUR_PHOTO) whole.push(all);
+      await clear();
+      await mark([1, 1], [-0.03, -0.1]);
+      expect((await check(BLUR_WHOLE, 12, `bottom right to past the top left, ${name}`)).equals(all), `${name}: the whole picture marked from the other corner gives another file`);
+      await clear();
+      await mark([0.25, 0.3], [0.75, 0.7], true);
+      await check(BLUR_MIDDLE, 12, `touch, ${name}`);
+      await clear();
+      await mark([0.5, 0.5], [0.5, 0.5]);
+      expect(!(await blurState(page)).boxes.length, `${name}: a click alone marked an area`);
+      last = kept;
+    }
+  }
+  expect(whole[0].equals(whole[1]), "the same photo, area and strength give another download on a phone than on a computer");
+  const { m, pic, want, size, tol, box, boxTol } = last;
+  const bad = (change) => () => expectBlur({ ...m, ...change }, pic, want, size, tol, "negative");
+  return `${lines.join("; ")}; preview matches; same file after a resize and on both screens; edges, touch, Undo, Clear All and the count; ` + [
+    mustFail("blocks that aren't flat", bad({ uneven: 60 })),
+    mustFail("another part blurred", bad({ area: { ...m.area, x: m.area.x + 2 * tol } })),
+    mustFail("pixels changed outside", bad({ outside: 120 })),
+    mustFail("a preview unlike the download", bad({ preview: 15 })),
+    mustFail("text left readable", bad({ text: { ...m.text, big: { before: 250, after: 200 } } })),
+    mustFail("a box past the picture's edge", () => expectBlurBox({ ...box, x1: 1.02 }, { ...want, x1: 1.02 }, boxTol, "negative")),
+  ].join("; ");
+}
+
+// One JPEG segment: FF, the marker, the length, the data.
+function jpegSegment(marker, data) {
+  const head = Buffer.from([0xFF, marker, 0, 0]);
+  head.writeUInt16BE(data.length + 2, 2);
+  return Buffer.concat([head, data]);
+}
+// A phone's EXIF: camera make, orientation and a GPS position (big-endian TIFF).
+const CAMERA = "OrisodTestCamera";
+function cameraExif(orientation) {
+  const t = Buffer.alloc(170);
+  const entry = (at, tag, type, count, value) => { t.writeUInt16BE(tag, at); t.writeUInt16BE(type, at + 2); t.writeUInt32BE(count, at + 4); if (type === 3) t.writeUInt16BE(value, at + 8); else if (Buffer.isBuffer(value)) value.copy(t, at + 8); else t.writeUInt32BE(value, at + 8); };
+  t.write("MM\0*", 0, "latin1"); t.writeUInt32BE(8, 4);
+  t.writeUInt16BE(3, 8);
+  entry(10, 0x010F, 2, CAMERA.length + 1, 50);
+  entry(22, 0x0112, 3, 1, orientation);
+  entry(34, 0x8825, 4, 1, 68);
+  t.write(CAMERA, 50, "latin1");
+  t.writeUInt16BE(4, 68);
+  entry(70, 1, 2, 2, Buffer.from("N\0"));
+  entry(82, 2, 5, 3, 122);
+  entry(94, 3, 2, 2, Buffer.from("W\0"));
+  entry(106, 4, 5, 3, 146);
+  [40, 1, 41, 1, 4242, 100, 73, 1, 59, 1, 777, 100].forEach((v, i) => t.writeUInt32BE(v, 122 + i * 4));
+  return Buffer.concat([Buffer.from("Exif\0\0", "latin1"), t]);
+}
+const GPS_BYTES = cameraExif(1).subarray(6 + 122, 6 + 170); // the latitude and longitude as stored
+const PRIVATE_DATA = { "EXIF": "Exif\0", "the camera's name": CAMERA, "the GPS position": GPS_BYTES, "XMP": "ns.adobe.com/xap", "IPTC": "Photoshop 3.0", "a comment": "OrisodTestComment" };
+const ICC_TEST = Buffer.from("ICC_PROFILE\0\x01\x01OrisodTestProfile", "latin1");
+// The same JPEG as a phone or an editor would save it: EXIF, XMP, IPTC, a colour profile, a
+// comment, and after its end a second photo with an EXIF of its own (as in MPF files).
+function withPrivateData(jpeg, orientation) {
+  return Buffer.concat([
+    jpeg.subarray(0, 2), jpegSegment(0xE1, cameraExif(orientation)),
+    jpegSegment(0xE1, Buffer.from(`http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><tiff:Make>${CAMERA}</tiff:Make></x:xmpmeta>`, "latin1")),
+    jpegSegment(0xE2, ICC_TEST), jpegSegment(0xED, Buffer.from("Photoshop 3.0\x008BIM\x04\x04\0\0\0\0", "latin1")), jpegSegment(0xFE, Buffer.from("OrisodTestComment")),
+    jpeg.subarray(2), jpeg.subarray(0, 2), jpegSegment(0xE1, cameraExif(orientation)), jpeg.subarray(2),
+  ]);
+}
+// The four-colour picture (red, green / blue, yellow; w x h once upright) stored turned, so that
+// the given EXIF orientation puts it upright.
+const turnedJpeg = (page, w, h, orientation) => browserImage(page, w, h, orientation, "image/jpeg");
+async function browserImage(page, w, h, orientation, type) {
+  const b64 = await page.evaluate(([w, h, o, type]) => {
+    const c = document.createElement("canvas");
+    c.width = o > 4 ? h : w; c.height = o > 4 ? w : h;
+    const ctx = c.getContext("2d");
+    // From the upright picture to the stored one, for each orientation.
+    ctx.setTransform(...[[1, 0, 0, 1, 0, 0], [-1, 0, 0, 1, w, 0], [-1, 0, 0, -1, w, h], [1, 0, 0, -1, 0, h], [0, 1, 1, 0, 0, 0], [0, -1, 1, 0, 0, w], [0, -1, -1, 0, h, w], [0, 1, -1, 0, h, 0]][o - 1]);
+    [["#f00", 0, 0], ["#0f0", 1, 0], ["#00f", 0, 1], ["#ff0", 1, 1]].forEach(([color, x, y]) => { ctx.fillStyle = color; ctx.fillRect(x * w / 2, y * h / 2, w / 2, h / 2); });
+    return c.toDataURL(type, 0.95).split(",")[1];
+  }, [w, h, orientation, type]);
+  return Buffer.from(b64, "base64");
+}
+// An image file as the browser shows it: its size, and the colours pdfQuarters() reads.
+function imageQuarters(page, bytes) {
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const at = (fx, fy) => [...ctx.getImageData(Math.floor(c.width * fx), Math.floor(c.height * fy), 1, 1).data.slice(0, 3)];
+    return { size: `${c.width}x${c.height}`, quarters: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)], centre: [at(0.46, 0.46), at(0.54, 0.46), at(0.46, 0.54), at(0.54, 0.54)] };
+  }, bytes.toString("base64"));
+}
+// Each page of a PDF as the site's PDF.js draws it: its size, and the colour at the middle of its four quarters. With
+// an area ({ x, y, w, h } in points from the page's top left, one per page), the same for that part of the page.
+async function pdfQuarters(page, bytes, areas = null) {
+  if (!(await page.evaluate(() => typeof window.pdfjsLib === "object"))) await page.addScriptTag({ url: PDFJS });
+  return page.evaluate(async ([b64, worker, areas]) => {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = worker;
+    const pdf = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), isEvalSupported: false }).promise;
+    const out = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const p = await pdf.getPage(n), viewport = p.getViewport({ scale: 1 });
+      const c = document.createElement("canvas");
+      c.width = viewport.width; c.height = viewport.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      await p.render({ canvasContext: ctx, viewport }).promise;
+      const area = areas?.[n - 1] || { x: 0, y: 0, w: c.width, h: c.height };
+      // The middle value of the 7 x 7 pixels around a point, so a thin line or a letter drawn over the picture doesn't count.
+      const at = (fx, fy) => {
+        const d = ctx.getImageData(Math.floor(area.x + area.w * fx) - 3, Math.floor(area.y + area.h * fy) - 3, 7, 7).data;
+        return [0, 1, 2].map((k) => [...Array(49)].map((_, i) => d[i * 4 + k]).sort((a, b) => a - b)[24]);
+      };
+      // Just inside each quarter's corner at the centre, too: the colours must meet in the middle of the page.
+      out.push({ size: `${viewport.width}x${viewport.height}`, quarters: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)], centre: [at(0.46, 0.46), at(0.54, 0.46), at(0.46, 0.54), at(0.54, 0.54)] });
+    }
+    return out;
+  }, [bytes.toString("base64"), PDFJS_WORKER, areas]);
+}
+const UPRIGHT = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
+function expectUpright(got, size, label, colors = UPRIGHT, tol = 30) {
+  expect(got.size === size, `${label}: the page is ${got.size}, not ${size}`);
+  for (const where of ["quarters", "centre"])
+    expect(got[where].every((c, i) => c.every((v, k) => Math.abs(v - colors[i][k]) <= tol)), `${label}: the page's ${where} are ${got[where].map((c) => c.join(",")).join(" | ")}, not ${colors.map((c) => c.join(",")).join(" | ")}`);
+}
+function expectNoPrivateData(bytes, label) {
+  const found = Object.entries(PRIVATE_DATA).filter(([, what]) => bytes.includes(Buffer.isBuffer(what) ? what : Buffer.from(what, "latin1"))).map(([k]) => k);
+  expect(!found.length, `${label} still holds ${found.join(", ")}`);
+}
+// 80x60 four-colour JPEGs the browser can't write: CMYK (with Adobe's marker, as Photoshop saves it) and greyscale.
+const CMYK_JPEG = Buffer.from("/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwAFAwQEBAMFBAQEBQUFBgcMCAcHBwcPCwsJDBEPEhIRDxERExYcFxMUGhURERghGBodHR8fHxMXIiQiHiQcHh8e/8AAFAgAPABQBEMRAE0RAFkRAEsRAP/EABcAAQEBAQAAAAAAAAAAAAAAAAAJCAf/xAAaEAEAAQUAAAAAAAAAAAAAAAAABAcYVqXT/9oADgRDAE0AWQBLAAA/ANlsZMZNlgAAAACM6zAAAAAACzCM4AAAAACM6zAAAAAACzCM4AAAAACM6zAAAAAACmV0dCc51M3ijO7Na5XbBttC7BdHQnOdTN4ha5XbBttC7BdHQnOdTN4ha5XbBttC7BdHQnOdTN4ha5XbBttC7BdHQnOdTN4ha5XbBttC7DGdrldsG20Lssw4yFrldsG20LsAWuV2wbbQuwBa5XbBttC7AFrldsG20LsA4yjOswAAAAACzCzCM4AAAAAIzozrMAAAAAAswswjOAAAAACM6M6zAAAAAALMLMIzgAAAAAjOjOswAAAAACzCzCM4AAAAAP/Z", "base64");
+const GREY_JPEG = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/wAALCAA8AFABAREA/8QAFwABAQEBAAAAAAAAAAAAAAAAAAkHCP/EAB8QAQAABAcAAAAAAAAAAAAAAAACAwWjBhUWVFXR0v/aAAgBAQAAPwDLABuwAwkAbsAMJAG7ADnbPqTu7cXRn1J3duLoz6k7u3F0Z9Sd3bi6M+pO7txdOqNHYj46/L9GjsR8dfl+jR2I+Ovy/Ro7EfHX5fo0diPjr8v04fAFOwBMQAU7AExABTsATEAFOwB//9k=", "base64");
+async function runJpgToPdfPhotos(page) {
+  // What the PDF's image must keep of a JPEG that isn't redrawn: its tables and picture data, byte for byte.
+  const picture = (jpeg) => jpeg.subarray(jpeg.indexOf(Buffer.from([0xFF, 0xDB])));
+  const plain = {}, files = [];
+  for (let o = 1; o <= 8; o++) {
+    plain[o] = await turnedJpeg(page, 400, 300, o);
+    files.push({ label: `orientation ${o}`, size: "400x300", kept: o === 1 && plain[o], buffer: withPrivateData(plain[o], o) });
+  }
+  files.push({ label: "orientation 6, upright shape", size: "300x400", buffer: withPrivateData(await turnedJpeg(page, 300, 400, 6), 6) });
+  const greys = [76, 150, 29, 226].map((v) => [v, v, v]);
+  files.push({ label: "CMYK", size: "80x60", kept: CMYK_JPEG, tol: 110, // PDF.js shows CMYK as ink would print it, duller than the screen's colours
+     buffer: withPrivateData(CMYK_JPEG, 1) });
+  files.push({ label: "greyscale", size: "80x60", kept: GREY_JPEG, colors: greys, buffer: withPrivateData(GREY_JPEG, 1) });
+  files.push({ label: "greyscale, orientation 3", size: "80x60", colors: [...greys].reverse(), buffer: withPrivateData(GREY_JPEG, 3) });
+  for (const f of files) expectAll(PRIVATE_DATA, f);
+  function expectAll(what, f) { for (const [k, v] of Object.entries(what)) expect(f.buffer.includes(Buffer.isBuffer(v) ? v : Buffer.from(v, "latin1")), `the test photo (${f.label}) has no ${k}`); }
+  await page.setInputFiles("#fileInput", files.map((f, i) => ({ name: `photo${i + 1}.jpg`, mimeType: "image/jpeg", buffer: f.buffer })));
+  await page.click("#convertBtn");
+  const link = page.locator('#result a[download="photo1-orisod.pdf"]');
+  await link.waitFor({ timeout: 30000 });
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), link.click()]);
+  const bytes = await readFile(await download.path());
+  const drawn = await pdfQuarters(page, bytes);
+  expect(drawn.length === files.length, `the PDF has ${drawn.length} pages, not ${files.length}`);
+  files.forEach((f, i) => expectUpright(drawn[i], f.size, f.label, f.colors, f.tol));
+  expectNoPrivateData(bytes, "the PDF");
+  const jpegs = pdfJpegs(bytes);
+  expect(jpegs.length === files.length, `the PDF holds ${jpegs.length} JPEGs, not ${files.length}`);
+  files.forEach((f, i) => {
+    const size = jpegSize(jpegs[i]);
+    expect(size && `${size.w}x${size.h}` === f.size, `${f.label}: the image in the PDF is ${size?.w}x${size?.h}, not ${f.size}`);
+    if (!f.kept) return;
+    expect(picture(jpegs[i]).equals(picture(f.kept)), `${f.label}: an upright photo was re-encoded`);
+    expect(jpegs[i].includes(ICC_TEST), `${f.label}: the colour profile is gone`);
+  });
+  // A photo that has to be redrawn goes in with at most 16 million pixels (some phones hold no more), on a page of its full size.
+  await page.reload({ waitUntil: "load" });
+  await page.setInputFiles("#fileInput", { name: "big.jpg", mimeType: "image/jpeg", buffer: withPrivateData(await turnedJpeg(page, 5000, 3600, 6), 6) });
+  await page.click("#convertBtn");
+  const bigLink = page.locator('#result a[download="big-orisod.pdf"]');
+  await bigLink.waitFor({ timeout: 60000 });
+  const big = (await savedFrom(page, () => bigLink.click())).bytes, bigSize = jpegSize(pdfJpegs(big)[0]);
+  const expectCapped = ({ w, h }) => expect(w * h <= 16e6 && w * h > 15.9e6 && Math.abs(w / h - 5000 / 3600) < 0.001, `the 18-megapixel photo is ${w}x${h} in the PDF, not just under 16 million pixels`);
+  expectCapped(bigSize);
+  expectUpright((await pdfQuarters(page, big))[0], "5000x3600", "the 18-megapixel photo");
+  expectNoPrivateData(big, "the 18-megapixel photo's PDF");
+  return `8 orientations upright on 400x300 pages, a tall photo on 300x400, CMYK and greyscale right; upright photos keep their picture data and colour profile; an 18-megapixel turned photo goes in as ${bigSize.w}x${bigSize.h}; no EXIF, GPS, XMP, IPTC or comment in the PDF; ` + [
+    mustFail("a photo over 16 million pixels", () => expectCapped({ w: 5000, h: 3600 })),
+    mustFail("a photo on its side", () => expectUpright({ ...drawn[0], quarters: [2, 0, 3, 1].map((k) => drawn[0].quarters[k]) }, "400x300", "negative")),
+    mustFail("a PDF with EXIF", () => expectNoPrivateData(Buffer.concat([bytes, files[0].buffer]), "negative")),
+  ].join("; ");
+}
+
+// The camera, GPS and caption data of a PNG or a WebP: EXIF (with the orientation), XMP and, in the PNG, plain and
+// compressed texts. Both hold the browser's own copy of the four-colour picture.
+const PNG_NOTE = "OrisodTestComment, compressed";
+async function privatePng(page, w, h, orientation) {
+  const png = await browserImage(page, w, h, orientation, "image/png");
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]), out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const text = (s) => Buffer.from(s, "latin1");
+  return Buffer.concat([
+    png.subarray(0, 33), // the signature and IHDR
+    chunk("eXIf", cameraExif(orientation).subarray(6)),
+    chunk("tEXt", text(`Make\0${CAMERA}`)), chunk("zTXt", Buffer.concat([text("Comment\0\0"), deflateSync(text(PNG_NOTE))])),
+    chunk("iTXt", text(`XML:com.adobe.xmp\0\0\0\0\0<x:xmpmeta xmlns:tiff="http://ns.adobe.com/xap/1.0/"><tiff:Make>${CAMERA}</tiff:Make></x:xmpmeta>`)),
+    png.subarray(33),
+  ]);
+}
+async function privateWebp(page, w, h, orientation) {
+  const webp = await browserImage(page, w, h, orientation, "image/webp");
+  const turned = orientation > 4, stored = turned ? [h, w] : [w, h];
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8);
+    head.write(type, 0, "latin1"); head.writeUInt32LE(data.length, 4);
+    return Buffer.concat([head, data, Buffer.alloc(data.length % 2)]);
+  };
+  // The picture's own chunk (VP8 or VP8L), after the browser's VP8X header and colour profile if it wrote them.
+  const kept = [];
+  for (let at = 12; at + 8 <= webp.length;) {
+    const type = webp.toString("latin1", at, at + 4), size = webp.readUInt32LE(at + 4);
+    if (/^VP8[ L]$/.test(type)) kept.push(chunk(type, webp.subarray(at + 8, at + 8 + size)));
+    at += 8 + size + (size % 2);
+  }
+  const vp8x = Buffer.alloc(10);
+  vp8x[0] = 0x08 | 0x04; // EXIF and XMP
+  vp8x.writeUIntLE(stored[0] - 1, 4, 3); vp8x.writeUIntLE(stored[1] - 1, 7, 3);
+  const body = Buffer.concat([Buffer.from("WEBP"), chunk("VP8X", vp8x), ...kept, chunk("EXIF", cameraExif(orientation)),
+    chunk("XMP ", Buffer.from(`<x:xmpmeta xmlns:tiff="http://ns.adobe.com/xap/1.0/"><tiff:Make>${CAMERA}</tiff:Make></x:xmpmeta>`))]);
+  const head = Buffer.alloc(8);
+  head.write("RIFF", 0, "latin1"); head.writeUInt32LE(body.length, 4);
+  return Buffer.concat([head, body]);
+}
+// The hidden data anywhere in a file: as stored, or inside any part of it that is compressed (a PDF's streams, a PNG's
+// compressed texts).
+function unpacked(bytes) {
+  const parts = [bytes];
+  const raw = bytes.toString("latin1");
+  for (const m of raw.matchAll(/stream\r?\n/g)) {
+    if (raw.startsWith("end", m.index - 3)) continue;
+    try { parts.push(inflateSync(bytes.subarray(m.index + m[0].length, raw.indexOf("endstream", m.index + m[0].length)))); } catch {}
+  }
+  for (let at = 8; bytes[0] === 0x89 && at + 12 <= bytes.length; at += 12 + bytes.readUInt32BE(at)) {
+    const type = raw.slice(at + 4, at + 8), data = bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at));
+    if (type === "zTXt") parts.push(inflateSync(data.subarray(data.indexOf(0) + 2)));
+  }
+  return parts;
+}
+// The photos of the calendar and EXIF Remover cases: the four-colour picture as JPEGs in the 8 EXIF orientations, and as
+// a PNG and a WebP, each stored upright and turned, all with GPS and camera data. Browsers turn a JPEG and a PNG the way
+// their orientation says, but none turned a WebP when this was written (Chromium, Firefox and WebKit, 2026-12-31): size
+// and colors are how this browser shows each photo, which is how the tools must save it.
+const SIDEWAYS = [1, 3, 0, 2].map((i) => UPRIGHT[i]); // orientation 6, not turned
+async function privatePhotos(page) {
+  const photos = [];
+  for (let o = 1; o <= 8; o++) {
+    const plain = await turnedJpeg(page, 400, 300, o);
+    photos.push({ label: `JPG, orientation ${o}`, name: `photo${o}.jpg`, mimeType: "image/jpeg", buffer: withPrivateData(plain, o), kept: o === 1 && plain });
+  }
+  for (const o of [1, 6]) photos.push({ label: `WebP, orientation ${o}`, name: `photo${o}.webp`, mimeType: "image/webp", buffer: await privateWebp(page, 400, 300, o) });
+  for (const o of [1, 6]) photos.push({ label: `PNG, orientation ${o}`, name: `photo${o}.png`, mimeType: "image/png", buffer: await privatePng(page, 400, 300, o) });
+  for (const f of photos)
+    for (const k of ["the camera's name", "the GPS position", "XMP"])
+      expect(f.buffer.includes(PRIVATE_DATA[k]), `the test photo (${f.label}) has no ${k}`);
+  for (const f of photos) {
+    const shown = await imageQuarters(page, f.buffer);
+    f.turned = !(f.label === "WebP, orientation 6" && shown.size === "300x400");
+    [f.w, f.h, f.colors] = f.turned ? [400, 300, UPRIGHT] : [300, 400, SIDEWAYS];
+    expectUpright(shown, `${f.w}x${f.h}`, `${f.label}, as the browser shows the file`, f.colors);
+  }
+  expect(unpacked(photos.at(-1).buffer).some((p) => p.includes(PNG_NOTE)), "the test PNG has no compressed text");
+  return photos;
+}
+function expectNoneInside(bytes, label) {
+  unpacked(bytes).forEach((part, i) => expectNoPrivateData(part, i ? `${label} (a compressed part)` : label));
+}
+// Both calendars, a photo in each of the 12 months, with the photo on top and as the background.
+async function runCalendarPhotos(page) {
+  const photos = await privatePhotos(page);
+  for (let i = 0; i < photos.length; i++) {
+    const slot = page.locator(".photo-slot").nth(i);
+    await slot.waitFor({ timeout: 30000 });
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 10000 }), slot.click()]);
+    await chooser.setFiles({ name: photos[i].name, mimeType: photos[i].mimeType, buffer: photos[i].buffer });
+    await slot.locator("img").waitFor({ timeout: 10000 });
+  }
+  // The page's own preview of each photo: its size and the colours in its quarters, as the slot shows them.
+  const shown = [];
+  for (let i = 0; i < photos.length; i++) {
+    const slot = page.locator(".photo-slot").nth(i);
+    const size = await slot.locator("img").evaluate((img) => `${img.naturalWidth}x${img.naturalHeight}`);
+    const b64 = (await slot.screenshot()).toString("base64");
+    shown.push(await page.evaluate(async ([b64, size]) => {
+      const img = new Image();
+      img.src = "data:image/png;base64," + b64;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width; c.height = img.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const at = (fx, fy) => [...ctx.getImageData(Math.floor(c.width * fx), Math.floor(c.height * fy), 1, 1).data.slice(0, 3)];
+      return { size, quarters: [at(0.3, 0.35), at(0.7, 0.35), at(0.3, 0.7), at(0.7, 0.7)], centre: [at(0.42, 0.42), at(0.58, 0.42), at(0.42, 0.58), at(0.58, 0.58)] };
+    }, [b64, size]));
+    expectUpright(shown[i], `${photos[i].w}x${photos[i].h}`, `${photos[i].label}, in the page's preview`, photos[i].colors);
+  }
+  // Where a photo is on its page: centred, 200 points tall and 90 from the top; or centred and filling the page.
+  const fill = ({ w, h }, scale) => ({ x: (612 - w * scale) / 2, w: w * scale, h: h * scale });
+  const layouts = {
+    top: { area: (f) => ({ ...fill(f, 200 / f.h), y: 90 }), shade: 1 },
+    background: { area: (f) => { const a = fill(f, Math.max(612 / f.w, 792 / f.h)); return { ...a, y: (792 - a.h) / 2 }; }, shade: 0.55 }, // darkened by 45%
+  };
+  let last;
+  for (const [layout, { area, shade }] of Object.entries(layouts)) {
+    const colors = (f) => f.colors.map((c) => c.map((v) => Math.round(v * shade)));
+    await page.click(`.layout-pick [data-layout="${layout}"]`);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#downloadBtn")]).catch(async (e) => {
+      throw new Error(`${layout} layout: no PDF; the page says "${await page.textContent("#genError")}" (${e.message.split("\n")[0]})`);
+    });
+    const bytes = await readFile(await download.path());
+    await page.locator("#downloadBtn:not([disabled])").waitFor({ timeout: 10000 });
+    const drawn = await pdfQuarters(page, bytes, photos.map(area));
+    expect(drawn.length === 12 || drawn.length === 13, `${layout} layout: the PDF has ${drawn.length} pages`);
+    photos.forEach((f, i) => expectUpright(drawn[i], "612x792", `${f.label}, ${layout} layout`, colors(f)));
+    expectNoneInside(bytes, `the PDF (${layout} layout)`);
+    if (layout === "top") {
+      // An upright photo isn't re-encoded: its tables and picture data, and its colour profile, are those of the file.
+      const first = pdfJpegs(bytes)[0], picture = (jpeg) => jpeg.subarray(jpeg.indexOf(Buffer.from([0xFF, 0xDB])));
+      expect(first && picture(first).equals(picture(photos[0].kept)) && first.includes(ICC_TEST), "an upright JPG was re-encoded or lost its colour profile");
+    }
+    last = { drawn, bytes, colors: colors(photos[0]) };
+  }
+  // Both calendars, in both languages, hold the same copy of this code.
+  const copies = await Promise.all(["", "es/"].flatMap((l) => ["", "hebrew-"].map(async (h) => {
+    const html = (await readFile(`${REPO_ROOT}/${l}${h}calendar-generator/index.html`, "utf-8")).replace(/\r/g, "");
+    return html.slice(html.indexOf("// What pdf-lib can embed of a photo"), html.indexOf("async function generatePdf("));
+  })));
+  expect(copies[0].includes("function cleanImage(") && copies.every((c) => c === copies[0]), "the photo code differs between the four calendar pages");
+  const packed = Buffer.concat([last.bytes, Buffer.from("\nstream\n"), deflateSync(cameraExif(1)), Buffer.from("\nendstream\n")]);
+  return `JPGs in the 8 orientations, WebP and PNG with and without a turn: upright on the page, on top and as background, as in the page's preview${photos.every((f) => f.turned) ? "" : " (the browser doesn't turn a WebP)"}; no EXIF, GPS, XMP, IPTC or comment in the PDF or its compressed streams; the upright JPG kept its picture data; ` + [
+    mustFail("a photo on its side", () => expectUpright({ ...last.drawn[0], quarters: [2, 0, 3, 1].map((k) => last.drawn[0].quarters[k]) }, "612x792", "negative", last.colors)),
+    mustFail("GPS inside a compressed stream", () => expectNoneInside(packed, "negative")),
+  ].join("; ");
+}
+// The same photos through EXIF Remover: the clean copy has the size and look of the photo as shown, and no hidden data.
+async function runExifRemoverPhotos(page, lang, ctl) {
+  const photos = await privatePhotos(page);
+  let last;
+  for (const [i, f] of photos.entries()) {
+    // Chromium lets a page start 10 downloads a second and silently drops the rest, and the 12 photos can be that fast: the
+    // second half goes through a fresh copy of the tool's page, which starts its own count.
+    if (i === 6) page = await ctl.freshPage();
+    await page.evaluate(() => { document.getElementById("result").innerHTML = ""; });
+    await page.setInputFiles("#fileInput", { name: f.name, mimeType: f.mimeType, buffer: f.buffer });
+    await page.locator("#removeBtn:not([disabled])").waitFor({ timeout: 10000 });
+    await page.click("#removeBtn");
+    const link = page.locator("#result a[download]");
+    await link.waitFor({ timeout: 10000 });
+    const { bytes } = await savedFrom(page, () => link.click());
+    const got = await imageQuarters(page, bytes);
+    expectUpright(got, `${f.w}x${f.h}`, f.label, f.colors);
+    expectNoneInside(bytes, `the clean copy (${f.label})`);
+    last = { got, bytes };
+  }
+  return `JPGs in the 8 orientations, WebP and PNG with and without a turn: each clean copy is as the browser shows the photo (JPG and PNG upright, 400x300), with no EXIF, GPS, XMP, IPTC or comment; ` + [
+    mustFail("a copy on its side", () => expectUpright({ ...last.got, size: "300x400" }, "400x300", "negative")),
+    mustFail("a copy with GPS", () => expectNoneInside(photos.at(-1).buffer, "negative")),
+  ].join("; ");
 }
 
 // EXIF strings and a file name that look like HTML, for the Image Metadata Viewer case.
@@ -4554,6 +5312,202 @@ const FILE_NAME_GEN_CASES = [
     },
   },
 ];
+// EXIF Remover's download link appears together with the clean photo and doesn't move: it used to come first and jump
+// down when the photo had loaded above it, away from a click on its way. Each link's place on the page is read the moment
+// it's there (before anything else can happen) and on every frame for 600 ms after the last one. window.linkTops holds
+// one list of readings per link, in page order. In the 2.0 frame the tool rises 8 px once when it opens (o-rise, when a
+// file is chosen), so the readings start when that has ended: it isn't a link being pushed down.
+async function watchLinks(page, box) {
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.animationName === "o-rise").map((a) => a.finished)));
+  await page.evaluate((box) => {
+    const result = document.querySelector(box), seen = window.linkTops = [];
+    const read = () => result.querySelectorAll("a[download]").forEach((a, i) => (seen[i] ||= []).push(Math.round(a.getBoundingClientRect().top + scrollY)));
+    new MutationObserver(read).observe(result, { childList: true });
+    (function frame() { read(); requestAnimationFrame(frame); })();
+  }, box);
+}
+const expectStill = (tops, label) => expect(tops.length > 10 && Math.max(...tops) === Math.min(...tops), `${label}: the link moved ${Math.max(...tops) - Math.min(...tops)} px after it appeared`);
+const EXIF_LINK_CASE = {
+  name: "EXIF Remover (the download link stays where it appears)",
+  page: "/exif-remover/",
+  vendor: [],
+  async run(page) {
+    const photo = Buffer.from(await page.evaluate(() => {
+      const c = document.createElement("canvas"); c.width = 1500; c.height = 2000;
+      const ctx = c.getContext("2d");
+      for (let i = 0; i < 300; i++) { ctx.fillStyle = `hsl(${i * 37} 70% 50%)`; ctx.fillRect(i * 131 % 1500, i * 173 % 2000, 200, 150); }
+      return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+    }), "base64");
+    const clean = async (width) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => { document.getElementById("result").innerHTML = ""; window.linkTops = []; });
+      await page.setInputFiles("#fileInput", { name: "photo.jpg", mimeType: "image/jpeg", buffer: photo });
+      await page.locator("#removeBtn:not([disabled])").waitFor({ timeout: 10000 });
+      await watchLinks(page, "#result");
+      const button = page.locator("#removeBtn");
+      await button.scrollIntoViewIfNeeded();
+      const b = await button.boundingBox();
+      await tap(page, b.x + b.width / 2, b.y + b.height / 2, width === 390);
+      await page.locator("#result a[download]").waitFor({ timeout: 10000 });
+      await page.waitForTimeout(600);
+      return page.evaluate(() => ({ tops: window.linkTops[0] || [], photo: document.querySelector("#result img")?.getBoundingClientRect().height || 0, links: document.querySelectorAll("#result a[download]").length, error: document.getElementById("errorMsg").textContent }));
+    };
+    let last;
+    for (const width of [1280, 390]) {
+      last = await clean(width);
+      expectStill(last.tops, `at ${width} px`);
+      expect(last.photo > 200 && last.links === 1 && !last.error, `at ${width} px: a photo ${last.photo} px high, ${last.links} links, the error "${last.error}"`);
+    }
+    // If the browser won't decode it ahead, the photo still shows; if it can't be shown at all, the page says so and the link is there.
+    await page.evaluate(() => { HTMLImageElement.prototype.decode = async function () { await new Promise((done) => { this.onload = this.onerror = done; }); throw new DOMException("x", "EncodingError"); }; });
+    const undecoded = await clean(1280);
+    expectStill(undecoded.tops, "not decoded ahead");
+    expect(undecoded.photo > 200 && !undecoded.error, "not decoded ahead: the photo isn't shown");
+    // It starts like a JPG, because the format helper refuses a file whose bytes aren't an image's.
+    await page.evaluate(() => { const real = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (done, type, q) { real.call(this, () => done(new Blob([new Uint8Array([0xff, 0xd8, 0xff]), "not a photo"], { type })), type, q); }; });
+    const broken = await clean(1280);
+    expectStill(broken.tops, "a photo that can't be shown");
+    expect(!broken.photo && broken.links === 1 && broken.error, `a photo that can't be shown: ${broken.photo} px high, ${broken.links} links, the error "${broken.error}"`);
+    return `the link and the photo (${Math.round(last.photo)} px high at 390 px) appear together, by click and by tap, and the link stays put for 600 ms (${last.tops.length} readings); without decoding ahead too; a photo that can't be shown leaves the message and the link; ` +
+      mustFail("a link pushed down", () => expectStill([...last.tops, last.tops[0] + 1000], "negative"));
+  },
+};
+
+// The same for PDF to JPG, where each page's picture sits above its own link and the pages come one after another.
+const PDF_TO_JPG_LINK_CASE = {
+  name: "PDF to JPG (the download links stay where they appear)",
+  page: "/pdf-to-jpg/",
+  vendor: [PDFJS, PDFJS_WORKER],
+  worker: PDFJS_WORKER,
+  async run(page) {
+    const pdf = fixturePdf("Fixture", ["page 1", "page 2", "page 3", "page 4", "page 5"]);
+    const convert = async (width, label) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.setInputFiles("#fileInput", { name: "five.pdf", mimeType: "application/pdf", buffer: pdf });
+      await page.locator("#convertBtn:not([disabled])").waitFor({ timeout: 10000 });
+      await watchLinks(page, "#resultsGrid");
+      const button = page.locator("#convertBtn");
+      await button.scrollIntoViewIfNeeded();
+      const b = await button.boundingBox();
+      await tap(page, b.x + b.width / 2, b.y + b.height / 2, width === 390);
+      await page.waitForFunction(() => document.querySelectorAll("#resultsGrid a[download]").length === 5 && !document.getElementById("convertBtn").disabled, null, { timeout: 60000 });
+      await page.waitForTimeout(600);
+      const got = await page.evaluate(() => ({ tops: window.linkTops, error: document.getElementById("errorMsg").textContent,
+        cards: [...document.querySelectorAll("#resultsGrid .result-item")].map((c) => ({ photo: c.querySelector("img")?.getBoundingClientRect().height || 0, text: c.textContent })) }));
+      expect(got.tops.length === 5, `${label}: ${got.tops.length} links watched, not 5`);
+      got.tops.forEach((tops, i) => expectStill(tops, `${label}, page ${i + 1}`));
+      expect(got.cards.every((c, i) => c.text.includes(`five-`) && c.text.includes(`${i + 1}-orisod.jpg`)) && !got.error, `${label}: the cards read ${JSON.stringify(got.cards)}, the error "${got.error}"`);
+      return got;
+    };
+    let last;
+    for (const width of [1280, 390]) {
+      last = await convert(width, `at ${width} px`);
+      expect(last.cards.every((c) => c.photo > 100), `at ${width} px: the pictures are ${last.cards.map((c) => c.photo).join(", ")} px high`);
+    }
+    // If the browser won't decode them ahead, the pictures still show; one that can't be shown leaves its name and its link.
+    await page.evaluate(() => { HTMLImageElement.prototype.decode = async function () { await new Promise((done) => { this.onload = this.onerror = done; }); throw new DOMException("x", "EncodingError"); }; });
+    expect((await convert(1280, "not decoded ahead")).cards.every((c) => c.photo > 100), "not decoded ahead: a picture isn't shown");
+    await page.evaluate(() => { const real = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (done, type, q) { real.call(this, () => done(new Blob(["not a picture"], { type })), type, q); }; });
+    expect((await convert(1280, "pictures that can't be shown")).cards.every((c) => !c.photo), "pictures that can't be shown: one takes up space");
+    return `5 links appear together with their pictures (${Math.round(last.cards[0].photo)} px high at 390 px), by click and by tap, and stay put for 600 ms after the last; without decoding ahead too; a picture that can't be shown leaves its name and its link; ` +
+      mustFail("a link pushed down", () => expectStill([...last.tops[0], last.tops[0][0] + 160], "negative"));
+  },
+};
+
+// One of the calendar's religion switches: what the preview shows month by month, and what the PDF holds, read as
+// { date, name }, in the given years (or all). The dates themselves are checked by scripts/tests/calendar_dates.test.mjs.
+const religionCase = ({ name, part, input, years: only, perYear }) => ({
+  name,
+  page: "/calendar-generator/",
+  vendor: ["/assets/vendor/pdf-lib/1.17.1/pdf-lib.min.js"],
+  noJspdf: true,
+  async run(page, lang) {
+    const data = JSON.parse(await readFile(`${REPO_ROOT}/assets/data/calendar/religious-dates${lang === "es" ? ".es" : ""}.json`, "utf-8"))[part];
+    const offered = await page.$$eval("#yearSelect option", (os) => os.map((o) => o.value));
+    expect(offered.length === 17, `the page offers ${offered.length} years, not 17`);
+    const years = only || offered;
+    expect(years.every((y) => data[y].length === perYear), `dates in the data per year: ${years.map((y) => `${y}: ${data[y].length}`).join(", ")}`);
+    const wanted = (year) => [...data[year]].sort((a, b) => a.date.localeCompare(b.date));
+    const preview = () => page.evaluate(() => {
+      const year = document.getElementById("yearSelect").value, found = [];
+      const home = document.getElementById("previewMonthLabel").textContent;
+      for (let m = 0; m < 12; m++) {
+        for (const e of document.querySelectorAll("#monthPreview .evt")) found.push({ label: document.getElementById("previewMonthLabel").textContent, day: e.parentElement.querySelector(".num").textContent, name: e.textContent });
+        document.getElementById("nextMonthBtn").click();
+      }
+      if (document.getElementById("previewMonthLabel").textContent !== home) throw new Error("12 months on isn't the same month");
+      return { year, home, found };
+    });
+    const MONTHS = lang === "es" ? ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+      : ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const dated = (heading, day, name) => {
+      const [month, year] = heading.split(" ");
+      expect(MONTHS.includes(month), `no month in "${heading}"`);
+      return { date: `${year}-${String(MONTHS.indexOf(month) + 1).padStart(2, "0")}-${day.padStart(2, "0")}`, name };
+    };
+    const inPreview = async () => (await preview()).found.map((f) => dated(f.label, f.day, f.name));
+    // What the PDF prints for an entry: an Islamic date gets " *", and the page cuts any label over 20 characters to 19 and
+    // "…" (0x85 in the PDF), which takes the asterisk off "Comienzo del Ramadán".
+    const printed = (list) => list.map((e) => { const label = e.name + (part === "islamic" ? " *" : ""); return { ...e, name: label.length > 20 ? label.slice(0, 19) + "\x85" : label }; });
+    // Each page of the PDF is written in order: the month, the weekdays, then each day's number followed by its events, and
+    // at the foot of a page with Islamic dates the line that explains the asterisk, which starts with "* ".
+    const inPdf = async (pdf) => {
+      const bytes = await pdf();
+      const found = [];
+      const notes = [], months = new Set();
+      let heading = "", day = "";
+      for (const line of pdfText(bytes).trim().split("\n")) {
+        if (/^\S+ \d{4}$/.test(line)) { heading = line; day = ""; }
+        else if (/^\d{1,2}$/.test(line)) day = line;
+        else if (line.startsWith("* ")) notes.push(heading);
+        else if (day) { months.add(heading); found.push(dated(heading, day, line)); }
+      }
+      expect(notes.join() === (part === "islamic" ? [...months].join() : ""), `the note on approximate dates is in "${notes.join()}"; the dates are in "${[...months].join()}"`);
+      expect(heading.startsWith(MONTHS[11]), `the PDF's last month is "${heading}"`);
+      return found;
+    };
+    const downloaded = async () => (await savedFrom(page, () => page.click("#downloadBtn"))).bytes;
+    // The same file, read when the page hands it to the browser instead of being downloaded: Chromium drops a page's 11th
+    // download within a second (a reload doesn't start the count again), and 17 years can be that fast.
+    const handedOver = async () => Buffer.from(await page.evaluate(() => new Promise((done, fail) => {
+      setTimeout(() => fail(new Error(`no PDF after 30 s; the page says "${document.getElementById("genError").textContent}"`)), 30000);
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        HTMLAnchorElement.prototype.click = click;
+        fetch(this.href).then((r) => r.arrayBuffer()).then((buf) => {
+          let bin = "";
+          for (const byte of new Uint8Array(buf)) bin += String.fromCharCode(byte);
+          done(btoa(bin));
+        }, fail);
+      };
+      document.getElementById("downloadBtn").click();
+    })), "base64");
+    const byDate = (list) => JSON.stringify([...list].sort((a, b) => a.date.localeCompare(b.date)));
+    const same = (got, want, label) => expect(byDate(got) === JSON.stringify(want), `${label}: ${byDate(got)}, not ${JSON.stringify(want)}`);
+    const toggle = page.locator(`label.switch:has(${input})`);
+    let last;
+    await page.locator("#monthPreview .mp-cell").first().waitFor({ timeout: 30000 });
+    same(await inPreview(), [], "switched off, the preview");
+    same(await inPdf(downloaded), [], "switched off, the PDF");
+    await toggle.click();
+    for (const year of years) {
+      await page.selectOption("#yearSelect", year);
+      same(await inPreview(), wanted(year), `${year}, the preview`);
+      last = await inPdf(handedOver);
+      same(last, printed(wanted(year)), `${year}, the PDF`);
+    }
+    same(await inPdf(downloaded), last, "the last year, the downloaded PDF");
+    await toggle.click();
+    same(await inPreview(), [], "switched off again, the preview");
+    same(await inPdf(downloaded), [], "switched off again, the PDF");
+    return `${years.length} years, ${years.length * perYear} dates, each on its day in the preview and the PDF (${last.map((e) => `${e.date} ${e.name}`).join(", ")}), none with the switch off; ` +
+      [mustFail("a date a day late", () => same(last.map((e, i) => (i ? e : { ...e, date: e.date.slice(0, 8) + "28" })), printed(wanted(years.at(-1))), "negative")),
+        mustFail("a date missing", () => same(last.slice(1), printed(wanted(years.at(-1))), "negative"))].join("; ");
+  },
+});
+const HINDU_CASE = religionCase({ name: "Calendar generator (Hindu dates)", part: "hindu", input: "#tglHindu", perYear: 3 });
+// The years in which Ramadan begins twice (2030) and Eid al-Fitr comes twice (2033).
+const ISLAMIC_CASE = religionCase({ name: "Calendar generator (Islamic dates, twice in a year)", part: "islamic", input: "#tglIslamic", years: ["2030", "2033"], perYear: 5 });
 
 // Merge PDF scrolls a new result into view, smoothly, a moment after it appears (oFrameReveal). Since pdf-lib loads
 // on demand, a merge clicked right after adding finishes later, about when that scroll starts, and a click on the
@@ -7444,6 +8398,81 @@ const CASES = [
       return `Make, Model, Software and DateTime holding <img onerror>, <script>, <b> and <svg onload> show literally in ${state.rows.length} rows; ` +
         `no element made, window.__xss undefined; the file name ${XSS_FILE_NAME} shows as text; ${negatives.join("; ")}`;
     },
+  },
+  {
+    // The canvas is shown smaller than its own pixels: the crop must still be the area under the pointer.
+    name: "Crop Image (the selected area is the one cropped)",
+    page: "/crop-image/",
+    vendor: [],
+    run: (page) => runCropTool(page, {
+      cropped: "25% to 75% of the picture crops to its middle 1200x800",
+      presets: [{
+        middle: { from: [0.25, 0.25], to: [0.75, 0.75], want: { x: 600, y: 400, w: 1200, h: 800 } },
+        edges: {
+          "top left to past the bottom right": { from: [0, 0], to: [1.1, 1.1], want: { x: 0, y: 0, w: 2400, h: 1600 } },
+          "bottom right to past the top left": { from: [1, 1], to: [-0.03, -0.1], want: { x: 0, y: 0, w: 2400, h: 1600 } },
+        },
+      }],
+    }),
+  },
+  {
+    // The preview is a few hundred pixels wide and the download thousands: both must hide the same details.
+    name: "Blur Area Tool (the download is as blurred as the preview)",
+    page: "/blur-area-tool/",
+    vendor: [],
+    run: runBlurTool,
+  },
+  {
+    name: "JPG to PDF (photos upright, without their hidden data)",
+    page: "/jpg-to-pdf/",
+    vendor: [JSPDF],
+    run: runJpgToPdfPhotos,
+  },
+  {
+    name: "Calendar generator (photos upright, without their hidden data)",
+    page: "/calendar-generator/",
+    vendor: [PDFLIB],
+    noJspdf: true,
+    run: runCalendarPhotos,
+  },
+  {
+    name: "Hebrew calendar generator (photos upright, without their hidden data)",
+    page: "/hebrew-calendar-generator/",
+    vendor: [PDFLIB],
+    noJspdf: true,
+    run: runCalendarPhotos,
+  },
+  {
+    name: "EXIF Remover (photos upright, without their hidden data)",
+    page: "/exif-remover/",
+    vendor: [],
+    run: runExifRemoverPhotos,
+  },
+  {
+    name: "Social Media Crop (the selected area is the one cropped)",
+    page: "/social-media-crop/",
+    vendor: [],
+    run: (page) => runCropTool(page, {
+      cropped: "the middle 800x800 (1:1) and 1280x720 (16:9) of the picture",
+      presets: [
+        {
+          pick: 1, out: [1080, 1080], // Instagram Post, 1:1
+          middle: { from: [1 / 3, 0.25], to: [2 / 3, 0.75], want: { x: 800, y: 400, w: 800, h: 800 } },
+          edges: {
+            "1:1 from the top left": { from: [0, 0], to: [1.1, 1.1], want: { x: 0, y: 0, w: 1600, h: 1600 } },
+            "1:1 from the bottom right": { from: [1, 1], to: [-0.03, -0.1], want: { x: 800, y: 0, w: 1600, h: 1600 } },
+          },
+        },
+        {
+          pick: 5, out: [1280, 720], // YouTube Thumbnail, 16:9
+          middle: { from: [560 / 2400, 440 / 1600], to: [1840 / 2400, 1160 / 1600], want: { x: 560, y: 440, w: 1280, h: 720 } },
+          edges: {
+            "16:9 from the top left": { from: [0, 0], to: [1.1, 1.1], want: { x: 0, y: 0, w: 2400, h: 1350 } },
+            "16:9 from the bottom right": { from: [1, 1], to: [-0.03, -0.1], want: { x: 0, y: 250, w: 2400, h: 1350 } },
+          },
+        },
+      ],
+    }),
   },
   ...FILE_NAME_CASES,
   ...FILE_NAME_IMAGE_CASES,
@@ -10604,6 +11633,13 @@ const CASES = [
         mustFail("the frame's generated row on a plain page", () => expectPlain({ ...s, regions: true }));
     },
   },
+  ...geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB }),
+  ...formCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB }),
+  EXIF_LINK_CASE,
+  PDF_TO_JPG_LINK_CASE,
+  HINDU_CASE,
+  ISLAMIC_CASE,
+  ...pageOutputCases({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, DOCX: "/assets/vendor/docx/9.7.1/index.iife.js" }),
 ];
 
 async function runCase(browser, c, lang) {
@@ -10645,28 +11681,37 @@ async function runCase(browser, c, lang) {
     seen.blocked.push(url);
     return route.abort();
   });
-  const page = await context.newPage();
-  page.on("worker", (w) => seen.workers.push(w.url()));
-  page.on("pageerror", (e) => {
-    const at = stackLocation(e.stack);
-    seen.errors.push({ message: "page error: " + e.message, src: sourceOf(REPO_ROOT, at.url, at.line) });
-  });
-  page.on("console", (m) => {
-    if (m.type() !== "error" && m.type() !== "warning") return;
-    const loc = m.location();
-    // Playwright's console line numbers are 0-based.
-    const src = sourceOf(REPO_ROOT, loc.url, loc.url ? loc.lineNumber + 1 : 0);
-    if (m.type() === "warning") return seen.warnings.push(m.text() + where(src));
-    // The browser's own line for the file a case answers with a 404 on purpose.
-    if (c.broken && loc.url === SITE + c.broken(lang).path && /\b404\b/.test(m.text())) return;
-    if (c.missing && loc.url === SITE + path && /\b404\b/.test(m.text())) return;
-    // The browser's own line for a failure a case makes on purpose (the Contact form's faked service and network failures).
-    if (c.allowConsole && c.allowConsole(m.text(), loc.url)) return;
-    // A resource that failed to load is named, at the line of the page that asked for it.
-    const named = !src && loc.url ? ` (${loc.url})` : "";
-    seen.errors.push({ message: "console error: " + m.text() + named, src: named ? referenceIn(REPO_ROOT, SITE + path, loc.url) : src });
-  });
   const path = (lang === "es" ? "/es" : "") + c.page;
+  const openPage = async () => {
+    const page = await context.newPage();
+    page.on("worker", (w) => seen.workers.push(w.url()));
+    page.on("pageerror", (e) => {
+      const at = stackLocation(e.stack);
+      seen.errors.push({ message: "page error: " + e.message, src: sourceOf(REPO_ROOT, at.url, at.line) });
+    });
+    page.on("console", (m) => {
+      if (m.type() !== "error" && m.type() !== "warning") return;
+      const loc = m.location();
+      // Playwright's console line numbers are 0-based.
+      const src = sourceOf(REPO_ROOT, loc.url, loc.url ? loc.lineNumber + 1 : 0);
+      if (m.type() === "warning") return seen.warnings.push(m.text() + where(src));
+      // The browser's own line for the file a case answers with a 404 on purpose.
+      if (c.broken && loc.url === SITE + c.broken(lang).path && /\b404\b/.test(m.text())) return;
+      if (c.missing && loc.url === SITE + path && /\b404\b/.test(m.text())) return;
+      // The browser's own line for a failure a case makes on purpose (the Contact form's faked service and network failures).
+      if (c.allowConsole && c.allowConsole(m.text(), loc.url)) return;
+      // A resource that failed to load is named, at the line of the page that asked for it.
+      const named = !src && loc.url ? ` (${loc.url})` : "";
+      seen.errors.push({ message: "console error: " + m.text() + named, src: named ? referenceIn(REPO_ROOT, SITE + path, loc.url) : src });
+    });
+    return page;
+  };
+  const page = await openPage();
+  ctl.freshPage = async () => {
+    const fresh = await openPage();
+    await fresh.goto(SITE + path, { waitUntil: "load", timeout: 60000 });
+    return fresh;
+  };
   let detail, failure, src = sourceOf(REPO_ROOT, SITE + path);
   try {
     if (c.broken && c.broken(lang).mode === "stall") await page.clock.install();
@@ -10720,19 +11765,24 @@ async function runCase(browser, c, lang) {
 // --group file-names runs only the "Download file names (...)" cases, --group frame only the shared page frame cases
 // (FRAME_CASE_PREFIX, one per page in assets/frame/pages.json), --group image-formats only the image output format
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
-// (FRAME_TOOL_CASES) and --group rest every other case: CI runs the five groups as parallel jobs (check-smoke.yml). With
+// (FRAME_TOOL_CASES), --group tool-results the
+// ones that came from main's fixes #304 to #309 (RESULT_CASE) and --group rest every other case: CI runs the eight groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
 const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES];
+const RESULT_CASE = new RegExp(`\\((?:${["the selected area is the one cropped", "the download is as blurred as the preview",
+  "photos upright, without their hidden data", "turned and cropped pages", "a PDF with text after a scan", "boxes, values and changes",
+  "looks, other scripts, signatures", "the download link stays where it appears", "the download links stay where they appear",
+  "Hindu dates", "Islamic dates, twice in a year"].join("|")})\\)$`);
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "rest"];
+const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "share", "libraries", "tool-results", "rest"];
 if (group !== null && !GROUPS.includes(group)) {
   console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
 }
 const baseGroupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
   : FORMAT_CASES.includes(c) ? "image-formats" : FRAME_TOOL_CASES.includes(c) || c.name.startsWith("Frame batch ") ? "frame-tools"
-  : c.name.startsWith("Share this tool (every page that carries it)") ? "share" : "rest");
+  : c.name.startsWith("Share this tool (every page that carries it)") ? "share" : RESULT_CASE.test(c.name) ? "tool-results" : "rest");
 // Every other case left in "rest" that runs a self-hosted library (it names its files) goes to "libraries", split off
 // in frame batch 8 when the smoke job took 8 min 11 s: the two halves take about the same time.
 const LIBRARY_HALF = new Set(CASES.filter((c) => baseGroupOf(c) === "rest" && c.vendor && c.vendor.length).filter((_, i) => i % 2 === 0));

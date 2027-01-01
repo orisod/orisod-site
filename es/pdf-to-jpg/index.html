@@ -1684,7 +1684,8 @@ convertBtn.addEventListener('click', async () => {
       const name = orisodFileName({ name: selectedFile.name, accept: ['pdf'], action: pdf.numPages > 1 ? 'pagina' : '', part: pdf.numPages > 1 ? pageNum : undefined, total: pdf.numPages, ext: 'jpg', fallback: 'documento' });
       const item = { name, blob, page: pageNum };
       convertedImages.push(item);
-      addResultCard(item);
+      await addResultCard(item);
+      if (mine !== run) return;
     }
 
     progressMsg.textContent = `Listo: ${pdf.numPages} ${pdf.numPages === 1? 'página convertida': 'páginas convertidas'}.`;
@@ -1703,8 +1704,14 @@ convertBtn.addEventListener('click', async () => {
   convertBtn.textContent = 'Convertir a JPG';
 });
 
-function addResultCard(item) {
+// The page's picture is decoded first, so that it takes its place together with the link and never pushes it down.
+async function addResultCard(item) {
+  const mine = run;
   const url = item.url = URL.createObjectURL(item.blob);
+  const thumb = document.createElement('img');
+  thumb.src = url;
+  try { await thumb.decode(); } catch (e) { /* checked below: a picture that loaded can still be shown */ }
+  if (mine !== run) return;
 
   const card = document.createElement('div');
   card.className = 'result-item';
@@ -1717,15 +1724,14 @@ function addResultCard(item) {
 
   card.appendChild(checkbox);
   const { name } = item;
-  const thumb = document.createElement('img');
-  thumb.src = url;
   thumb.alt = name;
   const label = document.createElement('div');
   label.textContent = name;
   // The checkbox is named by the page's file name shown under it.
   label.id = `pageName${item.page}`;
   checkbox.setAttribute('aria-labelledby', label.id);
-  card.append(thumb, label);
+  if (thumb.naturalWidth) card.appendChild(thumb); // one that can't be shown leaves its name and its link
+  card.appendChild(label);
 
   const link = document.createElement('a');
   link.href = url;

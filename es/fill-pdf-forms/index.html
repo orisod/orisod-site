@@ -105,8 +105,10 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 .disclaimer{background:rgba(245,158,11,.12);border:1px solid #f59e0b;border-radius:8px;padding:12px 16px;margin-top:16px;font-size:13px;line-height:1.5;text-align:left;color:#fbbf24;}
 :root[data-theme="light"] .disclaimer{background:rgba(245,158,11,.12);border-color:#f59e0b;color:#92400e;}
 .form-workspace{margin-top:20px;display:none;text-align:left;}
-.form-page-wrap{position:relative;margin:0 auto 24px auto;line-height:0;}
-.form-page-wrap canvas{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--border);}
+.form-page-wrap{position:relative;margin:0 auto 24px auto;line-height:0;outline:1px solid var(--border);border-radius:6px;}
+.form-page-wrap canvas{display:block;width:100%;height:100%;border-radius:6px;}
+/* The fields lie over the page at its full size; fitLayers() scales them to the size it's shown at. */
+.field-layer{position:absolute;left:0;top:0;transform-origin:0 0;}
 .page-label{font-size:12px;opacity:0.6;margin:0 0 6px 0;text-align:center;}
 .field-overlay{position:absolute;box-sizing:border-box;}
 .field-overlay input[type="text"], .field-overlay textarea, .field-overlay select{
@@ -120,6 +122,10 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 }
 .field-overlay.readonly input, .field-overlay.readonly select, .field-overlay.readonly textarea{
   opacity:0.55;cursor:not-allowed;border-style:dashed;
+}
+/* A read-only field with a look of its own: the page shows it, and the control only marks it. */
+.field-overlay.as-is input, .field-overlay.as-is select, .field-overlay.as-is textarea{
+  appearance:none;background:transparent;color:transparent;border:1.5px dashed var(--accent);border-radius:2px;
 }
 .field-overlay.sig-lock{
   display:flex;align-items:center;justify-content:center;background:rgba(148,163,184,.18);
@@ -853,10 +859,13 @@ let selectedFile = null;
 let pdfJsDoc = null;
 let pdfLibDoc = null;
 let pdfForm = null;
+let fileBytes = null;
 let numPages = 0;
 
-// controlEls[fieldName] = { type, els: [...], field }
-let controlEls = {};
+// One entry per form field, in the form's own order: { type, els, shown, options, turns }. els are its controls (els[i]
+// belongs to widget i, one of the places where the field is on the pages), shown is what they held when the file was
+// opened and turns[i] how far the widget's page is turned.
+let controls = [];
 
 fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -878,6 +887,62 @@ function fieldTypeOf(f) {
   return 'other';
 }
 
+const OFF = PDFLib.PDFName.of('Off');
+
+// A widget's own look: a drawing, or for checkboxes and radio buttons usually one per state.
+function lookOf(widget) {
+  try { return widget.AP().lookup(PDFLib.PDFName.of('N')); } catch (e) { return undefined; }
+}
+// The state that ticks this checkbox or radio button (each widget has its own).
+function onState(widget) {
+  const look = lookOf(widget);
+  return look instanceof PDFLib.PDFDict ? look.keys().find(k => k !== OFF) : undefined;
+}
+// The state it's in: its own if it says, otherwise the field's value.
+function stateOf(field, widget) {
+  const value = widget.getAppearanceState() || field.acroField.V();
+  return value instanceof PDFLib.PDFName ? value : OFF;
+}
+// Hidden, or not shown on a screen.
+function isHidden(widget) {
+  return widget.hasFlag(2) || widget.hasFlag(32);
+}
+function textOf(field) {
+  try { return field.getText() || ''; } catch (e) { return ''; }
+}
+// The choices of a dropdown or a list, as { value, display } texts, and the ones picked in the file. A saved value
+// that isn't one of the choices (some dropdowns take typed text) is added to them.
+function choicesOf(field) {
+  const options = field.acroField.getOptions().map(o => ({ value: o.value.decodeText(), display: o.display.decodeText(), saved: o.value }));
+  const picked = field.acroField.getValues().filter(v => v.decodeText()).map(v => {
+    const text = v.decodeText();
+    let i = options.findIndex(o => o.value === text);
+    if (i < 0) i = options.findIndex(o => o.display === text);
+    return i < 0 ? options.push({ value: text, display: text, saved: v }) - 1 : i;
+  });
+  return { options, picked };
+}
+// What a field's controls hold, to tell whether the person changed it.
+function heldBy({ type, els }) {
+  const all = els.filter(Boolean);
+  if (!all.length) return null;
+  if (type === 'text') return all[0].value;
+  if (type === 'checkbox' || type === 'radio') return all.map(el => el.checked).join();
+  return pickedIn(all[0]).join();
+}
+function pickedIn(select) {
+  return Array.from(select.selectedOptions).filter(o => o.value !== '').map(o => Number(o.value));
+}
+
+// The fields keep their size and place on the page whatever width it's shown at.
+function fitLayers() {
+  pagesContainer.querySelectorAll('.field-layer').forEach(layer => {
+    const shown = layer.parentElement.getBoundingClientRect().width / parseFloat(layer.style.width);
+    if (shown > 0) layer.style.transform = shown === 1 ? '' : `scale(${shown})`;
+  });
+}
+new ResizeObserver(fitLayers).observe(pagesContainer);
+
 async function handleFile(file) {
   errorMsg.textContent = '';
   progressMsg.textContent = '';
@@ -886,7 +951,8 @@ async function handleFile(file) {
   disclaimer.style.display = 'none';
   downloadBtn.style.display = 'none';
   pageCount.textContent = '';
-  controlEls = {};
+  controls = [];
+  fileBytes = null;
 
   if (!file || !/\.pdf$/i.test(file.name)) {
     errorMsg.textContent = 'Por favor selecciona un archivo PDF válido.';
@@ -897,6 +963,7 @@ async function handleFile(file) {
     const arrayBuffer = await file.arrayBuffer();
     pdfJsDoc = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0), isEvalSupported: false }).promise;
     pdfLibDoc = await PDFLib.PDFDocument.load(arrayBuffer.slice(0));
+    fileBytes = arrayBuffer;
     selectedFile = file;
     numPages = pdfJsDoc.numPages;
 
@@ -914,6 +981,7 @@ async function handleFile(file) {
 
     await buildOverlay(fields);
     formWorkspace.style.display = 'block';
+    fitLayers();
     downloadBtn.style.display = 'inline-block';
   } catch (err) {
     errorMsg.textContent = 'No se pudo leer este PDF. Puede estar dañado o protegido con contraseña.';
@@ -927,19 +995,18 @@ async function buildOverlay(fields) {
   const byPage = new Map();
   let hasSignatureField = false;
 
-  for (const field of fields) {
+  fields.forEach((field) => {
     const type = fieldTypeOf(field);
     if (type === 'signature') hasSignatureField = true;
+    const entry = { type, els: [], shown: null, options: [], turns: [] };
+    controls.push(entry);
 
     let widgets;
-    try { widgets = field.acroField.getWidgets(); } catch (e) { continue; }
+    try { widgets = field.acroField.getWidgets(); } catch (e) { return; }
 
-    let options = null, exportValues = null;
+    let picked = [];
     if (type === 'dropdown' || type === 'optionlist') {
-      try { options = field.getOptions(); } catch (e) { options = []; }
-    }
-    if (type === 'radio') {
-      try { exportValues = field.getOptions(); } catch (e) { exportValues = []; }
+      try { ({ options: entry.options, picked } = choicesOf(field)); } catch (e) { /* no choices to show */ }
     }
     let readOnly = false;
     try { readOnly = field.isReadOnly(); } catch (e) {}
@@ -949,15 +1016,21 @@ async function buildOverlay(fields) {
     if (type === 'text') { try { maxLength = field.getMaxLength(); } catch (e) {} }
 
     widgets.forEach((widget, widgetIdx) => {
+      if (isHidden(widget)) return;
       let page;
       try { page = pdfForm.findWidgetPage(widget); } catch (e) { return; }
       const pageIndex = pages.indexOf(page);
       if (pageIndex === -1) return;
-      const rect = widget.getRectangle();
+      const { x, y, width, height } = widget.getRectangle();
       if (!byPage.has(pageIndex)) byPage.set(pageIndex, []);
-      byPage.get(pageIndex).push({ field, type, rect, widgetIdx, options, exportValues, readOnly, multiline, maxLength });
+      byPage.get(pageIndex).push({
+        entry, type, rect: [x, y, x + width, y + height], widgetIdx, picked, readOnly, multiline, maxLength,
+        hasLook: !!lookOf(widget), isOn: () => stateOf(field, widget) === onState(widget) || (!lookOf(widget) && stateOf(field, widget) !== OFF),
+        text: type === 'text' ? textOf(field) : '', group: controls.length,
+        onState: onState(widget), canClear: type === 'radio' && field.isOffToggleable(),
+      });
     });
-  }
+  });
 
   if (hasSignatureField) {
     disclaimer.style.display = 'block';
@@ -981,22 +1054,42 @@ async function buildOverlay(fields) {
     wrap.className = 'form-page-wrap';
     wrap.style.width = viewport.width + 'px';
     wrap.style.maxWidth = '100%';
+    wrap.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    const layer = document.createElement('div');
+    layer.className = 'field-layer';
+    layer.style.width = viewport.width + 'px';
+    layer.style.height = viewport.height + 'px';
+
+    // Where each field is on the page as shown, in the page's pixels at this scale.
+    const fieldsOnPage = byPage.get(pageIndex).map(info => {
+      const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(info.rect);
+      return { ...info, left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
+    }).filter(info => info.width > 0 && info.height > 0);
+
+    // The page without its fields, which the controls show. Read-only fields with a look of their own stay as they look.
+    const draw = async (annotationMode) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport, annotationMode }).promise;
+      return canvas;
+    };
+    const canvas = await draw(pdfjsLib.AnnotationMode.ENABLE_FORMS);
+    const asIs = fieldsOnPage.filter(info => info.readOnly && info.hasLook);
+    if (asIs.length) {
+      const whole = await draw(pdfjsLib.AnnotationMode.ENABLE);
+      asIs.forEach(({ left, top, width, height }) => {
+        const x = Math.max(0, Math.floor(left)), y = Math.max(0, Math.floor(top));
+        const w = Math.min(canvas.width, Math.ceil(left + width)) - x, h = Math.min(canvas.height, Math.ceil(top + height)) - y;
+        if (w > 0 && h > 0) canvas.getContext('2d').drawImage(whole, x, y, w, h, x, y, w, h);
+      });
+    }
     wrap.appendChild(canvas);
-
-    const pageHeightPt = nativeViewport.height;
-    const fieldsOnPage = byPage.get(pageIndex);
+    wrap.appendChild(layer);
 
     for (const info of fieldsOnPage) {
-      const { field, type, rect, widgetIdx, options, exportValues, readOnly, multiline, maxLength } = info;
-      const left = rect.x * scale;
-      const top = (pageHeightPt - rect.y - rect.height) * scale;
-      const width = Math.max(rect.width * scale, 10);
-      const height = Math.max(rect.height * scale, 10);
+      const { entry, type, left, top, width, height, widgetIdx, picked, readOnly, multiline, maxLength } = info;
 
       const overlay = document.createElement('div');
       overlay.className = 'field-overlay';
@@ -1005,17 +1098,13 @@ async function buildOverlay(fields) {
       overlay.style.width = width + 'px';
       overlay.style.height = height + 'px';
       if (readOnly) overlay.classList.add('readonly');
-
-      const name = field.getName();
-      if (!controlEls[name]) controlEls[name] = { type, field, els: [] };
+      if (readOnly && info.hasLook) overlay.classList.add('as-is');
+      layer.appendChild(overlay);
 
       const fontSize = Math.max(9, Math.min(15, height * 0.65));
 
-      if (type === 'signature') {
-        overlay.classList.add('sig-lock');
-        overlay.textContent = 'Campo de firma (no rellenable aquí)';
-      } else if (type === 'text') {
-        let el;
+      let el;
+      if (type === 'text') {
         if (multiline) {
           el = document.createElement('textarea');
         } else {
@@ -1023,63 +1112,190 @@ async function buildOverlay(fields) {
           el.type = 'text';
         }
         el.style.fontSize = fontSize + 'px';
-        if (readOnly) el.disabled = true;
         if (maxLength) el.maxLength = maxLength;
-        overlay.appendChild(el);
-        controlEls[name].els.push(el);
-      } else if (type === 'checkbox') {
-        const el = document.createElement('input');
-        el.type = 'checkbox';
-        if (readOnly) el.disabled = true;
-        overlay.appendChild(el);
-        controlEls[name].els.push(el);
-      } else if (type === 'radio') {
-        const el = document.createElement('input');
-        el.type = 'radio';
-        el.name = 'radio_' + name;
-        el.value = (exportValues && exportValues[widgetIdx]) || String(widgetIdx);
-        if (readOnly) el.disabled = true;
-        overlay.appendChild(el);
-        controlEls[name].els.push(el);
-      } else if (type === 'dropdown') {
-        const el = document.createElement('select');
+        el.value = info.text;
+      } else if (type === 'checkbox' || type === 'radio') {
+        el = document.createElement('input');
+        el.type = type;
+        if (type === 'radio') el.name = 'radio_' + info.group;
+        el.dataset.state = info.onState ? info.onState.toString() : '';
+        el.checked = info.isOn();
+      } else if (type === 'dropdown' || type === 'optionlist') {
+        el = document.createElement('select');
+        el.multiple = type === 'optionlist';
         el.style.fontSize = Math.min(fontSize, 13) + 'px';
-        if (readOnly) el.disabled = true;
-        (options || []).forEach(opt => {
-          const o = document.createElement('option');
-          o.value = opt;
-          o.textContent = opt;
-          el.appendChild(o);
-        });
-        overlay.appendChild(el);
-        controlEls[name].els.push(el);
-      } else if (type === 'optionlist') {
-        const el = document.createElement('select');
-        el.multiple = true;
-        el.style.fontSize = Math.min(fontSize, 13) + 'px';
-        if (readOnly) el.disabled = true;
-        (options || []).forEach(opt => {
-          const o = document.createElement('option');
-          o.value = opt;
-          o.textContent = opt;
-          el.appendChild(o);
-        });
-        overlay.appendChild(el);
-        controlEls[name].els.push(el);
+        // A dropdown always shows something picked, so nothing picked needs a line of its own.
+        if (type === 'dropdown') el.appendChild(new Option('', ''));
+        entry.options.forEach((opt, i) => el.appendChild(new Option(opt.display, i, false, picked.includes(i))));
       } else {
         overlay.classList.add('sig-lock');
-        overlay.textContent = 'Campo no compatible';
+        overlay.textContent = type === 'signature' ? 'Campo de firma (no rellenable aquí)' : 'Campo no compatible';
+        continue;
       }
-
-      wrap.appendChild(overlay);
+      if (readOnly) el.disabled = true;
+      overlay.appendChild(el);
+      entry.els[widgetIdx] = el;
+      entry.turns[widgetIdx] = page.rotate;
+      if (type === 'radio') {
+        if (el.checked) entry.ticked = el;
+        // Like other PDF readers: a click on the ticked button clears it, if the form allows that.
+        el.addEventListener('click', () => {
+          if (entry.ticked === el && info.canClear) el.checked = false;
+          entry.ticked = el.checked ? el : null;
+        });
+      } else {
+        el.addEventListener(type === 'text' ? 'input' : 'change', () => mirror(entry, el));
+      }
     }
 
     pagesContainer.appendChild(wrap);
   }
+  controls.forEach(entry => { entry.shown = heldBy(entry); });
+}
+
+// A field can be in several places: what is typed or picked in one shows in all.
+function mirror({ type, els }, from) {
+  els.forEach(el => {
+    if (el === from) return;
+    if (type === 'text') el.value = from.value;
+    else if (type === 'checkbox') el.checked = from.checked && el.dataset.state === from.dataset.state;
+    else Array.from(el.options).forEach((o, i) => { o.selected = from.options[i].selected; });
+  });
+}
+
+// Writes what a changed field's controls hold into the field, and draws it.
+function writeField(field, entry, font) {
+  const { type, els, options, turns } = entry;
+  const widgets = field.acroField.getWidgets();
+  const control = els.find(Boolean);
+
+  if (type === 'checkbox' || type === 'radio') {
+    if (type === 'checkbox' && widgets.some(w => !onState(w))) field.updateAppearances();
+    const ticked = els.findIndex(el => el && el.checked);
+    const state = (ticked >= 0 && onState(widgets[ticked])) || OFF;
+    field.acroField.dict.set(PDFLib.PDFName.of('V'), state);
+    widgets.forEach(w => w.setAppearanceState(onState(w) === state ? state : OFF));
+    return;
+  }
+
+  // On a turned page the text has to read the way it was typed.
+  widgets.forEach((w, i) => {
+    const look = turns[i] && w.getOrCreateAppearanceCharacteristics();
+    if (look && !look.getRotation()) look.setRotation(turns[i]);
+  });
+  if (type === 'text') {
+    if (field.isRichFormatted()) field.disableRichFormatting();
+    field.setText(control.value || undefined);
+    field.updateAppearances(font);
+  } else {
+    const picked = pickedIn(control).map(i => options[i]);
+    drawChoices(field, picked, font);
+    const values = picked.map(o => o.saved.clone());
+    if (values.length) field.acroField.dict.set(PDFLib.PDFName.of('V'), values.length === 1 ? values[0] : field.acroField.dict.context.obj(values));
+  }
+}
+// A choice is drawn by the text it shows, which can differ from the value the form keeps.
+function drawChoices(field, picked, font) {
+  if (picked.length) field.select(picked.map(o => o.display)); else field.clear();
+  field.updateAppearances(font);
+}
+
+// Whether a look has any text in it.
+function drawsText(look) {
+  try {
+    const drawn = new TextDecoder('latin1').decode(PDFLib.decodePDFRawStream(look).decode());
+    return /\bT[jJ]\b|\bDo\b|\)\s*['"]/.test(drawn.replace(/(?:\(\s*\)|<\s*>)\s*Tj/g, ''));
+  } catch (e) {
+    return true; // can't be read: leave it
+  }
+}
+// Gives every field that shows on a page a look, as flattening keeps only that. A field keeps the one it has, unless
+// it's empty while the field has a value, or the form says its looks are out of date. Returns false if some
+// value can't be written with the font; the field then stays as it is.
+function completeLooks(form, font) {
+  const outOfDate = form.acroForm.dict.lookup(PDFLib.PDFName.of('NeedAppearances')) === PDFLib.PDFBool.True;
+  let complete = true;
+  for (const field of form.getFields()) {
+    const type = fieldTypeOf(field);
+    const looks = field.acroField.getWidgets().filter(w => !isHidden(w)).map(lookOf);
+    const missing = looks.some(look => !look);
+    if (type === 'signature' || type === 'radio') continue;
+    if (type === 'checkbox' || type === 'other') {
+      if (missing) field.updateAppearances(...(type === 'other' ? [font] : []));
+      continue;
+    }
+    const { options, picked } = type === 'text' ? {} : choicesOf(field);
+    const hasValue = type === 'text' ? !!textOf(field) : picked.length > 0;
+    const blank = missing || (hasValue && looks.some(look => !drawsText(look)));
+    if (!blank && !(outOfDate && !field.isReadOnly())) continue;
+    const { dict } = field.acroField, before = ['V', 'I', 'Ff'].map(k => [PDFLib.PDFName.of(k), dict.get(PDFLib.PDFName.of(k))]);
+    try {
+      if (type === 'text') field.updateAppearances(font);
+      else drawChoices(field, picked.map(i => options[i]), font);
+    } catch (e) {
+      if (blank) complete = false;
+    }
+    before.forEach(([key, value]) => { if (value) dict.set(key, value); else dict.delete(key); });
+  }
+  return complete;
+}
+
+// Makes every field part of its page, exactly as it looks, and takes the form away.
+function flattenForm(doc, form) {
+  const { PDFName, PDFDict, PDFRef, PDFStream } = PDFLib;
+  const done = new Set(), refs = [];
+  for (const field of form.getFields()) {
+    const type = fieldTypeOf(field);
+    refs.push(field.ref);
+    for (const widget of field.acroField.getWidgets()) {
+      done.add(widget.dict);
+      refs.push(doc.context.getObjectRef(widget.dict));
+      let look = lookOf(widget);
+      // A signature field that hasn't been signed has nothing to keep on the page: leave the form as it is.
+      if (type === 'signature' && !look) throw new Error('Unsigned signature field');
+      if (isHidden(widget)) continue;
+      let ref = look && widget.AP().get(PDFName.of('N'));
+      if (look instanceof PDFDict) {
+        const state = stateOf(field, widget);
+        ref = look.get(state);
+        look = look.lookup(state);
+      }
+      if (!(look instanceof PDFStream)) continue;
+      if (!(ref instanceof PDFRef)) ref = doc.context.register(look);
+      let page;
+      try { page = form.findWidgetPage(widget); } catch (e) { continue; }
+
+      // The look fills the field's rectangle (PDF 32000-1, 12.5.5).
+      const numbers = (name) => { try { return look.dict.lookup(PDFName.of(name)).asArray().map(n => doc.context.lookup(n).asNumber()); } catch (e) { return null; } };
+      const r = widget.getRectangle();
+      const rect = [Math.min(r.x, r.x + r.width), Math.min(r.y, r.y + r.height), Math.abs(r.width), Math.abs(r.height)];
+      const box = numbers('BBox') || [0, 0, rect[2], rect[3]], m = numbers('Matrix') || [1, 0, 0, 1, 0, 0];
+      const xs = [], ys = [];
+      for (const x of [box[0], box[2]]) for (const y of [box[1], box[3]]) { xs.push(m[0] * x + m[2] * y + m[4]); ys.push(m[1] * x + m[3] * y + m[5]); }
+      const left = Math.min(...xs), bottom = Math.min(...ys), wide = Math.max(...xs) - left, high = Math.max(...ys) - bottom;
+      if (!(wide > 0 && high > 0)) continue;
+      const sx = rect[2] / wide, sy = rect[3] / high;
+      look.dict.set(PDFName.of('Subtype'), PDFName.of('Form')); // some files leave it out
+      page.pushOperators(
+        PDFLib.pushGraphicsState(),
+        PDFLib.concatTransformationMatrix(sx, 0, 0, sy, rect[0] - left * sx, rect[1] - bottom * sy),
+        PDFLib.drawObject(page.node.newXObject('FlatWidget', ref)),
+        PDFLib.popGraphicsState(),
+      );
+    }
+  }
+  for (const page of doc.getPages()) {
+    const annots = page.node.Annots();
+    for (let i = annots ? annots.size() - 1 : -1; i >= 0; i--) if (done.has(annots.lookup(i))) annots.remove(i);
+  }
+  refs.filter(Boolean).forEach(ref => doc.context.delete(ref));
+  const { dict } = form.acroForm;
+  dict.set(PDFName.of('Fields'), doc.context.obj([]));
+  ['NeedAppearances', 'CO'].forEach(key => dict.delete(PDFName.of(key)));
 }
 
 downloadBtn.addEventListener('click', async () => {
-  if (!selectedFile || !pdfLibDoc || !pdfForm) return;
+  if (!selectedFile || !fileBytes || !pdfForm) return;
   errorMsg.textContent = '';
   progressMsg.textContent = '';
   resultEl.innerHTML = '';
@@ -1087,45 +1303,28 @@ downloadBtn.addEventListener('click', async () => {
   downloadBtn.textContent = 'Aplanando...';
 
   try {
-    const font = await pdfLibDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+    // Always from the file as it was opened, and only what the person changed.
+    const doc = await PDFLib.PDFDocument.load(fileBytes.slice(0));
+    const form = doc.getForm();
+    const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+    form.getFields().forEach((field, i) => {
+      if (heldBy(controls[i]) !== controls[i].shown) writeField(field, controls[i], font);
+    });
+    const complete = completeLooks(form, font);
+    // A value the font can't write is left to the reader that opens the file.
+    if (!complete) form.acroForm.dict.set(PDFLib.PDFName.of('NeedAppearances'), PDFLib.PDFBool.True);
 
-    for (const name in controlEls) {
-      const entry = controlEls[name];
-      const { type, field, els } = entry;
-      try {
-        if (type === 'text') {
-          const val = els[0] ? els[0].value : '';
-          field.setText(val || undefined);
-          if (val) field.updateAppearances(font);
-        } else if (type === 'checkbox') {
-          if (els[0] && els[0].checked) field.check(); else field.uncheck();
-        } else if (type === 'radio') {
-          const checked = els.find(e => e.checked);
-          if (checked) field.select(checked.value);
-        } else if (type === 'dropdown') {
-          const val = els[0] ? els[0].value : '';
-          if (val) field.select(val);
-        } else if (type === 'optionlist') {
-          const sel = els[0] ? Array.from(els[0].selectedOptions).map(o => o.value) : [];
-          if (sel.length) field.select(sel);
-        }
-      } catch (fieldErr) {
-        // Skip a single field's error rather than aborting the whole fill
-        console.warn('Could not set field', name, fieldErr);
-      }
-    }
-
-    let outBytes;
-    let flattened = true;
+    let outBytes = await doc.save({ updateFieldAppearances: false });
+    let flattened = false;
     try {
-      const saved = await pdfLibDoc.save();
-      const reloaded = await PDFLib.PDFDocument.load(saved);
-      reloaded.getForm().flatten();
-      outBytes = await reloaded.save();
+      if (complete) {
+        const filled = await PDFLib.PDFDocument.load(outBytes);
+        flattenForm(filled, filled.getForm());
+        outBytes = await filled.save({ updateFieldAppearances: false });
+        flattened = true;
+      }
     } catch (flattenErr) {
-      // Fallback: keep the filled values but skip flattening
-      flattened = false;
-      outBytes = await pdfLibDoc.save();
+      // Keep the filled values but skip flattening
     }
 
     const blob = new Blob([outBytes], { type: 'application/pdf' });
