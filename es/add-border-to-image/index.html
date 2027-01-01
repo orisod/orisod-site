@@ -383,6 +383,9 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 .controls{margin-top:0;display:flex;justify-content:center;align-items:center;gap:16px;flex-wrap:wrap;font-size:14px;opacity:0.9;}
 .controls label{display:flex;align-items:center;gap:8px;}
 input[type="range"]{width:160px;}
+/* A slider, its number and its unit never split between two lines. */
+.range-unit{display:inline-flex;align-items:center;gap:10px;min-width:0;max-width:100%;white-space:nowrap;}
+.range-unit input[type="range"]{flex:0 1 160px;min-width:0;}
 input[type="color"]{padding:2px;width:44px;height:32px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);}
 .note{margin-top:20px;font-size:14px;opacity:0.6;}
 .error{color:#f87171;font-size:14px;margin-top:10px;}
@@ -876,9 +879,9 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
         </div>
         <div class="workspace-controls">
           <div class="controls" id="controls">
-            <label>Ancho: <input type="range" id="widthSlider" min="0" max="100" value="20"> <span id="widthValue">20</span>px</label>
+            <label>Ancho: <span class="range-unit"><input type="range" id="widthSlider" min="0" max="100" value="20"><span><span id="widthValue">20</span>px</span></span></label>
             <label>Color: <input type="color" id="colorInput" value="#ffffff"></label>
-            <label>Radio de esquina: <input type="range" id="radiusSlider" min="0" max="50" value="0"> <span id="radiusValue">0</span>px</label>
+            <label>Radio de esquina: <span class="range-unit"><input type="range" id="radiusSlider" min="0" max="50" value="0"><span><span id="radiusValue">0</span>px</span></span></label>
           </div>
           <div class="format-pick">
             <label for="formatSelect">Formato</label>
@@ -1408,7 +1411,7 @@ const downloadBtn = document.getElementById('downloadBtn');
 let img = null;
 let fileName = ''; // the loaded image's name, for the download
 const format = orisodFormatTool({
-  size: () => (img ? [img.naturalWidth + 2 * widthSlider.value, img.naturalHeight + 2 * widthSlider.value] : null),
+  size: () => (img ? [img.naturalWidth + 2 * scaled(widthSlider), img.naturalHeight + 2 * scaled(widthSlider)] : null),
   png: () => radiusSlider.value > 0, // rounded corners are transparent
 });
 
@@ -1480,9 +1483,13 @@ widthSlider.addEventListener('input', () => { widthValue.textContent = widthSlid
 colorInput.addEventListener('input', renderPreview);
 radiusSlider.addEventListener('input', () => { radiusValue.textContent = radiusSlider.value; format.refresh(); renderPreview(); });
 
+// The width and the corner radius are set for a picture 1000 px on its longer side and grow or shrink with it, so the
+// same setting looks the same on a small and a large one. Above 0 they are at least 1 px.
+const scaled = (slider) => (slider.value > 0 ? Math.max(1, Math.round(slider.value * Math.max(img.naturalWidth, img.naturalHeight) / 1000)) : 0);
+
 function buildOutputCanvas() {
-  const border = parseInt(widthSlider.value, 10);
-  const radius = parseInt(radiusSlider.value, 10);
+  const border = scaled(widthSlider);
+  const radius = scaled(radiusSlider);
   const color = colorInput.value;
 
   const outW = img.naturalWidth + border * 2;

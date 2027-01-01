@@ -440,16 +440,17 @@ select, input[type="text"], input[type="date"], input[type="number"]{
 .layout-pick button.active{background:var(--accent);border-color:var(--accent);color:#fff;}
 
 .preview-wrap{display:flex;justify-content:center;}
-.month-preview{width:100%;max-width:480px;background:#ffffff;color:#111827;border-radius:8px;padding:16px;border:1px solid var(--border);}
+.month-preview{width:100%;max-width:480px;background:#ffffff;color:#111827;border-radius:8px;padding:16px 6px;border:1px solid var(--border);}
 .month-preview .mp-header{text-align:center;font-weight:bold;font-size:16px;margin-bottom:2px;}
 .month-preview .mp-header-hebrew{text-align:center;font-size:11.5px;color:#6b7280;margin-bottom:10px;}
-.month-preview .mp-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;}
+.month-preview .mp-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;}
 .month-preview .mp-dow{font-size:10px;font-weight:bold;text-align:center;color:#6b7280;padding-bottom:4px;}
-.month-preview .mp-cell{min-height:52px;border:1px solid #e5e7eb;border-radius:4px;padding:3px;font-size:9px;text-align:left;overflow:hidden;}
+.month-preview .mp-cell{min-height:52px;border:1px solid #e5e7eb;border-radius:4px;padding:3px 1px;font-size:9px;text-align:left;overflow:hidden;}
 .month-preview .mp-cell.jewish-mode{min-height:70px;}
 .month-preview .mp-cell .num{font-weight:bold;font-size:11px;}
 .month-preview .mp-cell .heb-date{display:block;font-size:7.5px;color:#4b5563;line-height:1.1;margin-top:-1px;}
-.month-preview .mp-cell .evt{display:block;color:#1d4ed8;line-height:1.2;margin-top:1px;}
+.month-preview .mp-cell .evt{display:block;color:#1d4ed8;font-family:Arial, Helvetica, sans-serif;line-height:1.2;margin-top:1px;overflow-wrap:anywhere;}
+@media (max-width:600px){.preview-wrap{margin:0 -14px;}.month-preview{padding:12px 2px;}.month-preview .mp-grid{gap:1px;}.month-preview .mp-cell{padding:2px 0;}}
 .month-preview .mp-cell.empty{background:#f9fafb;border-color:transparent;}
 /* Jewish-calendar day shading -- light-theme values only; the printable
    calendar surface is always a white/light background regardless of the
@@ -1434,6 +1435,7 @@ manualAddBtn.addEventListener('click', function(){
 /* ===================== PHOTOS ===================== */
 var MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var pendingPhotoSlot = null;
+var PHOTO_MESSAGE = 'This photo couldn\'t be read. Try a JPG, PNG or WEBP file.';
 
 // focusIndex: after a keyboard add/remove the grid is rebuilt, so focus
 // returns to that month's slot.
@@ -1479,9 +1481,14 @@ photoInput.addEventListener('change', function(){
   if (pendingPhotoSlot === null || !photoInput.files.length) return;
   var slot = pendingPhotoSlot; pendingPhotoSlot = null;
   var file = photoInput.files[0];
+  // Not a photo, or one the browser can't read: the month keeps what it had.
+  var refused = function(){ genError.textContent = PHOTO_MESSAGE; };
+  genError.textContent = '';
   var reader = new FileReader();
+  reader.onerror = refused;
   reader.onload = function(e){
     var img = new Image();
+    img.onerror = refused;
     img.onload = function(){
       state.photos[slot] = { dataUrl: e.target.result, img: img };
       renderPhotoGrid(slot);
@@ -1630,11 +1637,50 @@ function renderPreview(){
     grid.appendChild(cell);
   }
   monthPreview.appendChild(grid);
+  fitPreviewNames();
 }
+// A word wider than its day makes that name smaller, down to 6 px; under that, the word breaks. Nothing is cut.
+function fitPreviewNames(){
+  monthPreview.querySelectorAll('.evt').forEach(function(e){
+    e.style.overflowWrap = 'normal';
+    e.style.fontSize = '';
+    var room = e.clientWidth, needs = e.scrollWidth;
+    if (room && needs > room) e.style.fontSize = Math.max(6, Math.floor(parseFloat(getComputedStyle(e).fontSize) * (room - 1) / needs * 10) / 10) + 'px';
+    e.style.overflowWrap = '';
+  });
+}
+window.addEventListener('resize', fitPreviewNames);
 prevMonthBtn.addEventListener('click', function(){ state.previewMonth = (state.previewMonth + 11) % 12; renderPreview(); });
 nextMonthBtn.addEventListener('click', function(){ state.previewMonth = (state.previewMonth + 1) % 12; renderPreview(); });
 
 /* ===================== PDF GENERATION ===================== */
+// An event's name in at most `max` lines of the given width. What doesn't fit ends in "…"; the mark of an approximate
+// date always stays, after the last word.
+function eventLines(name, mark, max, width, font, size){
+  var fits = function(s){ return font.widthOfTextAtSize(s, size) <= width; };
+  var lines = [], line = '', words = name.trim().split(/\s+/);
+  while (words.length) {
+    var word = words.shift(), longer = line ? line + ' ' + word : word;
+    if (fits(words.length ? longer : longer + mark)) { line = longer; continue; }
+    if (line) { lines.push(line); line = ''; words.unshift(word); continue; }
+    // One word wider than the day: as much of it as fits, the rest on the next line.
+    var n = word.length - 1;
+    while (n > 1 && !fits(word.slice(0, n))) n--;
+    if (n < 1) { line = word; continue; }
+    lines.push(word.slice(0, n));
+    words.unshift(word.slice(n));
+  }
+  if (line) lines.push(line);
+  if (lines.length > max) {
+    lines = lines.slice(0, max);
+    var last = lines[max - 1];
+    while (last && !fits(last + '…' + mark)) last = last.slice(0, -1);
+    lines[max - 1] = last.trim() + '…';
+  }
+  if (lines.length) lines[lines.length - 1] += mark;
+  return lines;
+}
+
 function darkenPhotoDataUrl(img){
   var canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
@@ -1861,14 +1907,19 @@ async function generatePdf(){
           textStartY -= 9;
         }
       }
-      var evts = events[dateKey] || [];
+      var evts = (events[dateKey] || []).slice(0, 3);
       var ty = textStartY;
-      evts.slice(0,3).forEach(function(ev){
-        var label = ev.name;
-        if (ev.source === 'islamic') { label += ' *'; pageHasIslamic = true; }
+      var spare = Math.floor((textStartY - y - 3) / 8) + 1 - evts.length; // lines left once each event has one
+      evts.forEach(function(ev){
+        var mark = ev.source === 'islamic' ? ' *' : '';
+        if (mark) pageHasIslamic = true;
         var col2 = ev.source === 'manual' ? accentColor : textColor;
-        page.drawText(label.length > 20 ? label.slice(0,19)+'…' : label, { x:x+5, y:ty, size:6, font:fontRegular, color: isBackground ? rgb(1,1,1) : col2 });
-        ty -= 8;
+        var lines = eventLines(ev.name, mark, 1 + Math.min(2, Math.max(0, spare)), cellW - 8, fontRegular, 6);
+        spare -= lines.length - 1;
+        lines.forEach(function(line){
+          page.drawText(line, { x:x+5, y:ty, size:6, font:fontRegular, color: isBackground ? rgb(1,1,1) : col2 });
+          ty -= 8;
+        });
       });
       col++;
       if (col === 7) { col = 0; row++; }

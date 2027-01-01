@@ -397,7 +397,7 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 :root[data-theme="light"] .metadata-box .found{color:#92400e;}
 .note{margin-top:20px;font-size:14px;opacity:0.6;}
 .result{margin-top:20px;}
-.result img{max-width:100%;border-radius:6px;border:1px solid var(--border);}
+.result img{max-width:100%;max-height:240px;border-radius:6px;border:1px solid var(--border);}
 .error{color:#f87171;font-size:14px;margin-top:10px;}
 :root[data-theme="light"] .error{color:#b91c1c;}
 h2{margin-top:50px;font-size:22px;}
@@ -1506,6 +1506,14 @@ removeBtn.addEventListener('click', () => {
     dropResult();
     const run = resultRun;
     resultUrl = URL.createObjectURL(out.blob);
+    const fileName = orisodFileName({ name: currentFile.name, accept: ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif', 'bmp', 'avif', 'heic', 'heif', 'svg', 'tif', 'tiff', 'ico'], action: 'no-exif', ext: out.ext, fallback: 'image' });
+    // The button saves the clean photo straight away. The link below it is for a browser that blocks that download.
+    const save = document.createElement('a');
+    save.href = resultUrl;
+    save.download = fileName;
+    document.body.appendChild(save);
+    save.click();
+    save.remove();
 
     // The photo is decoded first, so that it takes its place together with the link and never pushes it down.
     const preview = document.createElement('img');
@@ -1523,17 +1531,20 @@ removeBtn.addEventListener('click', () => {
 
     const link = document.createElement('a');
     link.href = resultUrl;
-    link.download = orisodFileName({ name: currentFile.name, accept: ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif', 'bmp', 'avif', 'heic', 'heif', 'svg', 'tif', 'tiff', 'ico'], action: 'no-exif', ext: out.ext, fallback: 'image' });
+    link.download = fileName;
     link.className = 'o-btn o-btn-primary';
     link.textContent = 'Download Clean Photo';
     resultEl.appendChild(link);
   }, { error: errorMsg });
 });
 
-// Minimal EXIF parser — reads JPEG APP1 segment for common tags.
+// Minimal EXIF parser: reads common tags from a JPEG's APP1 segment, a PNG's eXIf chunk or a WEBP's EXIF chunk.
 function parseExif(arrayBuffer) {
   const view = new DataView(arrayBuffer);
-  if (view.byteLength < 4 || view.getUint16(0, false) !== 0xFFD8) return null;
+  if (view.byteLength < 12) return null;
+  if (view.getUint32(0, false) === 0x89504E47) return readChunks(view, 8, false, 0x65584966); // PNG, "eXIf"
+  if (view.getUint32(0, false) === 0x52494646 && view.getUint32(8, false) === 0x57454250) return readChunks(view, 12, true, 0x45584946); // RIFF...WEBP, "EXIF"
+  if (view.getUint16(0, false) !== 0xFFD8) return null;
 
   let offset = 2;
   const length = view.byteLength;
@@ -1557,6 +1568,20 @@ function parseExif(arrayBuffer) {
       const segLength = view.getUint16(offset + 2, false);
       offset += 2 + segLength;
     }
+  }
+  return null;
+}
+
+// A PNG chunk is its length, name, data and a checksum; a WEBP one its name, length and data, padded to an even size.
+function readChunks(view, offset, webp, wanted) {
+  while (offset + 8 <= view.byteLength) {
+    const size = view.getUint32(offset + (webp ? 4 : 0), webp);
+    if (view.getUint32(offset + (webp ? 0 : 4), false) === wanted) {
+      const start = offset + 8;
+      // Some programs also put a JPEG's "Exif" and two zeros in front.
+      return readTiff(view, view.getUint32(start, false) === 0x45786966 ? start + 6 : start);
+    }
+    offset += webp ? 8 + size + (size & 1) : 12 + size;
   }
   return null;
 }
