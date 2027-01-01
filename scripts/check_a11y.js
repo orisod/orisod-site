@@ -18,6 +18,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { readFile as fsReadFile } from "node:fs/promises";
+import { crc32 } from "node:zlib";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -181,6 +182,11 @@ const OPEN_STATES = [
   ...["watermark-pdf", "add-stamps", "sign-pdf"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", path.includes("sign-pdf") ? "signed" : "upload result", "upload error",
       ...(path.includes("watermark-pdf") ? ["watermark dragged"] : []), ...(path.includes("sign-pdf") ? ["signature drawn"] : [])].map((open) => ({ path, open }))),
+  // Frame batch 13: the document converters with a file open, with their result and a file refused; HTML to PDF (its
+  // frame stays idle) with its result, a file refused and after Clear.
+  ...["word-to-pdf", "excel-to-pdf", "powerpoint-to-pdf", "pdf-to-word"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["upload loaded", "upload result", "upload error"].map((open) => ({ path, open }))),
+  ...["/html-to-pdf/", "/es/html-to-pdf/"].flatMap((path) => ["html converted", "upload error", "html cleared"].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -211,8 +217,54 @@ function uploadPdf() {
   out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return { name: "check.pdf", mimeType: "application/pdf", buffer: Buffer.from(out, "latin1") };
 }
+// Frame batch 13: a stored ZIP written by hand, for the smallest .docx, .xlsx and .pptx the converters read.
+function zipStore(files) {
+  const local = [], central = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const n = Buffer.from(name), data = Buffer.from(text), head = Buffer.alloc(30), dir = Buffer.alloc(46);
+    head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4); head.writeUInt32LE(crc32(data), 14);
+    head.writeUInt32LE(data.length, 18); head.writeUInt32LE(data.length, 22); head.writeUInt16LE(n.length, 26);
+    dir.writeUInt32LE(0x02014b50, 0); dir.writeUInt16LE(20, 4); dir.writeUInt16LE(20, 6); dir.writeUInt32LE(crc32(data), 16);
+    dir.writeUInt32LE(data.length, 20); dir.writeUInt32LE(data.length, 24); dir.writeUInt16LE(n.length, 28); dir.writeUInt32LE(offset, 42);
+    local.push(head, n, data);
+    central.push(dir, n);
+    offset += 30 + n.length + data.length;
+  }
+  const dirBytes = Buffer.concat(central), end = Buffer.alloc(22), count = Object.keys(files).length;
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(count, 8); end.writeUInt16LE(count, 10);
+  end.writeUInt32LE(dirBytes.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, dirBytes, end]);
+}
+const OOXML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const RELS = (type, target) => OOXML + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+  `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/></Relationships>`;
+const TYPES = (over) => OOXML + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+  '<Default Extension="xml" ContentType="application/xml"/>' + over + "</Types>";
+function uploadOffice(url) {
+  if (url.includes("word-to-pdf")) return { name: "check.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: zipStore({
+    "[Content_Types].xml": TYPES('<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'),
+    "_rels/.rels": RELS("officeDocument", "word/document.xml"),
+    "word/document.xml": OOXML + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Check</w:t></w:r></w:p></w:body></w:document>',
+  }) };
+  if (url.includes("excel-to-pdf")) return { name: "check.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: zipStore({
+    "[Content_Types].xml": TYPES('<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'),
+    "_rels/.rels": RELS("officeDocument", "xl/workbook.xml"),
+    "xl/workbook.xml": OOXML + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Check" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": RELS("worksheet", "worksheets/sheet1.xml"),
+    "xl/worksheets/sheet1.xml": OOXML + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c></row>' +
+      '<row r="2"><c r="A2" t="inlineStr"><is><t>Check</t></is></c></row></sheetData></worksheet>',
+  }) };
+  return { name: "check.pptx", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", buffer: zipStore({
+    "[Content_Types].xml": OOXML + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>',
+    "ppt/slides/slide1.xml": OOXML + '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree>' +
+      "<p:sp><p:txBody><a:p><a:r><a:t>Check</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+  }) };
+}
 async function uploadFile(page) {
-  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer|split-pdf|delete-pdf-pages|rotate-pdf|pdf-page-organizer|crop-pdf-pages|resize-pdf-pages|n-up-pdf|pdf-booklet-maker|compress-pdf|pdf-color-filters|watermark-pdf|add-stamps|sign-pdf/.test(page.url())) return uploadPdf();
+  if (/word-to-pdf|excel-to-pdf|powerpoint-to-pdf/.test(page.url())) return uploadOffice(page.url());
+  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer|split-pdf|delete-pdf-pages|rotate-pdf|pdf-page-organizer|crop-pdf-pages|resize-pdf-pages|n-up-pdf|pdf-booklet-maker|compress-pdf|pdf-color-filters|watermark-pdf|add-stamps|sign-pdf|pdf-to-word/.test(page.url())) return uploadPdf();
   if (page.url().includes("gif-to-jpg-png")) return { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") };
   if (page.url().includes("svg-to-png")) return { name: "check.svg", mimeType: "image/svg+xml", buffer: Buffer.from(UPLOAD_SVG) };
   // Frame batch 4 converters: the type each one takes (AVIF, BMP and HEIC only by name: the scan never converts them).
@@ -239,7 +291,8 @@ const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeB
   "edit-pdf-metadata": "#saveBtn", "repair-pdf": "#repairBtn", "add-page-numbers": "#addNumbersBtn", "pdf-header-footer": "#applyBtn",
   "split-pdf": "#splitAllBtn", "pdf-page-organizer": "#saveBtn", "crop-pdf-pages": "#saveBtn", "resize-pdf-pages": "#saveBtn",
   "n-up-pdf": "#combineBtn", "pdf-booklet-maker": "#createBtn", "compress-pdf": "#compressBtn", "pdf-color-filters": "#applyBtn",
-  "watermark-pdf": "#downloadBtn", "add-stamps": "#downloadBtn" };
+  "watermark-pdf": "#downloadBtn", "add-stamps": "#downloadBtn", "word-to-pdf": "#convertBtn", "excel-to-pdf": "#convertBtn",
+  "powerpoint-to-pdf": "#convertBtn", "pdf-to-word": "#convertBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
@@ -257,7 +310,7 @@ const TOOL_STATES = {
     }
     await page.click(UPLOAD_RUN[slug]);
     await page.locator("#result a[download], #results a[download]").first().waitFor({ timeout: 15000 });
-    return page.url().includes("-to-") && !/gif-to|svg-to|-to-pdf/.test(page.url()) ? "#results a[download]" : "#result a[download]";
+    return page.url().includes("-to-") && !/gif-to|svg-to|-to-pdf|pdf-to-word/.test(page.url()) ? "#results a[download]" : "#result a[download]";
   },
   // Frame batch 9: Flatten PDF works as soon as a PDF with form fields is chosen (one made by the page's own pdf-lib).
   "flatten result": async (page) => {
@@ -324,6 +377,17 @@ const TOOL_STATES = {
       for (let v = -90; v <= 90; v += 10) { s.value = String(v); s.dispatchEvent(new Event("input", { bubbles: true })); }
     });
     return "#previewCanvas";
+  },
+  // Frame batch 13: HTML to PDF's sample converted (its result), and the box emptied by Clear.
+  "html converted": async (page) => {
+    await page.waitForFunction(() => !!document.getElementById("previewFrame").contentDocument.querySelector("h1"), null, { timeout: 10000 });
+    await page.click("#convertBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 30000 });
+    return "#result a[download]";
+  },
+  "html cleared": async (page) => {
+    await page.click("#clearBtn");
+    return "#htmlInput";
   },
   "repair damaged": async (page) => {
     await page.setInputFiles("#fileInput", { name: "damaged.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf at all") });
