@@ -166,6 +166,12 @@ const OPEN_STATES = [
   ...["flatten-pdf", "edit-pdf-metadata", "repair-pdf", "extract-pdf-text", "add-page-numbers", "pdf-header-footer"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", path.includes("flatten-pdf") ? "flatten result" : path.includes("extract-pdf-text") ? "text extracted" : "upload result",
       "upload error", ...(path.includes("repair-pdf") ? ["repair damaged"] : [])].map((open) => ({ path, open }))),
+  // Frame batch 10: the PDF page tools with a PDF open, with their result (Split PDF: the ZIP of every page; Delete PDF
+  // Pages: page 2 of a two-page PDF deleted; Rotate PDF Pages: its done line once the download starts; PDF Page
+  // Organizer: the saved copy) and a file refused.
+  ...["split-pdf", "delete-pdf-pages", "rotate-pdf", "pdf-page-organizer"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["upload loaded", path.includes("delete-pdf-pages") ? "pages deleted" : path.includes("rotate-pdf") ? "pages rotated" : "upload result",
+      "upload error"].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -197,7 +203,7 @@ function uploadPdf() {
   return { name: "check.pdf", mimeType: "application/pdf", buffer: Buffer.from(out, "latin1") };
 }
 async function uploadFile(page) {
-  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer/.test(page.url())) return uploadPdf();
+  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer|split-pdf|delete-pdf-pages|rotate-pdf|pdf-page-organizer/.test(page.url())) return uploadPdf();
   if (page.url().includes("gif-to-jpg-png")) return { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") };
   if (page.url().includes("svg-to-png")) return { name: "check.svg", mimeType: "image/svg+xml", buffer: Buffer.from(UPLOAD_SVG) };
   // Frame batch 4 converters: the type each one takes (AVIF, BMP and HEIC only by name: the scan never converts them).
@@ -221,7 +227,8 @@ const fakeNoWebp = (page) => page.evaluate(() => {
 const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeBtn", "gif-to-jpg-png": "#convertBtn", "svg-to-png": "#convertBtn",
   "png-to-jpg": "#convertBtn", "webp-to-jpg": "#convertBtn", "webp-to-png": "#convertBtn", "png-to-webp": "#convertBtn", "jpg-to-webp": "#convertBtn",
   "exif-remover": "#removeBtn", "jpg-to-pdf": "#convertBtn", "image-to-pdf": "#convertBtn", "pdf-to-jpg": "#convertBtn",
-  "edit-pdf-metadata": "#saveBtn", "repair-pdf": "#repairBtn", "add-page-numbers": "#addNumbersBtn", "pdf-header-footer": "#applyBtn" };
+  "edit-pdf-metadata": "#saveBtn", "repair-pdf": "#repairBtn", "add-page-numbers": "#addNumbersBtn", "pdf-header-footer": "#applyBtn",
+  "split-pdf": "#splitAllBtn", "pdf-page-organizer": "#saveBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
@@ -258,6 +265,28 @@ const TOOL_STATES = {
     await page.click("#extractBtn");
     await page.waitForFunction(() => document.getElementById("textArea").value !== "", null, { timeout: 15000 });
     return "#textArea";
+  },
+  // Frame batch 10: Delete PDF Pages needs a page to keep, so a two-page PDF (made by the page's own pdf-lib) loses page 2.
+  "pages deleted": async (page) => {
+    const b64 = await page.evaluate(async () => {
+      const doc = await PDFLib.PDFDocument.create();
+      doc.addPage([200, 100]);
+      doc.addPage([200, 100]);
+      return doc.saveAsBase64();
+    });
+    await page.setInputFiles("#fileInput", { name: "two.pdf", mimeType: "application/pdf", buffer: Buffer.from(b64, "base64") });
+    await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 15000 });
+    await page.fill("#rangeField", "2");
+    await page.click("#saveBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 15000 });
+    return "#result a[download]";
+  },
+  // Rotate PDF Pages downloads straight away and says how many pages it turned.
+  "pages rotated": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.click("#rotateBtn")]);
+    await page.waitForFunction(() => document.getElementById("progressMsg").textContent !== "", null, { timeout: 15000 });
+    return "#progressMsg";
   },
   "repair damaged": async (page) => {
     await page.setInputFiles("#fileInput", { name: "damaged.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf at all") });
