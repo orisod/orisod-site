@@ -36,6 +36,8 @@ REQUIRED_EXCLUDES = [
     # assets/cards), sync_share.py (the share button, assets/share), sync_verbs.py (the animated verbs, assets/verbs) and
     # sync_frame.py (the page frame's row and script, assets/frame) copy into the pages; no page loads them.
     "assets/nav", "assets/footer", "assets/css/orisod.css", "assets/cards", "assets/share", "assets/verbs", "assets/frame",
+    # sync_format.py copies the image output format helper, its strings and its CSS into the pages.
+    "assets/format",
 ]
 # Files at the site root that belong to the site (besides page folders, which hold an index.html).
 # CNAME is copied by actions/jekyll-build-pages (the deployed artifact may leave it out; it's never required).

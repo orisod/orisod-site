@@ -14,7 +14,7 @@ CHECKER = Path(__file__).resolve().parent / "check_published.py"
 CONFIG = "exclude:\n" + "".join(f"  - {p}\n" for p in [
     "CLAUDE.md", "README.md", "LICENSE", "package.json", "package-lock.json",
     "audit", "scripts", "claude", "assets/js", "assets/icons/README.md", "assets/nav", "assets/footer", "assets/css/orisod.css",
-    "assets/cards", "assets/share", "assets/verbs", "assets/frame"])
+    "assets/cards", "assets/share", "assets/verbs", "assets/frame", "assets/format"])
 TRACKED = {
     "_config.yml": CONFIG,
     "index.html": "<!doctype html><title>Home</title>",
@@ -30,6 +30,7 @@ TRACKED = {
     "assets/share/share-tool.html": "<div>{{title}}</div>\n",
     "assets/verbs/merge.svg": "<svg></svg>\n",
     "assets/frame/tools.json": "{}\n",
+    "assets/format/strings.json": "{}\n",
     "CLAUDE.md": "internal\n",
     "scripts/check.py": "print('x')\n",
     "audit/notes.md": "internal\n",
@@ -86,6 +87,7 @@ def main():
             ("share button template published", lambda s: write(s, "assets/share/share-tool.html", "<div>{{title}}</div>\n"), 1, "published although excluded: assets/share/share-tool.html"),
             ("animated verb source published", lambda s: write(s, "assets/verbs/merge.svg", "<svg></svg>\n"), 1, "published although excluded: assets/verbs/merge.svg"),
             ("page frame source published", lambda s: write(s, "assets/frame/tools.json", "{}\n"), 1, "published although excluded: assets/frame/tools.json"),
+            ("image format source published", lambda s: write(s, "assets/format/strings.json", "{}\n"), 1, "published although excluded: assets/format/strings.json"),
             ("card gears source published", lambda s: write(s, "assets/cards/gears.svg", "<svg></svg>\n"), 1, "published although excluded: assets/cards/gears.svg"),
             ("new file at the root", lambda s: write(s, "NOTES.txt", "x\n"), 1, "unexpected file at the site root: NOTES.txt"),
             ("internal file type in a folder", lambda s: write(s, "tool/plan.md", "x\n"), 1, "internal file type published: tool/plan.md"),
