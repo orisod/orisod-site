@@ -90,7 +90,7 @@
           "name": "¿Puedo elegir dónde aparece el número?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Sí. Elige la parte superior o inferior y alinea el número a la izquierda, al centro o a la derecha. Revisa páginas con tamaños o rotaciones diferentes para comprobar que no tape contenido."
+            "text": "Sí. Elige la parte superior o inferior y alinea el número a la izquierda, al centro o a la derecha. Revisa el PDF descargado, sobre todo las páginas con distintos tamaños o rotaciones, para comprobar que el número no tape el contenido."
           }
         },
         {
@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -889,7 +889,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="addNumbersBtn">Añadir números y descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="addNumbersBtn">Añadir números de página</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -991,7 +991,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="faq-item">
         <div class="q">¿Puedo elegir dónde aparece el número?</div>
-        <div>Sí. Elige la parte superior o inferior y alinea el número a la izquierda, al centro o a la derecha. Revisa páginas con tamaños o rotaciones diferentes para comprobar que no tape contenido.</div>
+        <div>Sí. Elige la parte superior o inferior y alinea el número a la izquierda, al centro o a la derecha. Revisa el PDF descargado, sobre todo las páginas con distintos tamaños o rotaciones, para comprobar que el número no tape el contenido.</div>
       </div>
       <div class="faq-item">
         <div class="q">¿Se envía mi PDF a algún servidor?</div>
@@ -1416,7 +1416,7 @@ addNumbersBtn.addEventListener('click', async () => {
   }
 
   addNumbersBtn.disabled = false;
-  addNumbersBtn.textContent = 'Añadir números y descargar';
+  addNumbersBtn.textContent = 'Añadir números de página';
   if (document.activeElement === document.body) addNumbersBtn.focus();
 });
 </script>

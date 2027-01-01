@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -872,7 +872,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="saveBtn" disabled>Delete Pages & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="saveBtn" disabled>Delete pages</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1462,7 +1462,7 @@ dropzone.addEventListener('drop', (e) => {
 });
 
 // Pages to delete, read by the shared page range helper (the block above). Pages outside the document are
-// dropped with no message, as before, and the helper never loops past the last page, so a huge range is instant.
+// left out here and get their message from outsideText(), and the helper never loops past the last page, so a huge range is instant.
 const RANGE_OPTIONS = { outOfRange: 'clip' };
 
 // Words for the helper's error codes: an item with a dash is a range, anything else a page number.
@@ -1479,11 +1479,21 @@ function parsePageRanges(str, total) {
   return { deleteSet: new Set(r.pages.map((p) => p - 1)), error: errors.length ? rangeErrorText(errors[errors.length - 1]) : '' };
 }
 
+// The message when the last problem is a page the document doesn't have ('' otherwise): the page range helper reads
+// the input again, strict about pages past the end and page 0.
+function outsideText(raw, total) {
+  const errors = orisodParseRanges(raw, total).errors.filter((e) => e.code !== 'empty');
+  const last = errors[errors.length - 1];
+  if (!last || (last.code !== 'out_of_range' && last.code !== 'zero_or_negative')) return '';
+  return total === 1 ? 'This PDF has only one page.' : `This PDF has ${total} pages. Enter page numbers from 1 to ${total}.`;
+}
+
 function updatePreview() {
   if (!totalPages) return;
-  const { deleteSet, error } = parsePageRanges(rangeField.value, totalPages);
+  const { deleteSet, error: unread } = parsePageRanges(rangeField.value, totalPages);
+  const error = outsideText(rangeField.value, totalPages) || unread;
   keepIndices = [];
-  // Nothing is deleted while any item can't be read.
+  // Nothing is deleted while any item can't be read or names a page the PDF doesn't have.
   if (error) {
     rangePreview.textContent = error;
     rangePreview.classList.add('warn');
@@ -1592,7 +1602,7 @@ saveBtn.addEventListener('click', async () => {
   }
 
   saveBtn.disabled = false;
-  saveBtn.textContent = 'Delete Pages & Download';
+  saveBtn.textContent = 'Delete pages';
   if (document.activeElement === document.body) saveBtn.focus();
 });
 </script>

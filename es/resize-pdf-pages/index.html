@@ -74,7 +74,7 @@
           "name": "¿Redimensionar distorsiona mi contenido?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Puede hacerlo. El contenido se escala al ancho y alto seleccionados. Si la relación de aspecto cambia, el texto y las imágenes podrían verse más anchos o más altos. Previsualiza las páginas importantes."
+            "text": "No. El contenido conserva sus proporciones. Si el tamaño original y el nuevo tienen proporciones distintas, el espacio sobrante queda en blanco."
           }
         },
         {
@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -400,7 +400,7 @@ p{font-size:18px;opacity:0.85;max-width:700px;margin:0 auto 25px auto;line-heigh
    the input's label (the dropzone). */
 input[type="file"]{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;opacity:0;}
 label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focus-visible){outline:2px solid var(--accent);outline-offset:2px;}
-.size-readout{margin-top:16px;font-size:14px;opacity:0.75;}
+.size-readout{margin:8px 0 16px 0;font-size:14px;line-height:1.5;opacity:0.75;}
 .resize-fields{margin-top:20px;text-align:left;}
 .field-row{margin-bottom:14px;}
 .field-row label{display:block;font-size:13px;font-weight:bold;margin-bottom:6px;opacity:0.85;}
@@ -913,7 +913,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Redimensionar y descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Redimensionar páginas</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -994,7 +994,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
     <summary>Ayuda y detalles</summary>
     <div class="seo-content o-help-body">
       <h2>Cambia las dimensiones físicas de cada página PDF</h2>
-      <p>Redimensionar cambia las medidas físicas de las páginas PDF, por ejemplo al convertir carta estadounidense en A4. La herramienta escala el contenido al ancho y alto elegidos. Si el destino tiene otra relación de aspecto, esa escala puede modificar las proporciones; revisa si el texto, las imágenes o los márgenes se deformaron antes de imprimir o enviar el archivo. La operación cambia la geometría de página, no la finalidad del documento.</p>
+      <p>Redimensionar cambia las medidas físicas de las páginas PDF, por ejemplo al convertir carta estadounidense en A4. La herramienta adapta cada página al tamaño elegido sin deformarla. Si las proporciones son distintas, el contenido queda centrado y aparecen márgenes en blanco. Las páginas horizontales se mantienen en orientación horizontal. Revisa los márgenes antes de imprimir o enviar el archivo. La operación cambia la geometría de página, no la finalidad del documento.</p>
 
       <h2>Prepara un documento para el papel requerido</h2>
       <ul>
@@ -1007,7 +1007,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <h2>Preguntas frecuentes</h2>
       <div class="faq-item">
         <div class="q">¿Redimensionar distorsiona mi contenido?</div>
-        <div>Puede hacerlo. El contenido se escala al ancho y alto seleccionados. Si la relación de aspecto cambia, el texto y las imágenes podrían verse más anchos o más altos. Previsualiza las páginas importantes.</div>
+        <div>No. El contenido conserva sus proporciones. Si el tamaño original y el nuevo tienen proporciones distintas, el espacio sobrante queda en blanco.</div>
       </div>
       <div class="faq-item">
         <div class="q">¿Esto cambia mucho el tamaño del archivo?</div>
@@ -1269,7 +1269,7 @@ const PRESETS_MM = {
   a4: [210, 297], letter: [215.9, 279.4], legal: [215.9, 355.6], a3: [297, 420], a5: [148, 210]
 };
 const STANDARD_SIZES_MM = [
-  ['A4', 210, 297], ['Letter', 215.9, 279.4], ['Legal', 215.9, 355.6],
+  ['A4', 210, 297], ['Carta', 215.9, 279.4], ['Legal', 215.9, 355.6],
   ['A3', 297, 420], ['A5', 148, 210]
 ];
 
@@ -1520,7 +1520,7 @@ saveBtn.addEventListener('click', async () => {
   }
 
   saveBtn.disabled = false;
-  saveBtn.textContent = 'Redimensionar y descargar';
+  saveBtn.textContent = 'Redimensionar páginas';
   if (document.activeElement === document.body) saveBtn.focus();
 });
 </script>

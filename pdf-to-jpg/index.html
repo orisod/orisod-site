@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -1009,17 +1009,17 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
         <div class="results-grid" id="resultsGrid"></div>
       </div>
       <div class="selection-controls" id="selectionControls" style="display:none;">
-        <button type="button" id="selectAllBtn">Select All</button>
-        <button type="button" id="selectNoneBtn">Select None</button>
+        <button type="button" id="selectAllBtn">Select all</button>
+        <button type="button" id="selectNoneBtn">Select none</button>
         <input type="text" id="rangeInput" placeholder="e.g. 1-3, 5" aria-label="Page range">
-        <button type="button" id="applyRangeBtn">Select Range</button>
+        <button type="button" id="applyRangeBtn">Select range</button>
       </div>
       <div class="download-row">
         <div id="downloadAllWrap" style="display:none;">
-          <button type="button" class="o-btn o-btn-primary" id="downloadAllBtn">Download All (ZIP)</button>
+          <button type="button" class="o-btn o-btn-primary" id="downloadAllBtn">Download all (ZIP)</button>
         </div>
         <div id="downloadSelectedWrap" style="display:none;">
-          <button type="button" class="o-btn o-btn-secondary" id="downloadSelectedBtn">Download Selected</button>
+          <button type="button" class="o-btn o-btn-secondary" id="downloadSelectedBtn">Download selected</button>
         </div>
       </div>
     </div>
@@ -1765,7 +1765,7 @@ function rangeErrorText(error) {
 }
 
 // The pages to tick, read by the shared page range helper (the block above), and the message for the last
-// problem ('' when there is none). As before, pages past lastPage are dropped with no message (each item the
+// problem ('' when there is none). Pages past lastPage are left out here and get their message from outsideText() (each item the
 // helper refuses as out of range is read again, cut to the document), while page 0 is still an error.
 function parseSelection(raw, lastPage) {
   const r = orisodParseRanges(raw, lastPage);
@@ -1776,6 +1776,15 @@ function parseSelection(raw, lastPage) {
   return { pages, error: errors.length ? rangeErrorText(errors[errors.length - 1]) : '' };
 }
 
+// The message when the last problem is a page the document doesn't have ('' otherwise): the page range helper reads
+// the input again, strict about pages past the end and page 0.
+function outsideText(raw, total) {
+  const errors = orisodParseRanges(raw, total).errors.filter((e) => e.code !== 'empty');
+  const last = errors[errors.length - 1];
+  if (!last || (last.code !== 'out_of_range' && last.code !== 'zero_or_negative')) return '';
+  return total === 1 ? 'This PDF has only one page.' : `This PDF has ${total} pages. Enter page numbers from 1 to ${total}.`;
+}
+
 applyRangeBtn.addEventListener('click', () => {
   const raw = rangeInput.value.trim();
   errorMsg.textContent = '';
@@ -1783,7 +1792,7 @@ applyRangeBtn.addEventListener('click', () => {
   // The last converted page: no checkbox exists past it, so the selection stops there.
   const lastPage = convertedImages.reduce((max, img) => Math.max(max, img.page), 0);
   const { pages: pagesToSelect, error } = parseSelection(raw, lastPage);
-  errorMsg.textContent = error;
+  errorMsg.textContent = outsideText(raw, lastPage) || error;
 
   convertedImages.forEach(img => {
     if (img.checkbox) img.checkbox.checked = pagesToSelect.has(img.page);

@@ -370,6 +370,12 @@ const TOOL_STATES = {
       await page.click("#rotateRightBtn");
       return "#previewImg[src]";
     }
+    if (slug === "pdf-editor") { // it saves only once something was added
+      await page.waitForFunction(() => !document.getElementById("editorWorkspace").hidden, null, { timeout: 15000 });
+      await page.locator(".editor-page-wrap").first().click({ position: { x: 60, y: 60 } });
+      await page.locator(".textbox-input").fill("Note");
+      await page.locator(".textbox-input").blur();
+    }
     await page.click(UPLOAD_RUN[slug]);
     await page.locator("#result a[download], #results a[download]").first().waitFor({ timeout: 15000 });
     return page.url().includes("-to-") && !/gif-to|svg-to|-to-pdf|pdf-to-word/.test(page.url()) ? "#results a[download]" : "#result a[download]";

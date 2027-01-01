@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -400,18 +400,18 @@ p{font-size:18px;opacity:0.85;max-width:700px;margin:0 auto 25px auto;line-heigh
    the input's label (the dropzone). */
 input[type="file"]{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;opacity:0;}
 label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focus-visible){outline:2px solid var(--accent);outline-offset:2px;}
-.page-info{margin-top:16px;font-size:14px;opacity:0.75;}
+.page-info{margin:8px 0 16px 0;font-size:14px;line-height:1.5;opacity:0.75;}
 .rotate-options{margin-top:20px;text-align:left;}
 .option-card{color:var(--text);background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:18px;margin-bottom:14px;}
-.option-card h3{margin:0 0 8px 0;font-size:15px;}
+.option-card h3{margin:0 0 12px 0;font-size:15px;}
 .options-title{margin:0 0 14px 0;font-size:15px;}
 .option-card p{margin:0 0 12px 0;font-size:13px;opacity:0.7;text-align:left;}
 .option-card .range-error{margin-top:6px;}
 .option-card .range-hint{margin:8px 0 0 0;}
 .option-card input[type="text"]{
-  padding:10px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);color:var(--text);font-size:14px;width:160px;font-family:inherit;
+  padding:10px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);color:var(--text);font-size:14px;width:100%;max-width:320px;font-family:inherit;
 }
-.angle-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;}
+.angle-row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:12px;}
 .angle-btn{padding:8px 14px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);color:var(--text);cursor:pointer;font-size:13px;}
 .angle-btn.active{background:var(--accent);border-color:var(--accent);color:white;}
 .angle-btn:hover{filter:brightness(1.08);}

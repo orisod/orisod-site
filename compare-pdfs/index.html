@@ -167,7 +167,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -907,7 +907,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           <div class="diff-lines" id="diffLines"></div>
         </div>
         <div class="output-actions">
-          <button type="button" class="o-btn o-btn-secondary" id="downloadDiffBtn">⬇️ Download Diff (.txt)</button>
+          <button type="button" class="o-btn o-btn-secondary" id="downloadDiffBtn">⬇️ Download diff (.txt)</button>
         </div>
       </div>
     </div>
@@ -1357,7 +1357,8 @@ function isPageMarker(text) {
 }
 
 function computeDiff(linesA, linesB, ignoreWs) {
-  const norm = (l) => (ignoreWs ? l.trim().replace(/\s+/g, ' ') : l);
+  // Runs of spaces are already one space here (extractLines), so ignoring them means comparing with none at all.
+  const norm = (l) => (ignoreWs && !isPageMarker(l) ? l.replace(/\s+/g, '') : l);
   const a = linesA.map(norm);
   const b = linesB.map(norm);
   const n = a.length, m = b.length;

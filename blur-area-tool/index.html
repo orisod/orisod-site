@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -894,8 +894,8 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
             <input type="range" id="intensitySlider" min="4" max="30" value="12">
           </div>
           <div class="action-row" id="actionRow">
-            <button type="button" class="action-btn" id="undoBtn">Undo Last Selection</button>
-            <button type="button" class="action-btn" id="clearBtn">Clear All</button>
+            <button type="button" class="action-btn" id="undoBtn">Undo last selection</button>
+            <button type="button" class="action-btn" id="clearBtn">Clear all</button>
           </div>
           <div class="region-count" id="regionCount"></div>
           <div class="format-pick">
@@ -910,7 +910,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           <div class="format-note" id="formatNote" role="status"></div>
           <div class="action-row">
             <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-            <button type="button" class="o-btn o-btn-primary" id="applyBtn">Apply Blur &amp; Download</button>
+            <button type="button" class="o-btn o-btn-primary" id="applyBtn">Apply blur and download</button>
           </div>
           <p class="save-status" id="saveStatus" role="status"></p>
           <div class="error" id="blurError" role="alert"></div>

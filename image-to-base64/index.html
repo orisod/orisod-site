@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -372,6 +372,16 @@ body{margin:0;font-family:var(--o-font-sans);background-color:var(--bg);backgrou
 .container{max-width:800px;margin:0 auto;}
 h1{font-size:44px;margin-bottom:10px;}
 p{font-size:18px;opacity:0.85;max-width:700px;margin:0 auto 25px auto;line-height:1.6;}
+.icon-box{flex:none;width:42px;height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:19px;border:2px solid transparent;}
+.icon-box.cat-image{background:rgba(37,99,235,var(--icon-alpha));border-color:#2563eb;color:#2563eb;}
+.icon-box.cat-pdf{background:rgba(245,158,11,var(--icon-alpha));border-color:#f59e0b;color:#f59e0b;}
+.icon-box.cat-utility{background:rgba(139,92,246,var(--icon-alpha));border-color:#8b5cf6;color:#8b5cf6;}
+.icon-box svg{width:22px;height:22px;display:block;}
+.tool-hero{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:4px;}
+.tool-hero .icon-box{width:52px;height:52px;}
+.tool-hero .icon-box svg{width:28px;height:28px;}
+.tool-hero h1{margin:0;font-size:32px;}
+@media (max-width:600px){.tool-hero{flex-direction:column;gap:8px;}}
 .tabs{display:flex;justify-content:center;gap:10px;margin-top:20px;}
 .tab-btn{padding:10px 20px;border-radius:8px;border:1px solid var(--border);background:var(--card-bg);color:var(--text);cursor:pointer;font-size:14px;transition:0.2s;}
 .tab-btn.active{background:var(--accent);border-color:var(--accent);color:white;}
@@ -844,14 +854,17 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <li><span aria-current="page">Image to Base64 Converter</span></li>
     </ol>
   </nav>
-  <h1>Image to Base64 Converter</h1>
+  <div class="tool-hero">
+    <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3c-2.5 0-3 1.5-3 4v2c0 1.5-.5 3-2.5 3 2 0 2.5 1.5 2.5 3v2c0 2.5.5 4 3 4"/><path d="M15 3c2.5 0 3 1.5 3 4v2c0 1.5.5 3 2.5 3-2 0-2.5 1.5-2.5 3v2c0 2.5-.5 4-3 4"/></svg></div>
+    <h1>Image to Base64 Converter</h1>
+  </div>
   <p>Convert an image into a Base64 data URI for embedding in HTML/CSS, or decode a Base64 string back into an image. Everything runs locally in your browser.</p>
 
   <div class="o-frame-top" id="toolFrame" data-state="idle"><div class="o-frame-body">
   <div class="tool">
     <div class="tabs">
       <button type="button" class="tab-btn active" id="encodeTab" aria-pressed="true">Image → Base64</button>
-      <button type="button" class="tab-btn" id="decodeTab" aria-pressed="false">Base64 → Image</button>
+      <button type="button" class="tab-btn" id="decodeTab" aria-pressed="false">Base64 → image</button>
     </div>
     <div id="encodePanel">
       <label class="dropzone o-when-idle" id="dropzone" for="fileInput">
@@ -864,7 +877,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
         <textarea id="base64Output" readonly placeholder="Your Base64 output will appear here..." aria-label="Base64 output"></textarea>
         <div class="action-row">
           <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-          <button type="button" class="o-btn o-btn-primary" id="copyBtn">Copy to Clipboard</button>
+          <button type="button" class="o-btn o-btn-primary" id="copyBtn">Copy to clipboard</button>
         </div>
         <div class="copied-msg" id="copiedMsg">Copied to clipboard!</div>
       </div>
@@ -876,7 +889,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <textarea id="base64Input" placeholder="Paste a Base64 string here (with or without the data:image/...;base64, prefix)..." aria-label="Base64 input"></textarea>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-secondary" id="clearBtn"><svg class="o-icon" data-lucide="trash-2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Clear</button>
-        <button type="button" class="o-btn o-btn-primary" id="decodeBtn">Decode to Image</button>
+        <button type="button" class="o-btn o-btn-primary" id="decodeBtn">Decode to image</button>
       </div>
       <div class="error" id="decodeError" role="alert"></div>
       <div class="result" id="decodeResult"></div>
@@ -1322,7 +1335,7 @@ decodeBtn.addEventListener('click', () => {
     link.href = dataUrl;
     link.download = orisodFileName({ fallback: 'decoded-image', ext: decodedImageExt(dataUrl) });
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Image';
+    link.textContent = 'Download image';
     decodeResult.appendChild(link);
   };
   img.onerror = () => {

@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -386,13 +386,15 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 .format-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 .note{margin-top:20px;font-size:14px;opacity:0.6;}
 .results{margin-top:25px;text-align:left;}
-.result-item{color:var(--text);display:flex;align-items:center;gap:12px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;margin-bottom:10px;font-size:14px;}
-.result-item .result-thumb-sm{flex:none;width:48px;height:48px;object-fit:cover;border-radius:6px;border:1px solid var(--border);background:var(--card-bg);}
-.result-item .result-item-body{flex:1 1 auto;min-width:0;}
-.result-item .result-item-name{font-weight:bold;word-break:break-all;}
-.result-item a{color:#60a5fa;text-decoration:none;font-weight:bold;flex:none;}
-:root[data-theme="light"] .result-item a{color:var(--accent);}
-.result-item a:hover{text-decoration:underline;}
+.result-card{color:var(--text);display:flex;align-items:center;gap:16px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin-top:14px;text-align:left;}
+.result-card .result-thumb{flex:none;width:88px;height:88px;object-fit:cover;border-radius:8px;border:1px solid var(--border);background:var(--card-bg);}
+.result-card .result-body{flex:1 1 auto;min-width:0;}
+.result-card .result-filename{font-size:14px;font-weight:bold;margin-bottom:4px;word-break:break-all;}
+.result-stat{font-size:15px;opacity:0.9;}
+@media (max-width:480px){
+  .result-card{flex-direction:column;align-items:flex-start;}
+  .result-card .result-thumb{width:100%;height:140px;}
+}
 .download-all{margin-top:15px;}
 .error{color:#f87171;font-size:14px;margin-top:10px;}
 :root[data-theme="light"] .error{color:#b91c1c;}
@@ -1323,23 +1325,24 @@ function addResultRow(name, blob) {
   const url = URL.createObjectURL(blob);
   convertedBlobs[convertedBlobs.length - 1].url = url;
   const sizeKb = (blob.size / 1024).toFixed(1);
-  const row = document.createElement('div');
-  row.className = 'result-item';
-  row.innerHTML = `
-    <img class="result-thumb-sm" src="${url}" alt="">
-    <div class="result-item-body">
-      <div class="result-item-name"></div>
-      <div>${sizeKb} KB</div>
+  const card = document.createElement('div');
+  card.className = 'result-card';
+  card.innerHTML = `
+    <img class="result-thumb" src="${url}" alt="">
+    <div class="result-body">
+      <div class="result-filename"></div>
+      <div class="result-stat">${sizeKb} KB</div>
     </div>
   `;
-  row.querySelector('.result-thumb-sm').alt = name;
-  row.querySelector('.result-item-name').textContent = name;
+  card.querySelector('.result-thumb').alt = name;
+  card.querySelector('.result-filename').textContent = name;
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
+  link.className = 'o-btn o-btn-secondary';
   link.textContent = 'Descargar';
-  row.appendChild(link);
-  results.appendChild(row);
+  card.querySelector('.result-body').appendChild(link);
+  results.appendChild(card);
 }
 
 downloadAllBtn.addEventListener('click', () => {

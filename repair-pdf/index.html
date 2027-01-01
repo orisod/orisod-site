@@ -167,7 +167,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -862,7 +862,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <div class="diagnosis" id="diagnosis"></div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="repairBtn" hidden>Repair & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="repairBtn" hidden>Repair PDF</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1225,6 +1225,25 @@ function showDiagnosis(state, html) {
   diagnosisEl.style.display = 'block';
 }
 
+// How many pages can be read: a file can be parsed and still have none.
+function pagesIn(pdf) {
+  try { return pdf.getPageCount(); } catch (err) { return 0; }
+}
+// pdf-lib's own EncryptedPDFError can't be told by instanceof in this build, so its message is.
+function isLocked(err) {
+  return /is encrypted/.test(err.message);
+}
+function showLocked() {
+  diagnosisState = 'encrypted';
+  showDiagnosis('encrypted', '<strong>This PDF is password-protected.</strong> Remove the password with a program that can open it, then try again.');
+  opened();
+}
+function showNothingLeft() {
+  diagnosisState = 'unrepairable';
+  showDiagnosis('unrepairable', '<strong>No pages could be recovered from this file.</strong>');
+  opened();
+}
+
 async function handleFile(file) {
   clearFile();
   errorMsg.textContent = '';
@@ -1238,13 +1257,14 @@ async function handleFile(file) {
   selectedFile = file;
   fileStatus.textContent = `${file.name} loaded`;
 
-  const { PDFDocument, EncryptedPDFError } = PDFLib;
+  const { PDFDocument } = PDFLib;
   const arrayBuffer = await file.arrayBuffer();
   if (mine !== run) return;
 
   try {
-    await PDFDocument.load(arrayBuffer.slice(0), { throwOnInvalidObject: true });
+    const pdf = await PDFDocument.load(arrayBuffer.slice(0), { throwOnInvalidObject: true });
     if (mine !== run) return;
+    if (!pagesIn(pdf)) { showNothingLeft(); return; }
     diagnosisState = 'clean';
     showDiagnosis('clean', '<strong>No structural problems detected.</strong> This PDF already parses without any invalid or unreadable objects. Repair isn\'t necessary, but you can still re-save it below if you\'re troubleshooting a display issue in a specific viewer.');
     repairBtn.textContent = 'Repair Anyway & Download';
@@ -1254,26 +1274,22 @@ async function handleFile(file) {
     return;
   } catch (strictErr) {
     if (mine !== run) return;
-    if (strictErr instanceof EncryptedPDFError) {
-      diagnosisState = 'encrypted';
-      showDiagnosis('encrypted', '<strong>This PDF is password-protected.</strong> Repair works on structural corruption, not encryption, and can\'t run on a file it can\'t open in the first place. This isn\'t something an automatic repair can fix.');
-      opened();
-      return;
-    }
+    if (isLocked(strictErr)) { showLocked(); return; }
   }
 
   try {
-    await PDFDocument.load(arrayBuffer.slice(0));
+    const pdf = await PDFDocument.load(arrayBuffer.slice(0));
     if (mine !== run) return;
+    if (!pagesIn(pdf)) { showNothingLeft(); return; }
     diagnosisState = 'repairable';
     showDiagnosis('repairable', '<strong>Structural problems detected.</strong> Part of this PDF couldn\'t be read normally, but enough of it parsed successfully that a repair attempt is worth trying. Repair will rebuild the file\'s structure from what can be recovered. Any specific page content that was itself damaged, rather than just the file\'s structure, may still be missing afterward.');
-    repairBtn.textContent = 'Repair & Download';
+    repairBtn.textContent = 'Repair PDF';
     repairBtn.className = 'o-btn o-btn-primary';
     repairBtn.hidden = false;
   } catch (lenientErr) {
     if (mine !== run) return;
-    diagnosisState = 'unrepairable';
-    showDiagnosis('unrepairable', '<strong>This file is too damaged to repair automatically.</strong> Even the most permissive parsing couldn\'t make sense of it. It may not be a valid PDF at all, or the damage may be too severe for this kind of automatic fix.');
+    if (isLocked(lenientErr)) showLocked(); else showNothingLeft();
+    return;
   }
   opened();
 }
@@ -1331,7 +1347,7 @@ repairBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Repaired PDF';
+    link.textContent = 'Download repaired PDF';
     resultEl.appendChild(link);
 
     if (diagnosisState === 'repairable') {
@@ -1342,7 +1358,7 @@ repairBtn.addEventListener('click', async () => {
     }
   } catch (err) {
     if (mine !== run) return;
-    errorMsg.textContent = err.message || 'Could not repair this PDF.';
+    errorMsg.textContent = 'Could not repair this PDF.';
   }
 
   repairBtn.disabled = false;

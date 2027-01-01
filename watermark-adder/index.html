@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -386,6 +386,9 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
   flex:1;min-width:180px;padding:10px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);color:var(--text);font-size:14px;
 }
 input[type="range"]{width:160px;}
+/* A slider, its number and its unit never split between two lines. */
+.range-unit{display:inline-flex;align-items:center;gap:10px;min-width:0;max-width:100%;white-space:nowrap;}
+.range-unit input[type="range"]{flex:0 1 160px;min-width:0;}
 input[type="color"]{padding:2px;width:44px;height:32px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);}
 .mode-row{display:flex;gap:8px;justify-content:center;margin-bottom:14px;}
 .mode-btn{padding:8px 16px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);color:var(--text);cursor:pointer;font-size:13px;}
@@ -896,8 +899,8 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
               <input type="text" id="textInput" value="© Your Name" placeholder="Watermark text">
             </div>
             <div class="mode-row">
-              <button type="button" class="mode-btn active" data-mode="single" aria-pressed="true">Single Position</button>
-              <button type="button" class="mode-btn" data-mode="tiled" aria-pressed="false">Repeated (Tiled)</button>
+              <button type="button" class="mode-btn active" data-mode="single" aria-pressed="true">Single position</button>
+              <button type="button" class="mode-btn" data-mode="tiled" aria-pressed="false">Repeated (tiled)</button>
             </div>
             <div class="opt-row" id="positionRow">
               <label>Position:</label>
@@ -915,11 +918,11 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
             </div>
             <div class="opt-row">
               <label for="sizeSlider">Font size:</label>
-              <input type="range" id="sizeSlider" min="12" max="120" value="36"><span id="sizeValue">36</span>px
+              <span class="range-unit"><input type="range" id="sizeSlider" min="12" max="120" value="36"><span><span id="sizeValue">36</span>px</span></span>
             </div>
             <div class="opt-row">
               <label for="opacitySlider">Opacity:</label>
-              <input type="range" id="opacitySlider" min="5" max="100" value="40"><span id="opacityValue">40</span>%
+              <span class="range-unit"><input type="range" id="opacitySlider" min="5" max="100" value="40"><span><span id="opacityValue">40</span>%</span></span>
             </div>
             <div class="opt-row">
               <label for="colorInput">Color:</label>
@@ -938,7 +941,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           <div class="format-note" id="formatNote" role="status"></div>
           <div class="action-row">
             <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-            <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Download Image</button>
+            <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Download image</button>
           </div>
           <p class="save-status" id="saveStatus" role="status"></p>
         </div>
@@ -1553,6 +1556,10 @@ document.querySelectorAll('.pos-btn').forEach(btn => {
   });
 });
 
+// Text sizes are set for a picture 1000 px on its longer side and grow or shrink with it, so the same setting looks the
+// same on a small and a large one.
+const sizeScale = () => Math.max(img.naturalWidth, img.naturalHeight) / 1000;
+
 function buildOutputCanvas() {
   const canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth;
@@ -1561,7 +1568,7 @@ function buildOutputCanvas() {
   ctx.drawImage(img, 0, 0);
 
   const text = textInput.value || '';
-  const fontSize = parseInt(sizeSlider.value, 10);
+  const fontSize = Math.max(1, sizeSlider.value * sizeScale());
   const opacity = parseInt(opacitySlider.value, 10) / 100;
   const color = colorInput.value;
 

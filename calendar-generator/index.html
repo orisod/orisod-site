@@ -71,10 +71,10 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "Why do Islamic dates have a disclaimer but Jewish and Hindu dates don't?",
+          "name": "Why can some religious dates vary by location?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "The Islamic (Hijri) calendar traditionally depends on local moon sighting, so different countries and communities can announce the same date up to a day apart, and any calculated date is a well-informed approximation. The modern Hebrew calendar uses fixed mathematical rules, so its dates can be calculated consistently in advance. The system developed over centuries and reached its present form during the early medieval period."
+            "text": "The Islamic (Hijri) calendar traditionally depends on local moon sighting, so different countries and communities can announce the same date up to a day apart, and any calculated date is a well-informed approximation. The modern Hebrew calendar uses fixed mathematical rules, so its dates can be calculated consistently in advance. The system developed over centuries and reached its present form during the early medieval period. Hindu festival dates can vary by location because calendar rules take local times into account. Check a calendar for your area."
           }
         },
         {
@@ -240,7 +240,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -380,7 +380,7 @@ main{padding:40px 20px 60px 20px;}
 .tool-hero{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:4px;}
 .tool-hero .icon-box{width:52px;height:52px;}
 .tool-hero .icon-box svg{width:28px;height:28px;}
-.tool-hero h1{margin:0;font-size:32px;}
+.tool-hero h1{margin:0;font-size:32px;text-align:center;}
 @media (max-width:600px){.tool-hero{flex-direction:column;gap:8px;}}
 .tool-sub{font-size:16px;max-width:640px;margin:0 auto 24px auto;opacity:.85;line-height:1.6;}
 .container{max-width:1100px;margin:0 auto;text-align:left;}
@@ -419,7 +419,7 @@ select, input[type="text"], input[type="date"], input[type="number"]{
 
 .manual-list{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
 .manual-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:13px;}
-.manual-item button{padding:3px 8px;font-size:12px;background:none;border:1px solid var(--dropzone-border);color:var(--muted-text);border-radius:5px;cursor:pointer;}
+.manual-item button{flex:none;min-height:32px;padding:6px 12px;font-size:12px;background:none;border:1px solid var(--dropzone-border);color:var(--muted-text);border-radius:5px;cursor:pointer;}
 .add-row{display:flex;gap:8px;margin-top:10px;}
 .add-row input{flex:1;}
 .add-row button{flex:none;}
@@ -433,23 +433,24 @@ select, input[type="text"], input[type="date"], input[type="number"]{
 .photo-cell .photo-slot:focus-visible, .photo-cell .remove-x:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 .photo-slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
 .photo-slot .month-label{position:absolute;top:2px;left:4px;font-size:9px;font-weight:bold;background:rgba(0,0,0,.55);color:#fff;padding:1px 4px;border-radius:3px;z-index:2;}
-.photo-cell .remove-x{position:absolute;top:0;right:0;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:50%;background:radial-gradient(circle, rgba(0,0,0,.6) 8px, transparent 8.5px);color:#fff;font-size:10px;line-height:24px;text-align:center;z-index:3;cursor:pointer;display:block;}
+.photo-cell .remove-x{position:absolute;top:0;right:0;width:32px;height:32px;margin:0;padding:0;border:0;border-radius:50%;background:radial-gradient(circle, rgba(0,0,0,.6) 8px, transparent 8.5px);color:#fff;font-size:10px;line-height:32px;text-align:center;z-index:3;cursor:pointer;display:block;}
 .photo-cell .remove-x:hover{filter:none;}
 .layout-pick{display:flex;gap:8px;margin-top:10px;}
 .layout-pick button{flex:1;padding:9px 6px;font-size:12.5px;background:var(--bg);border:1px solid var(--dropzone-border);color:var(--text);border-radius:6px;cursor:pointer;}
 .layout-pick button.active{background:var(--accent);border-color:var(--accent);color:#fff;}
 
 .preview-wrap{display:flex;justify-content:center;}
-.month-preview{width:100%;max-width:480px;background:#ffffff;color:#111827;border-radius:8px;padding:16px;border:1px solid var(--border);}
+.month-preview{width:100%;max-width:480px;background:#ffffff;color:#111827;border-radius:8px;padding:16px 6px;border:1px solid var(--border);}
 .month-preview .mp-header{text-align:center;font-weight:bold;font-size:16px;margin-bottom:2px;}
 .month-preview .mp-header-hebrew{text-align:center;font-size:11.5px;color:#6b7280;margin-bottom:10px;}
-.month-preview .mp-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;}
+.month-preview .mp-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;}
 .month-preview .mp-dow{font-size:10px;font-weight:bold;text-align:center;color:#6b7280;padding-bottom:4px;}
-.month-preview .mp-cell{min-height:52px;border:1px solid #e5e7eb;border-radius:4px;padding:3px;font-size:9px;text-align:left;overflow:hidden;}
+.month-preview .mp-cell{min-height:52px;border:1px solid #e5e7eb;border-radius:4px;padding:3px 1px;font-size:9px;text-align:left;overflow:hidden;}
 .month-preview .mp-cell.jewish-mode{min-height:70px;}
 .month-preview .mp-cell .num{font-weight:bold;font-size:11px;}
 .month-preview .mp-cell .heb-date{display:block;font-size:7.5px;color:#4b5563;line-height:1.1;margin-top:-1px;}
-.month-preview .mp-cell .evt{display:block;color:#1d4ed8;line-height:1.2;margin-top:1px;}
+.month-preview .mp-cell .evt{display:block;color:#1d4ed8;font-family:Arial, Helvetica, sans-serif;line-height:1.2;margin-top:1px;overflow-wrap:anywhere;}
+@media (max-width:600px){.preview-wrap{margin:0 -14px;}.month-preview{padding:12px 2px;}.month-preview .mp-grid{gap:1px;}.month-preview .mp-cell{padding:2px 0;}}
 .month-preview .mp-cell.empty{background:#f9fafb;border-color:transparent;}
 /* Jewish-calendar day shading -- light-theme values only; the printable
    calendar surface is always a white/light background regardless of the
@@ -1002,7 +1003,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           </div>
         </div>
         <div class="panel" style="text-align:center;">
-          <button type="button" class="o-btn o-btn-primary" id="downloadBtn" style="width:100%;">⬇ Download 12-Month PDF Calendar</button>
+          <button type="button" class="o-btn o-btn-primary" id="downloadBtn" style="width:100%;">Download 12-month PDF calendar</button>
           <div class="error" id="genError" role="alert"></div>
           <div class="progress" id="genProgress"></div>
           <div class="trust-strip"><svg class="o-icon" data-lucide="lock" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Processed on your device · No upload · No account · No watermark</span></div>
@@ -1095,8 +1096,8 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
 
       <h2>Frequently asked questions</h2>
       <div class="faq-item">
-        <div class="q">Why do Islamic dates have a disclaimer but Jewish and Hindu dates don't?</div>
-        <div>The Islamic (Hijri) calendar traditionally depends on local moon sighting, so different countries and communities can announce the same date up to a day apart, and any calculated date is a well-informed approximation. The modern Hebrew calendar uses fixed mathematical rules, so its dates can be calculated consistently in advance. The system developed over centuries and reached its present form during the early medieval period.</div>
+        <div class="q">Why can some religious dates vary by location?</div>
+        <div>The Islamic (Hijri) calendar traditionally depends on local moon sighting, so different countries and communities can announce the same date up to a day apart, and any calculated date is a well-informed approximation. The modern Hebrew calendar uses fixed mathematical rules, so its dates can be calculated consistently in advance. The system developed over centuries and reached its present form during the early medieval period. Hindu festival dates can vary by location because calendar rules take local times into account. Check a calendar for your area.</div>
       </div>
       <div class="faq-item">
         <div class="q">Can I generate more than one year in a single PDF?</div>
@@ -1434,6 +1435,7 @@ manualAddBtn.addEventListener('click', function(){
 /* ===================== PHOTOS ===================== */
 var MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var pendingPhotoSlot = null;
+var PHOTO_MESSAGE = 'This photo couldn\'t be read. Try a JPG, PNG or WEBP file.';
 
 // focusIndex: after a keyboard add/remove the grid is rebuilt, so focus
 // returns to that month's slot.
@@ -1479,9 +1481,14 @@ photoInput.addEventListener('change', function(){
   if (pendingPhotoSlot === null || !photoInput.files.length) return;
   var slot = pendingPhotoSlot; pendingPhotoSlot = null;
   var file = photoInput.files[0];
+  // Not a photo, or one the browser can't read: the month keeps what it had.
+  var refused = function(){ genError.textContent = PHOTO_MESSAGE; };
+  genError.textContent = '';
   var reader = new FileReader();
+  reader.onerror = refused;
   reader.onload = function(e){
     var img = new Image();
+    img.onerror = refused;
     img.onload = function(){
       state.photos[slot] = { dataUrl: e.target.result, img: img };
       renderPhotoGrid(slot);
@@ -1630,11 +1637,50 @@ function renderPreview(){
     grid.appendChild(cell);
   }
   monthPreview.appendChild(grid);
+  fitPreviewNames();
 }
+// A word wider than its day makes that name smaller, down to 6 px; under that, the word breaks. Nothing is cut.
+function fitPreviewNames(){
+  monthPreview.querySelectorAll('.evt').forEach(function(e){
+    e.style.overflowWrap = 'normal';
+    e.style.fontSize = '';
+    var room = e.clientWidth, needs = e.scrollWidth;
+    if (room && needs > room) e.style.fontSize = Math.max(6, Math.floor(parseFloat(getComputedStyle(e).fontSize) * (room - 1) / needs * 10) / 10) + 'px';
+    e.style.overflowWrap = '';
+  });
+}
+window.addEventListener('resize', fitPreviewNames);
 prevMonthBtn.addEventListener('click', function(){ state.previewMonth = (state.previewMonth + 11) % 12; renderPreview(); });
 nextMonthBtn.addEventListener('click', function(){ state.previewMonth = (state.previewMonth + 1) % 12; renderPreview(); });
 
 /* ===================== PDF GENERATION ===================== */
+// An event's name in at most `max` lines of the given width. What doesn't fit ends in "…"; the mark of an approximate
+// date always stays, after the last word.
+function eventLines(name, mark, max, width, font, size){
+  var fits = function(s){ return font.widthOfTextAtSize(s, size) <= width; };
+  var lines = [], line = '', words = name.trim().split(/\s+/);
+  while (words.length) {
+    var word = words.shift(), longer = line ? line + ' ' + word : word;
+    if (fits(words.length ? longer : longer + mark)) { line = longer; continue; }
+    if (line) { lines.push(line); line = ''; words.unshift(word); continue; }
+    // One word wider than the day: as much of it as fits, the rest on the next line.
+    var n = word.length - 1;
+    while (n > 1 && !fits(word.slice(0, n))) n--;
+    if (n < 1) { line = word; continue; }
+    lines.push(word.slice(0, n));
+    words.unshift(word.slice(n));
+  }
+  if (line) lines.push(line);
+  if (lines.length > max) {
+    lines = lines.slice(0, max);
+    var last = lines[max - 1];
+    while (last && !fits(last + '…' + mark)) last = last.slice(0, -1);
+    lines[max - 1] = last.trim() + '…';
+  }
+  if (lines.length) lines[lines.length - 1] += mark;
+  return lines;
+}
+
 function darkenPhotoDataUrl(img){
   var canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
@@ -1861,14 +1907,19 @@ async function generatePdf(){
           textStartY -= 9;
         }
       }
-      var evts = events[dateKey] || [];
+      var evts = (events[dateKey] || []).slice(0, 3);
       var ty = textStartY;
-      evts.slice(0,3).forEach(function(ev){
-        var label = ev.name;
-        if (ev.source === 'islamic') { label += ' *'; pageHasIslamic = true; }
+      var spare = Math.floor((textStartY - y - 3) / 8) + 1 - evts.length; // lines left once each event has one
+      evts.forEach(function(ev){
+        var mark = ev.source === 'islamic' ? ' *' : '';
+        if (mark) pageHasIslamic = true;
         var col2 = ev.source === 'manual' ? accentColor : textColor;
-        page.drawText(label.length > 20 ? label.slice(0,19)+'…' : label, { x:x+5, y:ty, size:6, font:fontRegular, color: isBackground ? rgb(1,1,1) : col2 });
-        ty -= 8;
+        var lines = eventLines(ev.name, mark, 1 + Math.min(2, Math.max(0, spare)), cellW - 8, fontRegular, 6);
+        spare -= lines.length - 1;
+        lines.forEach(function(line){
+          page.drawText(line, { x:x+5, y:ty, size:6, font:fontRegular, color: isBackground ? rgb(1,1,1) : col2 });
+          ty -= 8;
+        });
       });
       col++;
       if (col === 7) { col = 0; row++; }

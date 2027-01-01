@@ -159,7 +159,7 @@ main{padding:40px 20px 60px 20px;}
 .tool-hero{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:4px;}
 .tool-hero .icon-box{width:52px;height:52px;}
 .tool-hero .icon-box svg{width:28px;height:28px;}
-.tool-hero h1{margin:0;font-size:32px;}
+.tool-hero h1{margin:0;font-size:32px;text-align:center;}
 @media (max-width:600px){.tool-hero{flex-direction:column;gap:8px;}}
 .tool-sub{font-size:16px;max-width:640px;margin:0 auto 24px auto;opacity:.85;line-height:1.6;}
 .container{max-width:1200px;margin:0 auto;text-align:left;}
@@ -227,7 +227,7 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 .collage-cell.selected::after{box-shadow:inset 0 0 0 2px var(--accent);}
 .collage-cell.empty{display:flex;align-items:center;justify-content:center;color:var(--muted-text);font-size:12px;cursor:pointer;}
 .cell-photo{position:absolute;top:50%;left:50%;max-width:none;pointer-events:none;user-select:none;}
-.cell-remove{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;border:none;background:rgba(0,0,0,.55);color:#fff;font-size:12px;line-height:20px;text-align:center;cursor:pointer;z-index:3;}
+.cell-remove{position:absolute;top:0;right:0;width:32px;height:32px;margin:0;border-radius:50%;border:none;background:radial-gradient(circle, rgba(0,0,0,.6) 10px, transparent 10.5px);color:#fff;font-size:12px;line-height:32px;text-align:center;cursor:pointer;z-index:3;}
 /* Grid cells are <button>s so a keyboard can reach them (Tab, then Enter or Space).
    This undoes the page-wide button{} look so they still look like plain cells. */
 button.collage-cell{display:block;margin:0;padding:0;border:0;border-radius:0;font-family:inherit;line-height:inherit;color:inherit;}
@@ -744,7 +744,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           <option value="2400">2400px</option>
           <option value="3000">3000px (print)</option>
         </select>
-        <button id="downloadBtn">⬇ Download Collage</button>
+        <button id="downloadBtn">⬇ Download collage</button>
       </div>
       <div class="error" id="exportError" role="alert"></div>
       <div class="trust-strip">🔒 Processed on your device · No upload · No account · No watermark</div>
@@ -1258,7 +1258,7 @@ function aspectRatioWH(){
   if(aspect==='square') return [1,1];
   if(aspect==='story') return [9,16];
   if(aspect==='a4') return [210,297];
-  return [Math.max(50,customW||1080), Math.max(50,customH||1350)];
+  return [customW, customH];
 }
 
 function currentLayout(){
@@ -1348,6 +1348,7 @@ function loadImageFile(file){
 function addPhotos(fileList){
   uploadError.textContent = '';
   var files = Array.prototype.slice.call(fileList).filter(function(f){ return f.type.indexOf('image/')===0; });
+  if(files.length < fileList.length) uploadError.textContent = 'Could not read one of the selected files.';
   if(!files.length) return;
   if(photos.length + files.length > 9){
     files = files.slice(0, Math.max(0, 9 - photos.length));
@@ -1364,6 +1365,7 @@ function addPhotos(fileList){
       var wantCount = Math.max(2, Math.min(9, photos.length));
       setPhotoCount(wantCount, true);
     }
+    if(photos.length === 1 && !uploadError.textContent) uploadError.textContent = 'Add at least one more photo to start your collage.';
     fillEmptyCellsFromPool();
     renderAll();
   }).catch(function(){
@@ -1458,11 +1460,27 @@ aspectGrid.querySelectorAll('.aspect-btn').forEach(function(b){
     b.classList.add('active'); b.setAttribute('aria-pressed', 'true');
     aspect = b.dataset.aspect;
     customDims.classList.toggle('active', aspect==='custom');
+    checkCustomSize(true);
     renderAll();
   });
 });
-customWInput.addEventListener('input', function(){ customW = parseInt(customWInput.value,10)||1080; renderAll(); });
-customHInput.addEventListener('input', function(){ customH = parseInt(customHInput.value,10)||1350; renderAll(); });
+// A custom size goes from 100 to 6000 px. Out of it, the collage keeps the last good size, and the message shows when the
+// box is left or the collage is downloaded, so it doesn't flash while a number is being typed.
+function inRange(input){ var n = Number(input.value); return n >= 100 && n <= 6000; }
+function checkCustomSize(show){
+  var ok = aspect !== 'custom' || (inRange(customWInput) && inRange(customHInput));
+  [customWInput, customHInput].forEach(function(input){
+    if(inRange(input)) input.removeAttribute('aria-invalid');
+    else if(show) input.setAttribute('aria-invalid', 'true');
+  });
+  if(ok){ if(exportError.textContent === SIZE_MESSAGE) exportError.textContent = ''; }
+  else if(show) exportError.textContent = SIZE_MESSAGE;
+  return ok;
+}
+var SIZE_MESSAGE = 'Enter a width and height from 100 to 6000 px.';
+customWInput.addEventListener('input', function(){ if(inRange(customWInput)) customW = Number(customWInput.value); checkCustomSize(false); renderAll(); });
+customHInput.addEventListener('input', function(){ if(inRange(customHInput)) customH = Number(customHInput.value); checkCustomSize(false); renderAll(); });
+[customWInput, customHInput].forEach(function(input){ input.addEventListener('change', function(){ checkCustomSize(true); }); });
 
 spacingSlider.addEventListener('input', function(){ spacingPct = parseFloat(spacingSlider.value); spacingVal.textContent = spacingPct+'%'; renderAll(); });
 radiusSlider.addEventListener('input', function(){ radiusPct = parseFloat(radiusSlider.value); radiusVal.textContent = radiusPct+'%'; renderAll(); });
@@ -1798,7 +1816,7 @@ document.querySelectorAll('.pos-btn').forEach(function(b){
 function drawPhotoToCanvas(ctx, photo, rect){
   ctx.save();
   ctx.beginPath();
-  var rr = Math.min(rect.w, rect.h) * (radiusPct/100) * (ctx.canvas.width / (collageCanvas.clientWidth||DESIGN_W));
+  var rr = Math.min(ctx.canvas.width, ctx.canvas.height) * (radiusPct/100); // as in the preview: a share of the collage's shorter side
   roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, rr);
   ctx.clip();
 
@@ -1877,6 +1895,7 @@ downloadBtn.addEventListener('click', function(){
     exportError.textContent = 'Add at least one photo first.';
     return;
   }
+  if(!checkCustomSize(true)) return;
   downloadBtn.disabled = true;
   downloadBtn.textContent = 'Rendering…';
   var doExport = function(){
@@ -1886,19 +1905,19 @@ downloadBtn.addEventListener('click', function(){
       var fmt = formatSelect.value;
       var mime = fmt==='jpg' ? 'image/jpeg' : 'image/png';
       canvas.toBlob(function(blob){
-        if(!blob){ exportError.textContent='Could not render the collage.'; downloadBtn.disabled=false; downloadBtn.textContent='⬇ Download Collage'; return; }
+        if(!blob){ exportError.textContent='Could not render the collage.'; downloadBtn.disabled=false; downloadBtn.textContent='⬇ Download collage'; return; }
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
         a.href = url; a.download = orisodFileName({ fallback: 'collage', ext: fmt==='jpg'?'jpg':'png' });
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
         downloadBtn.disabled = false;
-        downloadBtn.textContent = '⬇ Download Collage';
+        downloadBtn.textContent = '⬇ Download collage';
       }, mime, fmt==='jpg'?0.92:undefined);
     } catch(err){
       exportError.textContent = err.message || 'Could not render the collage.';
       downloadBtn.disabled = false;
-      downloadBtn.textContent = '⬇ Download Collage';
+      downloadBtn.textContent = '⬇ Download collage';
     }
   };
   if(document.fonts && document.fonts.load){

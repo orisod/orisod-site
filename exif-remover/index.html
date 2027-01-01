@@ -74,7 +74,7 @@
           "name": "Does this remove GPS location data?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "The tool removes detected EXIF GPS fields from the downloaded copy. Check the result before relying on it, because location or identifying information might also appear visibly in the image, filename or another metadata container."
+            "text": "Yes. The downloaded copy is saved without the photo's EXIF data, including GPS, and without XMP, IPTC or comments. Location or identifying details might still be visible in the image itself or in the file name, so check both before sharing."
           }
         },
         {
@@ -82,7 +82,7 @@
           "name": "Will removing metadata reduce photo quality?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Removing metadata alone does not require changing visible pixels. The export process and format implementation determine whether image bytes are copied or re-encoded, however, so compare an important result and retain the original."
+            "text": "The tool saves the image again to create a copy without metadata. Saving it as JPG or WEBP can reduce image quality. Compare the result if the photo is important, and keep the original."
           }
         },
         {
@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -372,6 +372,16 @@ body{margin:0;font-family:var(--o-font-sans);background-color:var(--bg);backgrou
 .container{max-width:800px;margin:0 auto;}
 h1{font-size:48px;margin-bottom:10px;}
 p{font-size:18px;opacity:0.85;max-width:700px;margin:0 auto 25px auto;line-height:1.6;}
+.icon-box{flex:none;width:42px;height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:19px;border:2px solid transparent;}
+.icon-box.cat-image{background:rgba(37,99,235,var(--icon-alpha));border-color:#2563eb;color:#2563eb;}
+.icon-box.cat-pdf{background:rgba(245,158,11,var(--icon-alpha));border-color:#f59e0b;color:#f59e0b;}
+.icon-box.cat-utility{background:rgba(139,92,246,var(--icon-alpha));border-color:#8b5cf6;color:#8b5cf6;}
+.icon-box svg{width:22px;height:22px;display:block;}
+.tool-hero{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:4px;}
+.tool-hero .icon-box{width:52px;height:52px;}
+.tool-hero .icon-box svg{width:28px;height:28px;}
+.tool-hero h1{margin:0;font-size:32px;}
+@media (max-width:600px){.tool-hero{flex-direction:column;gap:8px;}}
 .dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:170px;border:2px dashed var(--dropzone-border);border-radius:14px;padding:28px 20px;font-size:16px;line-height:1.5;text-align:center;cursor:pointer;transition:border-color var(--o-duration-fast) var(--o-ease), background-color var(--o-duration-fast) var(--o-ease);}
 .dropzone:hover, .dropzone.dragover{border-color:var(--accent);background:color-mix(in srgb, var(--o-accent) 8%, transparent);}
 /* File inputs stay in the Tab order: visually hidden rather than display:none
@@ -387,7 +397,7 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 :root[data-theme="light"] .metadata-box .found{color:#92400e;}
 .note{margin-top:20px;font-size:14px;opacity:0.6;}
 .result{margin-top:20px;}
-.result img{max-width:100%;border-radius:6px;border:1px solid var(--border);}
+.result img{max-width:100%;max-height:240px;border-radius:6px;border:1px solid var(--border);}
 .error{color:#f87171;font-size:14px;margin-top:10px;}
 :root[data-theme="light"] .error{color:#b91c1c;}
 h2{margin-top:50px;font-size:22px;}
@@ -832,7 +842,10 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <li><span aria-current="page">EXIF Remover</span></li>
     </ol>
   </nav>
-  <h1>EXIF Remover</h1>
+  <div class="tool-hero">
+    <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+    <h1>EXIF Remover</h1>
+  </div>
   <p>Upload a photo to see what hidden metadata it contains (like GPS location, camera model, or date taken), then remove it before sharing. Everything happens locally in your browser.</p>
 
   <div class="o-frame-top" id="toolFrame" data-state="idle"><div class="o-frame-body">
@@ -850,7 +863,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="removeBtn" disabled>Remove Metadata & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="removeBtn" disabled>Remove metadata and download</button>
       </div>
       <p class="save-status" id="saveStatus" role="status"></p>
       <div class="format-note" id="formatNote" role="status"></div>
@@ -946,11 +959,11 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <h2>Frequently asked questions</h2>
       <div class="faq-item">
         <div class="q">Does this remove GPS location data?</div>
-        <div>The tool removes detected EXIF GPS fields from the downloaded copy. Check the result before relying on it, because location or identifying information might also appear visibly in the image, filename or another metadata container.</div>
+        <div>Yes. The downloaded copy is saved without the photo's EXIF data, including GPS, and without XMP, IPTC or comments. Location or identifying details might still be visible in the image itself or in the file name, so check both before sharing.</div>
       </div>
       <div class="faq-item">
         <div class="q">Will removing metadata reduce photo quality?</div>
-        <div>Removing metadata alone does not require changing visible pixels. The export process and format implementation determine whether image bytes are copied or re-encoded, however, so compare an important result and retain the original.</div>
+        <div>The tool saves the image again to create a copy without metadata. Saving it as JPG or WEBP can reduce image quality. Compare the result if the photo is important, and keep the original.</div>
       </div>
       <div class="faq-item">
         <div class="q">What if no metadata is found?</div>
@@ -1493,6 +1506,14 @@ removeBtn.addEventListener('click', () => {
     dropResult();
     const run = resultRun;
     resultUrl = URL.createObjectURL(out.blob);
+    const fileName = orisodFileName({ name: currentFile.name, accept: ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif', 'bmp', 'avif', 'heic', 'heif', 'svg', 'tif', 'tiff', 'ico'], action: 'no-exif', ext: out.ext, fallback: 'image' });
+    // The button saves the clean photo straight away. The link below it is for a browser that blocks that download.
+    const save = document.createElement('a');
+    save.href = resultUrl;
+    save.download = fileName;
+    document.body.appendChild(save);
+    save.click();
+    save.remove();
 
     // The photo is decoded first, so that it takes its place together with the link and never pushes it down.
     const preview = document.createElement('img');
@@ -1510,17 +1531,20 @@ removeBtn.addEventListener('click', () => {
 
     const link = document.createElement('a');
     link.href = resultUrl;
-    link.download = orisodFileName({ name: currentFile.name, accept: ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif', 'bmp', 'avif', 'heic', 'heif', 'svg', 'tif', 'tiff', 'ico'], action: 'no-exif', ext: out.ext, fallback: 'image' });
+    link.download = fileName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Clean Photo';
+    link.textContent = 'Download clean photo';
     resultEl.appendChild(link);
   }, { error: errorMsg });
 });
 
-// Minimal EXIF parser — reads JPEG APP1 segment for common tags.
+// Minimal EXIF parser: reads common tags from a JPEG's APP1 segment, a PNG's eXIf chunk or a WEBP's EXIF chunk.
 function parseExif(arrayBuffer) {
   const view = new DataView(arrayBuffer);
-  if (view.byteLength < 4 || view.getUint16(0, false) !== 0xFFD8) return null;
+  if (view.byteLength < 12) return null;
+  if (view.getUint32(0, false) === 0x89504E47) return readChunks(view, 8, false, 0x65584966); // PNG, "eXIf"
+  if (view.getUint32(0, false) === 0x52494646 && view.getUint32(8, false) === 0x57454250) return readChunks(view, 12, true, 0x45584946); // RIFF...WEBP, "EXIF"
+  if (view.getUint16(0, false) !== 0xFFD8) return null;
 
   let offset = 2;
   const length = view.byteLength;
@@ -1544,6 +1568,20 @@ function parseExif(arrayBuffer) {
       const segLength = view.getUint16(offset + 2, false);
       offset += 2 + segLength;
     }
+  }
+  return null;
+}
+
+// A PNG chunk is its length, name, data and a checksum; a WEBP one its name, length and data, padded to an even size.
+function readChunks(view, offset, webp, wanted) {
+  while (offset + 8 <= view.byteLength) {
+    const size = view.getUint32(offset + (webp ? 4 : 0), webp);
+    if (view.getUint32(offset + (webp ? 0 : 4), false) === wanted) {
+      const start = offset + 8;
+      // Some programs also put a JPEG's "Exif" and two zeros in front.
+      return readTiff(view, view.getUint32(start, false) === 0x45786966 ? start + 6 : start);
+    }
+    offset += webp ? 8 + size + (size & 1) : 12 + size;
   }
   return null;
 }

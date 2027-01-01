@@ -167,7 +167,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -1288,34 +1288,125 @@ htmlInput.addEventListener('input', () => {
   debounceTimer = setTimeout(updatePreview, 400);
 });
 
+// Page breaks: each page ends at the last place, no lower than the paper allows, that cuts no line of text, table
+// row, image or form control (one taller than a page is cut, its own lines of text aside). top is where the drawing
+// starts in the window. Returns each page's [start, height] in CSS pixels, in half pixels (the drawing is at scale 2).
+function pageSlices(root, top, total, pageHeight) {
+  const doc = root.ownerDocument;
+  const lines = [], solid = [];
+  const add = (list, r, trim) => {
+    if (r.width > 0 && r.height > 0 && r.height <= pageHeight) list.push([r.top - top + r.height * trim, r.bottom - top]);
+  };
+  const texts = doc.createTreeWalker(root, 4 /* text nodes */);
+  const range = doc.createRange();
+  while (texts.nextNode()) {
+    if (!texts.currentNode.data.trim()) continue;
+    range.selectNodeContents(texts.currentNode);
+    // The empty space over the letters is left out: with a small line height it overlaps the line above.
+    for (const r of range.getClientRects()) add(lines, r, 0.12);
+  }
+  root.querySelectorAll('tr, img, svg, canvas, video, iframe, object, embed, hr, input, select, textarea, button')
+    .forEach((el) => add(solid, el.getBoundingClientRect(), 0));
+  const all = lines.concat(solid);
+  const cutIn = (blocks, start) => {
+    let cut = start + pageHeight;
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const [a, b] of blocks) if (a < cut - 0.1 && b > cut + 0.1) { cut = a; moved = true; }
+    }
+    if (cut <= start + 1) return 0;
+    // Just over a line, it goes up into the white space before it.
+    let above = start, below = Infinity;
+    for (const [a, b] of blocks) {
+      if (b <= cut + 0.1) above = Math.max(above, b);
+      if (a >= cut - 0.1) below = Math.min(below, a);
+    }
+    if (below - cut < 4) cut -= Math.max(0, Math.min(4, (cut - above) / 2));
+    return cut;
+  };
+  const slices = [];
+  let start = 0;
+  while (total - start > pageHeight + 1) {
+    const cut = Math.floor((cutIn(all, start) || cutIn(lines, start) || start + pageHeight) * 2) / 2;
+    slices.push([start, cut - start]);
+    start = cut;
+  }
+  slices.push([start, Math.min(pageHeight, total - start)]);
+  return slices;
+}
+// Draws the pages and adds them to the PDF, a few at a time: one drawing of a long document is more than a phone's
+// canvas can hold. Returns false when the run is no longer the current one.
+async function addPages(pdf, root, width, slices, pageWidthPt, isCurrent) {
+  const MAX_PIXELS = 16000000;
+  for (let i = 0; i < slices.length;) {
+    const from = slices[i][0];
+    let n = i + 1;
+    while (n < slices.length && (slices[n][0] + slices[n][1] - from) * width * 4 <= MAX_PIXELS) n++;
+    const height = Math.ceil(slices[n - 1][0] + slices[n - 1][1] - from);
+    const drawing = await html2canvas(root, { scale: 2, useCORS: true, backgroundColor: '#ffffff', width, y: from, height });
+    if (!isCurrent()) return false;
+    for (; i < n; i++) {
+      const [start, h] = slices[i];
+      const sheet = document.createElement('canvas');
+      sheet.width = drawing.width;
+      sheet.height = Math.max(1, Math.round(h * 2));
+      const ctx = sheet.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, sheet.width, sheet.height);
+      ctx.drawImage(drawing, 0, -(start - from) * 2);
+      if (i > 0) pdf.addPage();
+      pdf.addImage(sheet.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, pageWidthPt, (sheet.height * pageWidthPt) / sheet.width);
+    }
+  }
+  return true;
+}
+
+// The HTML laid out as wide as the paper, out of sight, so that the PDF is the same on a phone and on a desktop (the
+// preview keeps the page's own width). Scripts stay off, as in the preview. An image that never loads is waited for
+// 15 seconds at most.
+async function layOutOnPaper(html, width, height) {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-same-origin');
+  frame.setAttribute('scrolling', 'no');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.tabIndex = -1;
+  frame.style.cssText = `position:fixed;left:-99999px;top:0;width:${width}px;height:${height}px;border:0;`;
+  const loaded = new Promise((resolve) => { frame.addEventListener('load', resolve, { once: true }); setTimeout(resolve, 15000); });
+  frame.srcdoc = html;
+  document.body.appendChild(frame);
+  await loaded;
+  return frame;
+}
+
 convertBtn.addEventListener('click', async () => {
   dropResult();
   const mine = run;
   errorMsg.textContent = '';
+  if (!htmlInput.value.trim()) {
+    errorMsg.textContent = 'Añade código HTML antes de convertir.';
+    htmlInput.focus();
+    return;
+  }
+  let paper = null;
   convertBtn.disabled = true;
   convertBtn.textContent = 'Convirtiendo...';
 
   try {
-    const frameDoc = previewFrame.contentDocument;
-    if (!frameDoc || !frameDoc.body) {
-      throw new Error('Todavía no hay nada que convertir. Revisa tu HTML.');
-    }
-
-    const canvas = await html2canvas(frameDoc.body, {
-      scale: 2,
-      useCORS: true,
-      backgroundColor: '#ffffff',
-    });
-    if (mine !== run) return;
-
     const [baseW, baseH] = PAGE_SIZES_PT[sizeSelect.value];
     const isLandscape = orientationSelect.value === 'landscape';
     const pageWidthPt = isLandscape ? baseH : baseW;
     const pageHeightPt = isLandscape ? baseW : baseH;
 
-    const imgWidthPt = pageWidthPt;
-    const imgHeightPt = (canvas.height * imgWidthPt) / canvas.width;
-    const imgData = canvas.toDataURL('image/jpeg', 0.95);
+    paper = await layOutOnPaper(htmlInput.value, Math.round(pageWidthPt * 96 / 72), Math.floor(pageHeightPt * 96 / 72));
+    if (mine !== run) return;
+    const frameDoc = paper.contentDocument;
+    if (!frameDoc || !frameDoc.body) {
+      throw new Error('Todavía no hay nada que convertir. Revisa tu HTML.');
+    }
+    // Content wider than the paper is scaled down to fit it.
+    const root = frameDoc.documentElement, body = frameDoc.body;
+    const width = Math.max(root.scrollWidth, body.scrollWidth, root.offsetWidth, body.offsetWidth);
+    const height = Math.max(root.scrollHeight, body.scrollHeight, root.offsetHeight, body.offsetHeight);
 
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF({
@@ -1323,20 +1414,9 @@ convertBtn.addEventListener('click', async () => {
       unit: 'pt',
       format: [pageWidthPt, pageHeightPt],
     });
-
-    let heightLeft = imgHeightPt;
-    let position = 0;
-    let pageCount = 1;
-    pdf.addImage(imgData, 'JPEG', 0, position, imgWidthPt, imgHeightPt);
-    heightLeft -= pageHeightPt;
-
-    while (heightLeft > 0) {
-      position = heightLeft - imgHeightPt;
-      pdf.addPage();
-      pdf.addImage(imgData, 'JPEG', 0, position, imgWidthPt, imgHeightPt);
-      heightLeft -= pageHeightPt;
-      pageCount++;
-    }
+    const slices = pageSlices(body, 0, height, (width * pageHeightPt) / pageWidthPt);
+    const pageCount = slices.length;
+    if (!await addPages(pdf, body, width, slices, pageWidthPt, () => mine === run)) return;
 
     const blob = pdf.output('blob');
     const url = resultUrl = URL.createObjectURL(blob);
@@ -1365,6 +1445,8 @@ convertBtn.addEventListener('click', async () => {
   } catch (err) {
     if (mine !== run) return;
     errorMsg.textContent = err.message || 'No se pudo convertir este HTML a PDF.';
+  } finally {
+    if (paper) paper.remove();
   }
 
   convertBtn.disabled = false;

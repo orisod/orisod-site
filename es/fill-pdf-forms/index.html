@@ -167,7 +167,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -898,7 +898,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Aplanar y descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Aplanar formulario</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -979,7 +979,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
     <summary>Ayuda y detalles</summary>
     <div class="seo-content o-help-body">
       <h2>Trabaja con los campos incorporados en el PDF</h2>
-      <p>La herramienta lee los campos AcroForm incluidos en el PDF y coloca los controles correspondientes sobre la página renderizada. Escribe texto, marca casillas o botones y elige valores de las listas. Después, “Aplanar y descargar” coloca las respuestas como contenido estático. Los campos dejan de ser rellenables, pero aplanar no cifra el archivo ni impide que otro programa lo edite.</p>
+      <p>La herramienta lee los campos AcroForm incluidos en el PDF y coloca los controles correspondientes sobre la página renderizada. Escribe texto, marca casillas o botones y elige valores de las listas. Después, “Aplanar formulario” coloca las respuestas como contenido estático. Los campos dejan de ser rellenables, pero aplanar no cifra el archivo ni impide que otro programa lo edite.</p>
 
       <h2>Cuando necesitas una copia completada de un formulario</h2>
       <ul>
@@ -1585,6 +1585,21 @@ function mirror({ type, els }, from) {
   });
 }
 
+// A text as the PDF's font can write it: accents joined to their letters, every kind of space as a plain one, and what
+// nobody sees (direction marks, joiners, emoji styles, control characters) left out.
+function plainText(text) {
+  return text.normalize('NFC').replace(/[^\S\r\n\u00A0]/g, ' ')
+    .replace(/[\u0000-\u0008\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFE0E\uFE0F\uFEFF]/g, '');
+}
+// Stops a download whose text has characters the font can't write, naming each one once.
+function checkText(text, font) {
+  const letters = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(text), (s) => s.segment) : Array.from(text);
+  const bad = [...new Set(letters)].filter((c) => {
+    try { font.encodeText(plainText(c).replace(/[\r\n]/g, '')); return false; } catch (err) { return true; }
+  });
+  if (bad.length) throw Object.assign(new Error('characters'), { shown: `Estos caracteres no se pueden añadir al PDF: ${bad.join(' ')}. Quítalos o cámbialos por otros.` });
+}
+
 // Writes what a changed field's controls hold into the field, and draws it.
 function writeField(field, entry, font) {
   const { type, els, options, turns } = entry;
@@ -1607,11 +1622,16 @@ function writeField(field, entry, font) {
   });
   if (type === 'text') {
     if (field.isRichFormatted()) field.disableRichFormatting();
-    field.setText(control.value || undefined);
+    field.setText(plainText(control.value) || undefined);
     field.updateAppearances(font);
   } else {
     const picked = pickedIn(control).map(i => options[i]);
-    drawChoices(field, picked, font);
+    try {
+      drawChoices(field, picked, font);
+    } catch (err) {
+      // A choice of the form's own that the font can't write: kept as the value, and drawn by the reader that opens the file.
+      widgets.forEach(w => w.dict.delete(PDFLib.PDFName.of('AP')));
+    }
     const values = picked.map(o => o.saved.clone());
     if (values.length) field.acroField.dict.set(PDFLib.PDFName.of('V'), values.length === 1 ? values[0] : field.acroField.dict.context.obj(values));
   }
@@ -1732,9 +1752,9 @@ downloadBtn.addEventListener('click', async () => {
     const form = doc.getForm();
     const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
     if (mine !== run) return;
-    form.getFields().forEach((field, i) => {
-      if (heldBy(controls[i]) !== controls[i].shown) writeField(field, controls[i], font);
-    });
+    const changed = form.getFields().map((field, i) => [field, controls[i]]).filter(([, entry]) => heldBy(entry) !== entry.shown);
+    checkText(changed.map(([, entry]) => (entry.type === 'text' ? heldBy(entry) : '')).join('\n'), font);
+    changed.forEach(([field, entry]) => writeField(field, entry, font));
     const complete = completeLooks(form, font);
     // A value the font can't write is left to the reader that opens the file.
     if (!complete) form.acroForm.dict.set(PDFLib.PDFName.of('NeedAppearances'), PDFLib.PDFBool.True);
@@ -1782,11 +1802,11 @@ downloadBtn.addEventListener('click', async () => {
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
-    errorMsg.textContent = err.message || 'No se pudo rellenar este PDF.';
+    errorMsg.textContent = err.shown || 'No se pudo rellenar este PDF.';
   }
 
   downloadBtn.disabled = false;
-  downloadBtn.textContent = 'Aplanar y descargar';
+  downloadBtn.textContent = 'Aplanar formulario';
   if (document.activeElement === document.body) downloadBtn.focus();
 });
 </script>

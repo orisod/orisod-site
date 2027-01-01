@@ -167,7 +167,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -864,9 +864,9 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <div class="page-count" id="pageCount"></div>
       <div id="editor">
         <div class="filter-row" id="filterRow">
-          <button type="button" class="filter-btn active" data-filter="grayscale" aria-pressed="true">Black & White</button>
+          <button type="button" class="filter-btn active" data-filter="grayscale" aria-pressed="true">Black & white</button>
           <button type="button" class="filter-btn" data-filter="sepia" aria-pressed="false">Sepia</button>
-          <button type="button" class="filter-btn" data-filter="invert" aria-pressed="false">Invert Colors</button>
+          <button type="button" class="filter-btn" data-filter="invert" aria-pressed="false">Invert colors</button>
         </div>
         <div class="workspace-stage">
           <div class="stage-panel">
@@ -882,7 +882,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="applyBtn">Apply Filter & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="applyBtn">Apply filter</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1410,7 +1410,7 @@ applyBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Filtered PDF';
+    link.textContent = 'Download filtered PDF';
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
@@ -1418,7 +1418,7 @@ applyBtn.addEventListener('click', async () => {
   }
 
   applyBtn.disabled = false;
-  applyBtn.textContent = 'Apply Filter & Download';
+  applyBtn.textContent = 'Apply filter';
   if (document.activeElement === document.body) applyBtn.focus();
 });
 </script>

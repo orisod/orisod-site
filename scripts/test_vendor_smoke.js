@@ -68,6 +68,10 @@ import { FONT_DIR, FONT_FILES, rangesLiteral, supportedRanges } from "./font_ran
 import { formCases } from "./form_cases.js";
 import { geometryCases, tap } from "./page_geometry_cases.js";
 import { pageOutputCases } from "./page_output_cases.js";
+import { imageFixCases } from "./fixes_image_cases.js";
+import { markFixCases } from "./fixes_mark_cases.js";
+import { pagesFixCases } from "./fixes_pages_cases.js";
+import { sharedFixCases } from "./fixes_shared_cases.js";
 import { GOATCOUNTER, SITE, annotate, cell, localSite, referenceIn, siteRoot, sourceOf, stackLocation, summary, where } from "./browser_check_lib.js";
 
 const REPO_ROOT = siteRoot(import.meta.url);
@@ -3184,7 +3188,12 @@ const FILE_NAME_TOOLS = [
   { tool: "n-up-pdf", words: ["2up", "2up"], get: viaLink("#combineBtn") },
   { tool: "pdf-booklet-maker", words: ["booklet", "folleto"], get: viaLink("#createBtn") },
   { tool: "pdf-color-filters", words: ["filtered", "filtrado"], get: viaLink("#applyBtn", (page) => page.locator('[data-filter="grayscale"]').click({ timeout: 30000 })) },
-  { tool: "pdf-editor", words: ["edited", "editado"], get: viaLink("#downloadBtn") },
+  { tool: "pdf-editor", words: ["edited", "editado"], get: viaLink("#downloadBtn", async (page) => { // it saves only once something was added
+    await page.waitForFunction(() => !document.getElementById("editorWorkspace").hidden, null, { timeout: 30000 });
+    await page.locator(".editor-page-wrap").first().click({ position: { x: 60, y: 60 } });
+    await page.locator(".textbox-input").fill("Note");
+    await page.locator(".textbox-input").blur();
+  }) },
   { tool: "pdf-header-footer", words: ["header-footer", "encabezado-pie"], get: viaLink("#applyBtn") },
   { tool: "pdf-page-organizer", words: ["organized", "organizado"], get: viaLink("#saveBtn") },
   { tool: "remove-blank-pages", input: "blank", words: ["blanks-removed", "sin-blancas"],
@@ -5702,7 +5711,7 @@ const B16_CASES = [{
   async run(page, lang) {
     const out = [];
     const es = lang === "es";
-    const genLabel = es ? "Generar Ficha y Descargar" : "Generate Worksheet & Download";
+    const genLabel = es ? "Generar ficha" : "Generate worksheet";
     const idle = await page.evaluate(B16_FORM);
     expectB16Form(idle, "on a fresh page");
     const btns = await page.evaluate(() => [...document.querySelectorAll("#toolFrame .quick-fill button, #generateBtn")].map((b) => [b.id, b.className, b.type, b.textContent]));
@@ -5787,7 +5796,7 @@ const B16_CASES = [{
         download: b("downloadBtn"), add: b("manualAddBtn"), cancel: b("hebrewModalCancel"), cont: b("hebrewModalContinue"), cols: [col(".left-col"), col(".right-col")],
         prevFont: getComputedStyle($("prevMonthBtn")).fontFamily, prevMargin: getComputedStyle($("prevMonthBtn")).marginTop };
     });
-    expect(parts.dataError && parts.modalOutside && parts.download[0] === "o-btn o-btn-primary" && parts.download[1] === "button" && parts.download[2].startsWith("⬇ ") &&
+    expect(parts.dataError && parts.modalOutside && parts.download[0] === "o-btn o-btn-primary" && parts.download[1] === "button" && parts.download[2] === (es ? "Descargar calendario PDF de 12 meses" : "Download 12-month PDF calendar") &&
       parts.add[0] === "o-btn o-btn-secondary" && parts.cancel[0] === "o-btn o-btn-secondary" && parts.cont[0] === "o-btn o-btn-primary" &&
       parts.cols[1] > parts.cols[0] + 300 && /^"?Inter/.test(parts.prevFont) && parts.prevMargin === "0px", `the parts: ${JSON.stringify(parts)}`);
     expect(await b16NoEmoji(page), "an emoji is left in the frame outside the notes, buttons and links");
@@ -7047,9 +7056,8 @@ const religionCase = ({ name, part, input, years: only, perYear }) => ({
       return { date: `${year}-${String(MONTHS.indexOf(month) + 1).padStart(2, "0")}-${day.padStart(2, "0")}`, name };
     };
     const inPreview = async () => (await preview()).found.map((f) => dated(f.label, f.day, f.name));
-    // What the PDF prints for an entry: an Islamic date gets " *", and the page cuts any label over 20 characters to 19 and
-    // "…" (0x85 in the PDF), which takes the asterisk off "Comienzo del Ramadán".
-    const printed = (list) => list.map((e) => { const label = e.name + (part === "islamic" ? " *" : ""); return { ...e, name: label.length > 20 ? label.slice(0, 19) + "\x85" : label }; });
+    // What the PDF prints for an entry: its whole name, and " *" after an Islamic date.
+    const printed = (list) => list.map((e) => ({ ...e, name: e.name + (part === "islamic" ? " *" : "") }));
     // Each page of the PDF is written in order: the month, the weekdays, then each day's number followed by its events, and
     // at the foot of a page with Islamic dates the line that explains the asterisk, which starts with "* ".
     const inPdf = async (pdf) => {
@@ -8157,7 +8165,7 @@ const COMPACT_TOOL_CASES = [
       await page.click("#copyBtn");
       await page.waitForFunction(() => window.__copied !== undefined);
       expect(await page.evaluate(() => window.__copied) === '{"a":[1,2],"b":1}', "Copy Output didn't copy the output");
-      await expectCopyLabelBack(page, "#copyBtn", es ? "Copiar resultado" : "Copy Output", "Copy Output");
+      await expectCopyLabelBack(page, "#copyBtn", es ? "Copiar resultado" : "Copy output", "Copy Output");
       await page.fill("#jsonInput", '{\n  "a": 1,\n}');
       await page.click("#formatBtn");
       const error = (await page.textContent("#errorMsg")).trim();
@@ -8190,7 +8198,7 @@ const COMPACT_TOOL_CASES = [
       await page.click("#copyAllBtn");
       await page.waitForFunction((x) => window.__copied !== x, ids[1]);
       expect(await page.evaluate(() => window.__copied) === ids.join("\n"), "Copy All didn't copy the five UUIDs, one per line");
-      await expectCopyLabelBack(page, "#copyAllBtn", es ? "Copiar todo" : "Copy All", "Copy All");
+      await expectCopyLabelBack(page, "#copyAllBtn", es ? "Copiar todo" : "Copy all", "Copy All");
       await page.fill("#countInput", "500");
       await page.click("#generateBtn");
       const n = await page.locator("#uuidList .uuid-row").count();
@@ -9058,6 +9066,8 @@ const EXIF_ORIENTATION_CASE = {
   },
 };
 
+// The approved 2.0 fixes, named "2.0 fix: ...", each proved against the page before it (--group fixes).
+const FIX_CASES = [imageFixCases, markFixCases, pagesFixCases, sharedFixCases].flatMap((make) => make({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, JSPDF }));
 const CASES = [
   {
     name: "spark-md5",
@@ -13252,6 +13262,7 @@ const CASES = [
   HINDU_CASE,
   ISLAMIC_CASE,
   ...pageOutputCases({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, DOCX: "/assets/vendor/docx/9.7.1/index.iife.js" }),
+  ...FIX_CASES,
 ];
 
 async function runCase(browser, c, lang) {
@@ -13378,7 +13389,7 @@ async function runCase(browser, c, lang) {
 // (FRAME_CASE_PREFIX, one per page in assets/frame/pages.json), --group image-formats only the image output format
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES), --group tool-results the
-// ones that came from main's fixes #304 to #309 (RESULT_CASE) and --group rest every other case: CI runs the nine groups as parallel jobs (check-smoke.yml). With
+// ones that came from main's fixes #304 to #309 (RESULT_CASE), --group fixes the approved 2.0 fixes (FIX_CASES) and --group rest every other case: CI runs the ten groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
 const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES, ...TWO_ZONE_CASES, ...PDF_EDIT_CASES, ...B16_CASES];
 const RESULT_CASE = new RegExp(`\\((?:${["the selected area is the one cropped", "the download is as blurred as the preview",
@@ -13387,14 +13398,14 @@ const RESULT_CASE = new RegExp(`\\((?:${["the selected area is the one cropped",
   "Hindu dates", "Islamic dates, twice in a year"].join("|")})\\)$`);
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "frame-tools-2", "share", "libraries", "tool-results", "rest"];
+const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "frame-tools-2", "share", "libraries", "tool-results", "fixes", "rest"];
 if (group !== null && !GROUPS.includes(group)) {
   console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
 }
 const baseGroupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
   : FORMAT_CASES.includes(c) ? "image-formats" : FRAME_TOOL_CASES.includes(c) || c.name.startsWith("Frame batch ") ? "frame-tools"
-  : c.name.startsWith("Share this tool (every page that carries it)") ? "share" : RESULT_CASE.test(c.name) ? "tool-results" : "rest");
+  : c.name.startsWith("Share this tool (every page that carries it)") ? "share" : RESULT_CASE.test(c.name) ? "tool-results" : FIX_CASES.includes(c) ? "fixes" : "rest");
 // Every other case left in "rest" that runs a self-hosted library (it names its files) goes to "libraries", split off
 // in frame batch 8 when the smoke job took 8 min 11 s: the two halves take about the same time.
 const LIBRARY_HALF = new Set(CASES.filter((c) => baseGroupOf(c) === "rest" && c.vendor && c.vendor.length).filter((_, i) => i % 2 === 0));

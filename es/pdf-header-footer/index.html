@@ -167,7 +167,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -890,9 +890,9 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
               <button type="button" class="align-btn" data-target="header" data-align="right" aria-pressed="false">Derecha</button>
             </div>
             <div class="token-btns">
-              <button type="button" class="token-btn" data-target="header" data-token="{page}">Insertar Nº Página</button>
-              <button type="button" class="token-btn" data-target="header" data-token="{pages}">Insertar Total Páginas</button>
-              <button type="button" class="token-btn" data-target="header" data-token="{date}">Insertar Fecha</button>
+              <button type="button" class="token-btn" data-target="header" data-token="{page}">Insertar nº página</button>
+              <button type="button" class="token-btn" data-target="header" data-token="{pages}">Insertar total páginas</button>
+              <button type="button" class="token-btn" data-target="header" data-token="{date}">Insertar fecha</button>
             </div>
           </div>
         </div>
@@ -906,9 +906,9 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
               <button type="button" class="align-btn" data-target="footer" data-align="right" aria-pressed="false">Derecha</button>
             </div>
             <div class="token-btns">
-              <button type="button" class="token-btn" data-target="footer" data-token="{page}">Insertar Nº Página</button>
-              <button type="button" class="token-btn" data-target="footer" data-token="{pages}">Insertar Total Páginas</button>
-              <button type="button" class="token-btn" data-target="footer" data-token="{date}">Insertar Fecha</button>
+              <button type="button" class="token-btn" data-target="footer" data-token="{page}">Insertar nº página</button>
+              <button type="button" class="token-btn" data-target="footer" data-token="{pages}">Insertar total páginas</button>
+              <button type="button" class="token-btn" data-target="footer" data-token="{date}">Insertar fecha</button>
             </div>
           </div>
         </div>
@@ -919,7 +919,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="applyBtn">Añadir Encabezado/Pie y Descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="applyBtn">Aplicar encabezado y pie de página</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1429,11 +1429,34 @@ function resolveTokens(template, pageNum, pageCount) {
     .split('{date}').join(todayStr());
 }
 
-function getX(align, pageWidth, textWidth) {
-  const margin = 30;
-  if (align === 'left') return margin;
-  if (align === 'right') return pageWidth - textWidth - margin;
-  return (pageWidth - textWidth) / 2;
+const MARGIN = 30;
+// Where a header or footer goes on a page pageWidth points wide, and its font size: the chosen side and size, but a text
+// too long for the space between the margins shrinks until it fits.
+function placeLabel(label, font, size, align, pageWidth) {
+  const margin = Math.min(MARGIN, pageWidth / 4);
+  // pdf-lib's width counts kerning but its text is drawn without it, so what the letters take up is summed apart.
+  const drawnWidth = [...label].reduce((sum, c) => sum + font.widthOfTextAtSize(c, size), 0);
+  const fit = Math.min(1, (pageWidth - 2 * margin) / drawnWidth);
+  const textWidth = font.widthOfTextAtSize(label, size) * fit;
+  let x = (pageWidth - textWidth) / 2;
+  if (align === 'left' || fit < 1) x = margin;
+  else if (align === 'right') x = pageWidth - textWidth - margin;
+  return { x, size: size * fit };
+}
+
+// A text as the PDF's font can write it: accents joined to their letters, every kind of space as a plain one, and what
+// nobody sees (direction marks, joiners, emoji styles, control characters) left out.
+function plainText(text) {
+  return text.normalize('NFC').replace(/[^\S\r\n\u00A0]/g, ' ')
+    .replace(/[\u0000-\u0008\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFE0E\uFE0F\uFEFF]/g, '');
+}
+// Stops a download whose text has characters the font can't write, naming each one once.
+function checkText(text, font) {
+  const letters = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(text), (s) => s.segment) : Array.from(text);
+  const bad = [...new Set(letters)].filter((c) => {
+    try { font.encodeText(plainText(c).replace(/[\r\n]/g, '')); return false; } catch (err) { return true; }
+  });
+  if (bad.length) throw Object.assign(new Error('characters'), { shown: `Estos caracteres no se pueden añadir al PDF: ${bad.join(' ')}. Quítalos o cámbialos por otros.` });
 }
 
 applyBtn.addEventListener('click', async () => {
@@ -1460,26 +1483,22 @@ applyBtn.addEventListener('click', async () => {
     const pdf = await PDFDocument.load(arrayBuffer);
     const font = await pdf.embedFont(StandardFonts.Helvetica);
     const pages = pdf.getPages();
-    const margin = 30;
+    checkText((doHeader ? headerText.value : '') + '\n' + (doFooter ? footerText.value : ''), font);
 
     pages.forEach((page, i) => {
       const view = orisodPageView(page);
       const pageNum = i + 1;
 
       if (doHeader) {
-        const label = resolveTokens(headerText.value, pageNum, pages.length);
-        const textWidth = font.widthOfTextAtSize(label, fontSize);
-        const x = getX(headerAlign, view.width, textWidth);
-        const y = view.height - margin - fontSize;
-        page.drawText(label, { ...view.at(x, y), size: fontSize, font });
+        const label = resolveTokens(plainText(headerText.value), pageNum, pages.length);
+        const { x, size } = placeLabel(label, font, fontSize, headerAlign, view.width);
+        page.drawText(label, { ...view.at(x, view.height - MARGIN - size), size, font });
       }
 
       if (doFooter) {
-        const label = resolveTokens(footerText.value, pageNum, pages.length);
-        const textWidth = font.widthOfTextAtSize(label, fontSize);
-        const x = getX(footerAlign, view.width, textWidth);
-        const y = margin;
-        page.drawText(label, { ...view.at(x, y), size: fontSize, font });
+        const label = resolveTokens(plainText(footerText.value), pageNum, pages.length);
+        const { x, size } = placeLabel(label, font, fontSize, footerAlign, view.width);
+        page.drawText(label, { ...view.at(x, MARGIN), size, font });
       }
     });
 
@@ -1511,11 +1530,11 @@ applyBtn.addEventListener('click', async () => {
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
-    errorMsg.textContent = err.message || 'No se pudo añadir un encabezado o pie de página a este PDF.';
+    errorMsg.textContent = err.shown || 'No se pudo añadir un encabezado o pie de página a este PDF.';
   }
 
   applyBtn.disabled = false;
-  applyBtn.textContent = 'Añadir Encabezado/Pie y Descargar';
+  applyBtn.textContent = 'Aplicar encabezado y pie de página';
   if (document.activeElement === document.body) applyBtn.focus();
 });
 </script>

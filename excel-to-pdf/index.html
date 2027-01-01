@@ -18,7 +18,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Excel to PDF – Free online converter | Orisod</title>
-<meta name="description" content="Convert an Excel spreadsheet into a PDF, free and online, with real selectable text: one page per sheet. Charts, cell colors, and formulas aren't preserved. Works directly in your browser: no files are uploaded.">
+<meta name="description" content="Convert an Excel spreadsheet into a PDF, free and online, with real selectable text: each sheet starts on a new page. Charts, cell colors, and formulas aren't preserved. Works directly in your browser: no files are uploaded.">
 <link rel="canonical" href="https://orisod.com/excel-to-pdf/">
 <link rel="alternate" hreflang="en" href="https://orisod.com/excel-to-pdf/">
 <link rel="alternate" hreflang="es" href="https://orisod.com/es/excel-to-pdf/">
@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="Orisod">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Excel to PDF – Free online converter | Orisod">
-<meta property="og:description" content="Convert an Excel spreadsheet into a PDF, free and online, with real selectable text: one page per sheet. Charts, cell colors, and formulas aren&#x27;t preserved. Works directly in your browser: no files are uploaded.">
+<meta property="og:description" content="Convert an Excel spreadsheet into a PDF, free and online, with real selectable text: each sheet starts on a new page. Charts, cell colors, and formulas aren&#x27;t preserved. Works directly in your browser: no files are uploaded.">
 <meta property="og:url" content="https://orisod.com/excel-to-pdf/">
 <meta property="og:image" content="https://orisod.com/assets/og-image.jpg">
 <meta property="og:image:width" content="1200">
@@ -48,7 +48,7 @@
     {
       "@type": "WebApplication",
       "name": "Excel to PDF",
-      "description": "Convert an Excel spreadsheet into a PDF, free and online, with real selectable text: one page per sheet. Charts, cell colors, and formulas aren't preserved. Works directly in your browser: no files are uploaded.",
+      "description": "Convert an Excel spreadsheet into a PDF, free and online, with real selectable text: each sheet starts on a new page. Charts, cell colors, and formulas aren't preserved. Works directly in your browser: no files are uploaded.",
       "url": "https://orisod.com/excel-to-pdf/",
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "Any",
@@ -90,7 +90,7 @@
           "name": "How are multiple sheets handled?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Each sheet becomes one labeled page in the output PDF. Large sheets may require small text or may not fit as comfortably as they would in a spreadsheet, so inspect the result."
+            "text": "Each sheet starts on a new page with its name as the heading, and long sheets continue on more pages. Large sheets may require small text or may not fit as comfortably as they would in a spreadsheet, so inspect the result."
           }
         },
         {
@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -857,7 +857,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
     <div class="icon-box cat-pdf"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V5"/><path d="M4 8l3-3 3 3"/><path d="M17 7v12"/><path d="M20 16l-3 3-3-3"/></svg></div>
     <h1>Excel to PDF</h1>
   </div>
-  <p class="tool-sub">Turn each Excel sheet into a selectable PDF table, with one page per sheet and no file upload.</p>
+  <p class="tool-sub">Turn each Excel sheet into a PDF table with selectable text, without uploading the file. Each sheet starts on a new page.</p>
 
   <div class="o-frame-top" id="toolFrame" data-state="idle"><div class="o-frame-body">
   <div class="tool">
@@ -955,7 +955,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
     <summary>Help and details</summary>
     <div class="seo-content o-help-body">
       <h2>A data-table conversion, not a visual replica</h2>
-      <p>The converter reads the stored values from each Excel sheet and rebuilds them as a selectable table in PDF, using the sheet name as a heading. It creates one PDF page per sheet. The result is intended for straightforward tabular data, not for reproducing the original workbook design: charts, colors, conditional formatting, merged cells and live formulas are not carried over.</p>
+      <p>The converter reads the stored values from each Excel sheet and rebuilds them as a selectable table in PDF, using the sheet name as a heading. Each sheet starts on a new page. The result is intended for straightforward tabular data, not for reproducing the original workbook design: charts, colors, conditional formatting, merged cells and live formulas are not carried over.</p>
 
       <h2>Workbooks that suit this converter</h2>
       <ul>
@@ -976,7 +976,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="faq-item">
         <div class="q">How are multiple sheets handled?</div>
-        <div>Each sheet becomes one labeled page in the output PDF. Large sheets may require small text or may not fit as comfortably as they would in a spreadsheet, so inspect the result.</div>
+        <div>Each sheet starts on a new page with its name as the heading, and long sheets continue on more pages. Large sheets may require small text or may not fit as comfortably as they would in a spreadsheet, so inspect the result.</div>
       </div>
       <div class="faq-item">
         <div class="q">Is my spreadsheet uploaded to a server?</div>
@@ -1339,9 +1339,55 @@ function unsupportedNote({ missing, allMissing }) {
   return names.length ? `⚠️ Some cells use ${listNames(names)} characters, which this converter can't show yet. They'll come out as unreadable symbols in the PDF.${allMissing ? '' : ' The rest of the text converts normally.'}` : "⚠️ Some characters in this spreadsheet can't be shown in the PDF yet and will come out as unreadable symbols.";
 }
 
+// SheetJS reads any text as a one-sheet workbook, so a letter or a PDF renamed .xlsx would become a meaningless table.
+// Only what Excel writes is read: .xlsx and .xlsb (ZIP), .xls (OLE, or the bare records of its first versions), and the
+// XML and HTML tables that many programs save as .xls.
+class WorkbookError extends Error {}
+function looksLikeWorkbook(bytes) {
+  const starts = (...want) => want.every((b, i) => bytes[i] === b);
+  if (starts(0x50, 0x4B, 0x03, 0x04)) return zipIsWhole(bytes);
+  if (starts(0xD0, 0xCF, 0x11, 0xE0) || (bytes[0] === 0x09 && [0x00, 0x02, 0x04, 0x08].includes(bytes[1]) && bytes[3] === 0)) return true;
+  const text = new TextDecoder(starts(0xFF, 0xFE) ? 'utf-16le' : 'utf-8').decode(bytes).trimStart();
+  return text[0] === '<' && /<(\w+:)?workbook[\s>]|<table[\s>]/i.test(text);
+}
+// Whether the ZIP's sheets, texts and workbook unpack to what its directory says (size and checksum): a damaged one can
+// still be read, but into other numbers and letters. Throws when it can't be unpacked at all.
+function zipIsWhole(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = bytes.length - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054B50) end--;
+  if (end < 0) return false;
+  const files = new Map();
+  const zip = XLSX.CFB.read(bytes, { type: 'array' });
+  zip.FullPaths.forEach((path, i) => files.set(path.replace(/^[^/]*\//, '').toLowerCase(), zip.FileIndex[i].content));
+  let at = view.getUint32(end + 16, true);
+  for (let n = view.getUint16(end + 10, true); n > 0 && at + 46 <= bytes.length && view.getUint32(at, true) === 0x02014B50; n--) {
+    const nameLength = view.getUint16(at + 28, true);
+    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength)).replace(/\\/g, '/').toLowerCase();
+    const content = files.get(name);
+    if (/^xl\/(workbook|sharedstrings|worksheets\/[^/]+)\.(xml|bin)$/.test(name) && content
+      && (content.length !== view.getUint32(at + 24, true) || crc32(content) !== view.getUint32(at + 16, true))) return false;
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return true;
+}
+const CRC_TABLE = Int32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? (n >>> 1) ^ 0xEDB88320 : n >>> 1; return n; });
+function crc32(bytes) {
+  let crc = -1;
+  for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ bytes[i]) & 255];
+  return (crc ^ -1) >>> 0;
+}
+
 // Each sheet's name and its rows that have any text.
 function readSheets(buffer) {
-  const wb = XLSX.read(buffer, { type: 'array', cellText: true });
+  let wb;
+  try {
+    if (!looksLikeWorkbook(new Uint8Array(buffer))) throw new WorkbookError();
+    wb = XLSX.read(buffer, { type: 'array', cellText: true });
+  } catch (err) {
+    if (/password/i.test(err.message)) throw err;
+    throw new WorkbookError();
+  }
   return (wb.SheetNames || []).map((name) => {
     const data = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' });
     return { name, rows: data.filter((row) => row.some((cell) => String(cell).trim() !== '')) };
@@ -1455,6 +1501,7 @@ convertBtn.addEventListener('click', async () => {
     if (mine !== run) return;
     errorMsg.textContent = err instanceof FontLoadError
       ? 'The font for this spreadsheet could not load. Check your connection and try again.'
+      : err instanceof WorkbookError ? 'This file couldn\'t be read as an Excel workbook. It may be damaged.'
       : 'Could not convert this file. Make sure it is a valid Excel spreadsheet.';
     progressMsg.textContent = '';
   }

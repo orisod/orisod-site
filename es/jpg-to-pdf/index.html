@@ -98,7 +98,7 @@
           "name": "¿El PDF conserva la calidad original de la imagen?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "El PDF conserva las dimensiones en píxeles disponibles, pero la nitidez visible o impresa también depende de la escala de página, la compresión original y el visor o la impresora. La conversión no crea detalle y puede no conservar metadatos."
+            "text": "El PDF conserva las dimensiones en píxeles de la imagen, salvo cuando una foto girada supera los 16 megapíxeles. En ese caso, la herramienta reduce sus dimensiones. La nitidez visible o impresa también depende de la escala de página, la compresión original y el visor o la impresora. La conversión no crea detalle, y los metadatos de la foto, como la ubicación, no se copian al PDF."
           }
         }
       ]
@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -415,7 +415,11 @@ h2{margin-top:50px;}
 .tool .file-status{margin:0 0 4px 0;font-size:14px;font-weight:bold;line-height:1.5;max-width:none;word-break:break-all;}
 .action-row{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:20px;}
 .dropzone .o-icon{width:32px;height:32px;color:var(--muted-text);}
+.result .o-btn{margin-top:16px;}
 .file-row button{border:none;border-radius:8px;cursor:pointer;font-family:inherit;}
+.file-row{gap:12px;}
+.file-row span{min-width:0;overflow-wrap:anywhere;}
+.file-row button{flex:none;min-height:32px;padding:6px 12px;}
 .file-row button:hover{filter:brightness(1.08);}
 .file-row button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 /* Sticky nav (Phase 11.5): stays pinned while scrolling. --site-nav-h is kept in sync by the small script right after </header>. */
@@ -988,7 +992,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="faq-item">
         <div class="q">¿El PDF conserva la calidad original de la imagen?</div>
-        <div>El PDF conserva las dimensiones en píxeles disponibles, pero la nitidez visible o impresa también depende de la escala de página, la compresión original y el visor o la impresora. La conversión no crea detalle y puede no conservar metadatos.</div>
+        <div>El PDF conserva las dimensiones en píxeles de la imagen, salvo cuando una foto girada supera los 16 megapíxeles. En ese caso, la herramienta reduce sus dimensiones. La nitidez visible o impresa también depende de la escala de página, la compresión original y el visor o la impresora. La conversión no crea detalle, y los metadatos de la foto, como la ubicación, no se copian al PDF.</div>
       </div>
     </div>
   </details>
@@ -1225,7 +1229,7 @@ function renderFileList() {
     row.appendChild(label);
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
-    removeBtn.textContent = 'Eliminar';
+    removeBtn.textContent = 'Quitar';
     removeBtn.onclick = () => {
       selectedFiles.splice(index, 1);
       renderFileList();

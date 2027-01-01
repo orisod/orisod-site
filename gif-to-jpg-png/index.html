@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -887,7 +887,7 @@ html{overflow-anchor:none;}
         </div>
         <div class="action-row">
           <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-          <button type="button" class="o-btn o-btn-primary" id="convertBtn" disabled>Extract First Frame</button>
+          <button type="button" class="o-btn o-btn-primary" id="convertBtn" disabled>Extract first frame</button>
         </div>
       </div>
     </div>

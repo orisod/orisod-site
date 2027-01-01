@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -884,7 +884,7 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Guardar y descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Guardar cambios</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1249,6 +1249,7 @@ async function handleFile(file) {
     const arrayBuffer = await file.arrayBuffer();
     const pdf = await PDFDocument.load(arrayBuffer);
     if (mine !== run) return;
+    if (!pdf.getPageCount()) throw new Error('no pages');
     selectedFile = file;
 
     fileStatus.textContent = `${file.name} cargado`;
@@ -1261,7 +1262,10 @@ async function handleFile(file) {
   } catch (err) {
     if (mine !== run) return;
     clearFile();
-    errorMsg.textContent = 'No se pudo leer este PDF. Puede estar dañado o protegido con contraseña.';
+    // pdf-lib's own EncryptedPDFError can't be told by instanceof in this build, so its message is.
+    errorMsg.textContent = /is encrypted/.test(err.message)
+      ? 'No se pudo leer este PDF. Puede estar dañado o protegido con contraseña.'
+      : 'No se pudo leer este PDF. Puede estar dañado.';
   }
 }
 
@@ -1272,6 +1276,33 @@ clearLink.addEventListener('click', () => {
   keywordsField.value = '';
   dropResult();
 });
+
+// A PDF can hold its title, author and the rest a second time, as XMP, and older copies of both from earlier saves.
+// The XMP goes, and with it everything that nothing in the file points to any more, so no old value stays behind.
+function dropOldMetadata(pdf) {
+  const { PDFName, PDFRef, PDFDict, PDFArray, PDFStream, PDFInvalidObject } = PDFLib;
+  const { context } = pdf;
+  pdf.catalog.delete(PDFName.of('Metadata'));
+  const { Root, Info, Encrypt, ID } = context.trailerInfo;
+  const reachable = new Set(), pending = [Root, Info, Encrypt, ID];
+  let whole = true; // false once a damaged object hides what it points to
+  while (pending.length) {
+    let value = pending.pop();
+    if (value instanceof PDFRef) {
+      if (reachable.has(value)) continue;
+      reachable.add(value);
+      value = context.lookup(value);
+    }
+    if (value instanceof PDFInvalidObject) whole = false;
+    if (value instanceof PDFStream) value = value.dict;
+    if (value instanceof PDFDict) pending.push(...value.values());
+    else if (value instanceof PDFArray) pending.push(...value.asArray());
+  }
+  const isXmp = (object) => object instanceof PDFStream && object.dict.get(PDFName.of('Type')) === PDFName.of('Metadata');
+  for (const [ref, object] of context.enumerateIndirectObjects()) {
+    if (!reachable.has(ref) && (whole || isXmp(object))) context.delete(ref);
+  }
+}
 
 saveBtn.addEventListener('click', async () => {
   if (!selectedFile) return;
@@ -1289,8 +1320,8 @@ saveBtn.addEventListener('click', async () => {
     pdf.setTitle(titleField.value);
     pdf.setAuthor(authorField.value);
     pdf.setSubject(subjectField.value);
-    const keywords = keywordsField.value.split(',').map(k => k.trim()).filter(Boolean);
-    pdf.setKeywords(keywords);
+    pdf.setKeywords([keywordsField.value.trim()]); // as typed: pdf-lib joins a list with spaces, which loses the commas
+    dropOldMetadata(pdf);
 
     const bytes = await pdf.save();
     if (mine !== run) return;
@@ -1322,11 +1353,11 @@ saveBtn.addEventListener('click', async () => {
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
-    errorMsg.textContent = err.message || 'No se pudo actualizar este PDF.';
+    errorMsg.textContent = 'No se pudo actualizar este PDF.';
   }
 
   saveBtn.disabled = false;
-  saveBtn.textContent = 'Guardar y descargar';
+  saveBtn.textContent = 'Guardar cambios';
   if (document.activeElement === document.body) saveBtn.focus();
 });
 </script>

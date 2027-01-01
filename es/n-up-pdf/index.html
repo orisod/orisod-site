@@ -167,7 +167,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -917,7 +917,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="combineBtn">Combinar y Descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="combineBtn">Combinar páginas</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1544,7 +1544,7 @@ combineBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Descargar PDF Combinado';
+    link.textContent = 'Descargar PDF combinado';
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
@@ -1552,7 +1552,7 @@ combineBtn.addEventListener('click', async () => {
   }
 
   combineBtn.disabled = false;
-  combineBtn.textContent = 'Combinar y Descargar';
+  combineBtn.textContent = 'Combinar páginas';
   if (document.activeElement === document.body) combineBtn.focus();
 });
 </script>

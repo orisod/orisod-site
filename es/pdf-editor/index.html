@@ -167,7 +167,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -360,7 +360,7 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 .annotation-item{display:flex;align-items:center;gap:10px;font-size:13px;padding:7px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;margin-bottom:6px;}
 .annotation-item .tag{flex:none;font-size:10px;font-weight:bold;text-transform:uppercase;padding:2px 6px;border-radius:4px;background:var(--card-bg);color:var(--muted-text);}
 .annotation-item .desc{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.9;}
-.annotation-item button{margin:0;padding:4px 8px;font-size:12px;background:transparent;border:1px solid var(--border);color:var(--muted-text);border-radius:5px;cursor:pointer;font-family:inherit;}
+.annotation-item button{flex:none;min-height:32px;margin:0;padding:6px 12px;font-size:12px;background:transparent;border:1px solid var(--border);color:var(--muted-text);border-radius:5px;cursor:pointer;font-family:inherit;}
 .annotation-item button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 .annotation-item button:hover{border-color:#dc2626;color:#f87171;}
 :root[data-theme="light"] .annotation-item button:hover{color:#dc2626;}
@@ -911,7 +911,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Guardar y descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Guardar cambios</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1741,11 +1741,30 @@ clearAllBtn.addEventListener('click', () => {
   textModeBtn.focus();
 });
 
+// A text as the PDF's font can write it: accents joined to their letters, every kind of space as a plain one, and what
+// nobody sees (direction marks, joiners, emoji styles, control characters) left out.
+function plainText(text) {
+  return text.normalize('NFC').replace(/[^\S\r\n\u00A0]/g, ' ')
+    .replace(/[\u0000-\u0008\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFE0E\uFE0F\uFEFF]/g, '');
+}
+// Stops a download whose text has characters the font can't write, naming each one once.
+function checkText(text, font) {
+  const letters = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(text), (s) => s.segment) : Array.from(text);
+  const bad = [...new Set(letters)].filter((c) => {
+    try { font.encodeText(plainText(c).replace(/[\r\n]/g, '')); return false; } catch (err) { return true; }
+  });
+  if (bad.length) throw Object.assign(new Error('characters'), { shown: `Estos caracteres no se pueden añadir al PDF: ${bad.join(' ')}. Quítalos o cámbialos por otros.` });
+}
+
 downloadBtn.addEventListener('click', async () => {
   if (!selectedFile) return;
   errorMsg.textContent = '';
   progressMsg.textContent = '';
   dropResult();
+  if (!annotations.length) {
+    errorMsg.textContent = 'Haz al menos un cambio antes de descargar.';
+    return;
+  }
   const mine = run;
   downloadBtn.disabled = true;
   downloadBtn.textContent = 'Guardando...';
@@ -1759,6 +1778,7 @@ downloadBtn.addEventListener('click', async () => {
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     if (mine !== run) return;
     const pages = pdfDoc.getPages();
+    checkText(annotations.map(a => (a.type === 'text' ? a.text : '')).join('\n'), font);
 
     for (const a of annotations) {
       const meta = pageMeta[a.pageIndex];
@@ -1789,8 +1809,11 @@ downloadBtn.addEventListener('click', async () => {
         });
       } else if (a.type === 'text') {
         const fontSizePt = a.fontSizePx / scale;
-        try { pdfPage.drawText(a.text, { ...view.at(a.x / scale, view.height - a.y / scale - fontSizePt), size: fontSizePt, font, color: rgb(0.06, 0.09, 0.16), lineHeight: fontSizePt * 1.15, maxWidth: (meta.nativeWidth - a.x / scale - 4) }); }
-        catch (drawErr) { /* skip a single bad annotation rather than aborting the whole save */ }
+        pdfPage.drawText(plainText(a.text), {
+          ...view.at(a.x / scale, view.height - a.y / scale - fontSizePt),
+          size: fontSizePt, font, color: rgb(0.06, 0.09, 0.16), lineHeight: fontSizePt * 1.15,
+          maxWidth: meta.nativeWidth - a.x / scale - 4,
+        });
       }
     }
 
@@ -1822,11 +1845,11 @@ downloadBtn.addEventListener('click', async () => {
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
-    errorMsg.textContent = err.message || 'No se pudo guardar este PDF.';
+    errorMsg.textContent = err.shown || 'No se pudo guardar este PDF.';
   }
 
   downloadBtn.disabled = false;
-  downloadBtn.textContent = 'Guardar y descargar';
+  downloadBtn.textContent = 'Guardar cambios';
   if (document.activeElement === document.body) downloadBtn.focus();
 });
 </script>

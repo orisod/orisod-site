@@ -90,7 +90,7 @@
           "name": "Can I choose where the number appears?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Choose top or bottom and align the number left, center or right. Preview pages with different sizes or rotations and check that the number does not cover existing content."
+            "text": "Yes. Choose top or bottom and align the number left, center or right. Check the downloaded PDF, especially pages with different sizes or rotations, to make sure the number does not cover existing content."
           }
         },
         {
@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -873,12 +873,12 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
         <div class="option-card">
           <h3>Position</h3>
           <div class="position-grid">
-            <button type="button" class="position-btn" data-pos="top-left" aria-pressed="false">Top Left</button>
-            <button type="button" class="position-btn" data-pos="top-center" aria-pressed="false">Top Center</button>
-            <button type="button" class="position-btn" data-pos="top-right" aria-pressed="false">Top Right</button>
-            <button type="button" class="position-btn" data-pos="bottom-left" aria-pressed="false">Bottom Left</button>
-            <button type="button" class="position-btn active" data-pos="bottom-center" aria-pressed="true">Bottom Center</button>
-            <button type="button" class="position-btn" data-pos="bottom-right" aria-pressed="false">Bottom Right</button>
+            <button type="button" class="position-btn" data-pos="top-left" aria-pressed="false">Top left</button>
+            <button type="button" class="position-btn" data-pos="top-center" aria-pressed="false">Top center</button>
+            <button type="button" class="position-btn" data-pos="top-right" aria-pressed="false">Top right</button>
+            <button type="button" class="position-btn" data-pos="bottom-left" aria-pressed="false">Bottom left</button>
+            <button type="button" class="position-btn active" data-pos="bottom-center" aria-pressed="true">Bottom center</button>
+            <button type="button" class="position-btn" data-pos="bottom-right" aria-pressed="false">Bottom right</button>
           </div>
         </div>
         <div class="option-card">
@@ -889,7 +889,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="addNumbersBtn">Add Page Numbers &amp; Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="addNumbersBtn">Add page numbers</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -991,7 +991,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="faq-item">
         <div class="q">Can I choose where the number appears?</div>
-        <div>Yes. Choose top or bottom and align the number left, center or right. Preview pages with different sizes or rotations and check that the number does not cover existing content.</div>
+        <div>Yes. Choose top or bottom and align the number left, center or right. Check the downloaded PDF, especially pages with different sizes or rotations, to make sure the number does not cover existing content.</div>
       </div>
       <div class="faq-item">
         <div class="q">Is my PDF uploaded to a server?</div>
@@ -1416,7 +1416,7 @@ addNumbersBtn.addEventListener('click', async () => {
   }
 
   addNumbersBtn.disabled = false;
-  addNumbersBtn.textContent = 'Add Page Numbers & Download';
+  addNumbersBtn.textContent = 'Add page numbers';
   if (document.activeElement === document.body) addNumbersBtn.focus();
 });
 </script>

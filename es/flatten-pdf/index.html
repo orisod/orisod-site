@@ -167,7 +167,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -1201,7 +1201,17 @@ async function handleFile(file) {
   try {
     const { PDFDocument } = PDFLib;
     const arrayBuffer = await file.arrayBuffer();
-    const pdf = await PDFDocument.load(arrayBuffer);
+    let pdf;
+    try {
+      pdf = await PDFDocument.load(arrayBuffer);
+      if (!pdf.getPageCount()) throw new Error('no pages');
+    } catch (err) {
+      // pdf-lib's own EncryptedPDFError can't be told by instanceof in this build, so its message is.
+      const locked = /is encrypted/.test(err.message);
+      throw Object.assign(err, { shown: locked
+        ? 'Este PDF está protegido con contraseña. Quítala con un programa que pueda abrirlo e inténtalo de nuevo.'
+        : 'No se pudo leer este PDF. Puede estar dañado.' });
+    }
     if (mine !== run) return;
     const form = pdf.getForm();
     const fieldCount = form.getFields().length;
@@ -1246,7 +1256,7 @@ async function handleFile(file) {
     const refocus = document.activeElement === startOverBtn;
     clearFile();
     if (refocus) fileInput.focus();
-    errorMsg.textContent = err.message || 'No se pudo leer o aplanar este PDF. Puede estar dañado o protegido con contraseña.';
+    errorMsg.textContent = err.shown || 'No se pudo leer o aplanar este PDF. Puede estar dañado o protegido con contraseña.';
   }
 }
 </script>
