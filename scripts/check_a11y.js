@@ -137,6 +137,11 @@ const OPEN_STATES = [
   ...["compress-image", "resize-image", "rotate-image", "gif-to-jpg-png", "svg-to-png"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", "upload result", "upload error"].map((open) => ({ path, open }))),
   ...["/remove-blank-pages/", "/es/remove-blank-pages/"].map((path) => ({ path, open: "upload error" })),
+  // Frame batch 4: the multi-file image converters with two files open, with their result rows and Download All (where
+  // the page can make the input itself: PNG, JPG, WEBP), and a file refused.
+  ...["png-to-jpg", "webp-to-jpg", "webp-to-png", "avif-to-jpg-png", "bmp-to-jpg-png", "png-to-webp", "jpg-to-webp", "heic-to-jpg"]
+    .flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => [...(/avif|bmp|heic/.test(path) ? [] : ["upload result"]), "upload loaded", "upload error"].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -148,7 +153,7 @@ const OPEN_STATES = [
   ...["/png-to-webp/", "/es/png-to-webp/"].map((path) => ({ path, open: "format webp error" })),
   // The footer's "Highlights" switch turned off (strip hidden, aria-checked="false"); a normal scan sees it on. One page
   // of each kind: the homepages, a tool page, a frame page, /tools, a post, and the 404 page in English and Spanish.
-  ...["/", "/es/", "/png-to-jpg/", "/es/png-to-jpg/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
+  ...["/", "/es/", "/handwriting-worksheets/", "/es/handwriting-worksheets/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
     "/blog/what-is-exif-data/", "/404.html", "/es/a11y-check-missing-page/"].map((path) => ({ path, open: "footer strip hidden" })),
 ];
 // Frame batch 3: a small picture for each upload tool (made in the page: a PNG, the 16 x 12 GIF and SVG of the smoke
@@ -158,21 +163,26 @@ const UPLOAD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="1
 async function uploadFile(page) {
   if (page.url().includes("gif-to-jpg-png")) return { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") };
   if (page.url().includes("svg-to-png")) return { name: "check.svg", mimeType: "image/svg+xml", buffer: Buffer.from(UPLOAD_SVG) };
-  const b64 = await page.evaluate(() => {
+  // Frame batch 4 converters: the type each one takes (AVIF, BMP and HEIC only by name: the scan never converts them).
+  const url = page.url();
+  const type = /webp-to-/.test(url) ? "webp" : /jpg-to-webp/.test(url) ? "jpeg" : "png";
+  const ext = /avif-to/.test(url) ? "avif" : /bmp-to/.test(url) ? "bmp" : /heic-to/.test(url) ? "heic" : type === "jpeg" ? "jpg" : type;
+  const b64 = await page.evaluate((t) => {
     const c = document.createElement("canvas");
     c.width = 120; c.height = 90;
     const x = c.getContext("2d");
     x.fillStyle = "#2563eb"; x.fillRect(0, 0, 60, 90);
-    return c.toDataURL("image/png").split(",")[1];
-  });
-  return { name: "check.png", mimeType: "image/png", buffer: Buffer.from(b64, "base64") };
+    return c.toDataURL("image/" + t).split(",")[1];
+  }, type);
+  return { name: "check." + ext, mimeType: "image/" + type, buffer: Buffer.from(b64, "base64") };
 }
 const fakeNoWebp = (page) => page.evaluate(() => {
   const p = HTMLCanvasElement.prototype, blob = p.toBlob, url = p.toDataURL;
   p.toBlob = function (cb, type, q) { return blob.call(this, cb, type === "image/webp" ? "image/png" : type, q); };
   p.toDataURL = function (type, q) { return url.call(this, type === "image/webp" ? "image/png" : type, q); };
 });
-const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeBtn", "gif-to-jpg-png": "#convertBtn", "svg-to-png": "#convertBtn" };
+const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeBtn", "gif-to-jpg-png": "#convertBtn", "svg-to-png": "#convertBtn",
+  "png-to-jpg": "#convertBtn", "webp-to-jpg": "#convertBtn", "webp-to-png": "#convertBtn", "png-to-webp": "#convertBtn", "jpg-to-webp": "#convertBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
@@ -189,8 +199,8 @@ const TOOL_STATES = {
       return "#previewImg[src]";
     }
     await page.click(UPLOAD_RUN[slug]);
-    await page.locator("#result a[download]").waitFor({ timeout: 15000 });
-    return "#result a[download]";
+    await page.locator("#result a[download], #results a[download]").first().waitFor({ timeout: 15000 });
+    return page.url().includes("-to-") && !/gif-to|svg-to/.test(page.url()) ? "#results a[download]" : "#result a[download]";
   },
   "upload error": async (page) => {
     await page.setInputFiles("#fileInput", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a picture") });
