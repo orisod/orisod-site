@@ -3236,15 +3236,16 @@ const EXIF_ORIENTATION_CASE = {
   },
 };
 // EXIF Remover's download link appears together with the clean photo and doesn't move: it used to come first and jump
-// down when the photo had loaded above it, away from a click on its way. The link's place on the page is read the moment
-// it's there (before anything else can happen) and on every frame for 600 ms after it.
-async function watchLink(page) {
-  await page.evaluate(() => {
-    const result = document.getElementById("result"), seen = window.linkTops = [];
-    const read = () => { const a = result.querySelector("a[download]"); if (a) seen.push(Math.round(a.getBoundingClientRect().top + scrollY)); };
+// down when the photo had loaded above it, away from a click on its way. Each link's place on the page is read the moment
+// it's there (before anything else can happen) and on every frame for 600 ms after the last one. window.linkTops holds
+// one list of readings per link, in page order.
+async function watchLinks(page, box) {
+  await page.evaluate((box) => {
+    const result = document.querySelector(box), seen = window.linkTops = [];
+    const read = () => result.querySelectorAll("a[download]").forEach((a, i) => (seen[i] ||= []).push(Math.round(a.getBoundingClientRect().top + scrollY)));
     new MutationObserver(read).observe(result, { childList: true });
     (function frame() { read(); requestAnimationFrame(frame); })();
-  });
+  }, box);
 }
 const expectStill = (tops, label) => expect(tops.length > 10 && Math.max(...tops) === Math.min(...tops), `${label}: the link moved ${Math.max(...tops) - Math.min(...tops)} px after it appeared`);
 const EXIF_LINK_CASE = {
@@ -3263,14 +3264,14 @@ const EXIF_LINK_CASE = {
       await page.evaluate(() => { document.getElementById("result").innerHTML = ""; window.linkTops = []; });
       await page.setInputFiles("#fileInput", { name: "photo.jpg", mimeType: "image/jpeg", buffer: photo });
       await page.locator("#removeBtn:not([disabled])").waitFor({ timeout: 10000 });
-      await watchLink(page);
+      await watchLinks(page, "#result");
       const button = page.locator("#removeBtn");
       await button.scrollIntoViewIfNeeded();
       const b = await button.boundingBox();
       await tap(page, b.x + b.width / 2, b.y + b.height / 2, width === 390);
       await page.locator("#result a[download]").waitFor({ timeout: 10000 });
       await page.waitForTimeout(600);
-      return page.evaluate(() => ({ tops: window.linkTops, photo: document.querySelector("#result img")?.getBoundingClientRect().height || 0, links: document.querySelectorAll("#result a[download]").length, error: document.getElementById("errorMsg").textContent }));
+      return page.evaluate(() => ({ tops: window.linkTops[0] || [], photo: document.querySelector("#result img")?.getBoundingClientRect().height || 0, links: document.querySelectorAll("#result a[download]").length, error: document.getElementById("errorMsg").textContent }));
     };
     let last;
     for (const width of [1280, 390]) {
@@ -3289,6 +3290,114 @@ const EXIF_LINK_CASE = {
     expect(!broken.photo && broken.links === 1 && broken.error, `a photo that can't be shown: ${broken.photo} px high, ${broken.links} links, the error "${broken.error}"`);
     return `the link and the photo (${Math.round(last.photo)} px high at 390 px) appear together, by click and by tap, and the link stays put for 600 ms (${last.tops.length} readings); without decoding ahead too; a photo that can't be shown leaves the message and the link; ` +
       mustFail("a link pushed down", () => expectStill([...last.tops, last.tops[0] + 1000], "negative"));
+  },
+};
+
+// The same for PDF to JPG, where each page's picture sits above its own link and the pages come one after another.
+const PDF_TO_JPG_LINK_CASE = {
+  name: "PDF to JPG (the download links stay where they appear)",
+  page: "/pdf-to-jpg/",
+  vendor: [PDFJS, PDFJS_WORKER],
+  worker: PDFJS_WORKER,
+  async run(page) {
+    const pdf = fixturePdf("Fixture", ["page 1", "page 2", "page 3", "page 4", "page 5"]);
+    const convert = async (width, label) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.setInputFiles("#fileInput", { name: "five.pdf", mimeType: "application/pdf", buffer: pdf });
+      await page.locator("#convertBtn:not([disabled])").waitFor({ timeout: 10000 });
+      await watchLinks(page, "#resultsGrid");
+      const button = page.locator("#convertBtn");
+      await button.scrollIntoViewIfNeeded();
+      const b = await button.boundingBox();
+      await tap(page, b.x + b.width / 2, b.y + b.height / 2, width === 390);
+      await page.waitForFunction(() => document.querySelectorAll("#resultsGrid a[download]").length === 5 && !document.getElementById("convertBtn").disabled, null, { timeout: 60000 });
+      await page.waitForTimeout(600);
+      const got = await page.evaluate(() => ({ tops: window.linkTops, error: document.getElementById("errorMsg").textContent,
+        cards: [...document.querySelectorAll("#resultsGrid .result-item")].map((c) => ({ photo: c.querySelector("img")?.getBoundingClientRect().height || 0, text: c.textContent })) }));
+      expect(got.tops.length === 5, `${label}: ${got.tops.length} links watched, not 5`);
+      got.tops.forEach((tops, i) => expectStill(tops, `${label}, page ${i + 1}`));
+      expect(got.cards.every((c, i) => c.text.includes(`five-`) && c.text.includes(`${i + 1}-orisod.jpg`)) && !got.error, `${label}: the cards read ${JSON.stringify(got.cards)}, the error "${got.error}"`);
+      return got;
+    };
+    let last;
+    for (const width of [1280, 390]) {
+      last = await convert(width, `at ${width} px`);
+      expect(last.cards.every((c) => c.photo > 100), `at ${width} px: the pictures are ${last.cards.map((c) => c.photo).join(", ")} px high`);
+    }
+    // If the browser won't decode them ahead, the pictures still show; one that can't be shown leaves its name and its link.
+    await page.evaluate(() => { HTMLImageElement.prototype.decode = async function () { await new Promise((done) => { this.onload = this.onerror = done; }); throw new DOMException("x", "EncodingError"); }; });
+    expect((await convert(1280, "not decoded ahead")).cards.every((c) => c.photo > 100), "not decoded ahead: a picture isn't shown");
+    await page.evaluate(() => { const real = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (done, type, q) { real.call(this, () => done(new Blob(["not a picture"], { type })), type, q); }; });
+    expect((await convert(1280, "pictures that can't be shown")).cards.every((c) => !c.photo), "pictures that can't be shown: one takes up space");
+    return `5 links appear together with their pictures (${Math.round(last.cards[0].photo)} px high at 390 px), by click and by tap, and stay put for 600 ms after the last; without decoding ahead too; a picture that can't be shown leaves its name and its link; ` +
+      mustFail("a link pushed down", () => expectStill([...last.tops[0], last.tops[0][0] + 160], "negative"));
+  },
+};
+
+// The calendar's Hinduism switch: what the preview shows month by month, and what the PDF holds, read as { date, name }.
+// The dates themselves are checked by scripts/tests/calendar_dates.test.mjs.
+const HINDU_CASE = {
+  name: "Calendar generator (Hindu dates)",
+  page: "/calendar-generator/",
+  vendor: ["/assets/vendor/pdf-lib/1.17.1/pdf-lib.min.js"],
+  noJspdf: true,
+  async run(page, lang) {
+    const { hindu } = JSON.parse(await readFile(`${REPO_ROOT}/assets/data/calendar/religious-dates${lang === "es" ? ".es" : ""}.json`, "utf-8"));
+    const years = await page.$$eval("#yearSelect option", (os) => os.map((o) => o.value));
+    expect(years.length === 17, `the page offers ${years.length} years, not 17`);
+    expect(years.every((y) => hindu[y].length === 3), `dates in the data per year: ${years.map((y) => `${y}: ${hindu[y].length}`).join(", ")}`);
+    const preview = () => page.evaluate(() => {
+      const year = document.getElementById("yearSelect").value, found = [];
+      const home = document.getElementById("previewMonthLabel").textContent;
+      for (let m = 0; m < 12; m++) {
+        for (const e of document.querySelectorAll("#monthPreview .evt")) found.push({ label: document.getElementById("previewMonthLabel").textContent, day: e.parentElement.querySelector(".num").textContent, name: e.textContent });
+        document.getElementById("nextMonthBtn").click();
+      }
+      if (document.getElementById("previewMonthLabel").textContent !== home) throw new Error("12 months on isn't the same month");
+      return { year, home, found };
+    });
+    const MONTHS = lang === "es" ? ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+      : ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const dated = (heading, day, name) => {
+      const [month, year] = heading.split(" ");
+      expect(MONTHS.includes(month), `no month in "${heading}"`);
+      return { date: `${year}-${String(MONTHS.indexOf(month) + 1).padStart(2, "0")}-${day.padStart(2, "0")}`, name };
+    };
+    const inPreview = async () => (await preview()).found.map((f) => dated(f.label, f.day, f.name));
+    // Each page of the PDF is written in order: the month, the weekdays, then each day's number followed by its events.
+    const inPdf = async () => {
+      const { bytes } = await savedFrom(page, () => page.click("#downloadBtn"));
+      const found = [];
+      let heading = "", day = "";
+      for (const line of pdfText(bytes).trim().split("\n")) {
+        if (/^\S+ \d{4}$/.test(line)) { heading = line; day = ""; }
+        else if (/^\d{1,2}$/.test(line)) day = line;
+        else if (day) found.push(dated(heading, day, line));
+      }
+      expect(heading.startsWith(MONTHS[11]), `the PDF's last month is "${heading}"`);
+      return found;
+    };
+    const byDate = (list) => JSON.stringify([...list].sort((a, b) => a.date.localeCompare(b.date)));
+    const same = (got, want, label) => expect(byDate(got) === JSON.stringify(want), `${label}: ${byDate(got)}, not ${JSON.stringify(want)}`);
+    const toggle = page.locator("label.switch:has(#tglHindu)");
+    await page.locator("#monthPreview .mp-cell").first().waitFor({ timeout: 30000 });
+    await page.selectOption("#yearSelect", "2024");
+    same(await inPreview(), [], "switched off, the preview");
+    same(await inPdf(), [], "switched off, the PDF");
+    await toggle.click();
+    let last;
+    for (const year of years) {
+      await page.selectOption("#yearSelect", year);
+      same(await inPreview(), hindu[year], `${year}, the preview`);
+      last = await inPdf();
+      same(last, hindu[year], `${year}, the PDF`);
+    }
+    await toggle.click();
+    same(await inPreview(), [], "switched off again, the preview");
+    same(await inPdf(), [], "switched off again, the PDF");
+    return `${years.length} years, ${years.length * 3} dates, each on its day in the preview and the PDF (${last.map((e) => `${e.date} ${e.name}`).join(", ")}), none with the switch off; ` +
+      [mustFail("a date a day late", () => same(last.map((e, i) => (i ? e : { ...e, date: e.date.slice(0, 8) + "28" })), hindu[years.at(-1)], "negative")),
+        mustFail("a date missing", () => same(last.slice(1), hindu[years.at(-1)], "negative"))].join("; ");
   },
 };
 
@@ -6536,6 +6645,8 @@ const CASES = [
   ...geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB }),
   ...formCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB }),
   EXIF_LINK_CASE,
+  PDF_TO_JPG_LINK_CASE,
+  HINDU_CASE,
   ...pageOutputCases({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, DOCX: "/assets/vendor/docx/9.7.1/index.iife.js" }),
 ];
 
