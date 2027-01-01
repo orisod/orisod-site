@@ -336,18 +336,25 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 .mode-btn.active{background:var(--accent);border-color:var(--accent);color:#fff;}
 .mode-btn:disabled{opacity:0.35;cursor:not-allowed;}
 .mode-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-.editor-page-wrap{position:relative;margin:0 auto 24px auto;line-height:0;overflow:hidden;}
-.editor-page-wrap canvas{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--border);}
+.editor-page-wrap{position:relative;margin:0 auto 24px auto;line-height:0;outline:1px solid var(--border);border-radius:6px;}
+.editor-page-wrap canvas{display:block;width:100%;height:auto;border-radius:6px;}
+/* The text and the marks lie over the page at its full size; fitLayers() scales them to the size it's shown at. */
+.page-layers{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;pointer-events:none;}
 .page-label{font-size:12px;opacity:0.6;margin:0 0 6px 0;text-align:center;}
-.pdf-text-layer{position:absolute;left:0;top:0;overflow:hidden;line-height:1;}
+.pdf-text-layer{position:absolute;left:0;top:0;overflow:hidden;line-height:1;pointer-events:auto;transform-origin:0 0;touch-action:pan-y pinch-zoom;}
+.pdf-text-layer[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%);}
+.pdf-text-layer[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%);}
+.pdf-text-layer[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%);}
+.pdf-text-layer span.sideways{touch-action:pan-x pinch-zoom;}
 .pdf-text-layer span{position:absolute;white-space:pre;color:transparent;transform-origin:0 0;cursor:text;}
 .pdf-text-layer.mode-textbox{pointer-events:none;user-select:none;}
 .pdf-text-layer ::selection{background:rgba(37,99,235,.35);}
 .overlay-layer{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;}
 .hl-mark{position:absolute;background:rgba(255,224,0,.55);border-radius:1px;}
 .ul-mark, .st-mark{position:absolute;background:#dc2626;}
-.textbox-mark{position:absolute;color:#0f172a;background:rgba(255,255,255,.85);border:1px dashed var(--accent);padding:1px 3px;white-space:pre-wrap;font-family:Arial, Helvetica, sans-serif;line-height:1.15;}
-.textbox-input{position:absolute;z-index:10;pointer-events:auto;border:1.5px solid var(--accent);background:#ffffff;color:#0f172a;font-family:Arial, Helvetica, sans-serif;padding:2px 4px;resize:none;min-width:120px;min-height:26px;}
+.textbox-mark{position:absolute;color:#0f172a;background:rgba(255,255,255,.85);border:1px dashed var(--accent);padding:1px 3px;margin:-1px 0 0 -4px;width:max-content;white-space:pre-wrap;font-family:Arial, Helvetica, sans-serif;line-height:1.15;}
+.textbox-input{position:absolute;z-index:10;pointer-events:auto;border:1.5px solid var(--accent);background:#ffffff;color:#0f172a;font-family:Arial, Helvetica, sans-serif;padding:2px 4px;resize:none;min-width:120px;max-width:100%;min-height:26px;}
+@media (max-width:600px){.textbox-input{font-size:16px;}} /* 16px stops iPhones from zooming in on focus */
 .annotations-panel{margin-top:20px;border-top:1px solid var(--border);padding-top:16px;}
 .annotations-panel h2{font-size:14px;margin:0 0 10px 0;opacity:0.85;}
 .annotation-item{display:flex;align-items:center;gap:10px;font-size:13px;padding:7px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;margin-bottom:6px;}
@@ -1195,6 +1202,64 @@ function orisodZipName(options) {
   return orisodFileName({ ...options, ext: "zip" });
 }
 // Orisod file name: end
+// Orisod page view: start. Generated from assets/js/orisod-page-view.js by scripts/sync_page_view.py; edit that file, not this block.
+// Page view: orisodPageView(page) says how a viewer shows a pdf-lib page, and turns a place on the page as shown
+// into the place pdf-lib has to draw at. Pages can be turned (/Rotate), cropped (/CropBox) or start away from 0,0,
+// and pdf-lib draws on the page as it is stored, so anything placed by what the person sees goes through here.
+//
+// orisodPageView(page) returns { width, height, rotation, at, box, matrix }: the size in points of the page as shown, its turn
+// (0, 90, 180 or 270, clockwise), and at(x, y, angle), where x and y are points from the bottom left corner of the
+// page as shown (y goes up) and angle turns what is drawn there (0 is upright, counterclockwise). at() returns
+// { x, y, rotate } for pdf-lib's drawText, drawImage, drawRectangle and drawLine. On a page with no turn and no
+// crop that starts at 0,0, at(x, y) is { x, y } unchanged. It only reads the page: never its turn or its boxes.
+//
+// box and matrix put a whole page on another one as it's shown, upright and without what its crop hides:
+// embedPages([page], [view.box], [view.matrix]) gives a picture of view.width x view.height. Draw it with xScale and
+// yScale (pdf-lib's width and height options count from the page as stored). box is the part that shows, as stored:
+// { left, bottom, right, top }. matrix takes a stored point to the page as shown, the other way round from at().
+//
+// It reads the page exactly as PDF.js does, so the sizes are those of getViewport({ scale: 1 }): both boxes and the
+// turn can come from the page's parents, corners can be in any order, the crop is cut to the media box, a crop
+// that can't be read or lies outside is ignored, and a turn that isn't a multiple of 90 counts as none.
+function orisodPageView(page) {
+  const read = (name) => {
+    try {
+      const { x, y, width, height } = page.node[name]().asRectangle();
+      return width && height ? [Math.min(x, x + width), Math.min(y, y + height), Math.max(x, x + width), Math.max(y, y + height)] : null;
+    } catch (err) {
+      return null; // missing, or not four numbers
+    }
+  };
+  const media = read("MediaBox") || [0, 0, 612, 792];
+  const crop = read("CropBox") || media;
+  let box = [Math.max(media[0], crop[0]), Math.max(media[1], crop[1]), Math.min(media[2], crop[2]), Math.min(media[3], crop[3])];
+  if (!(box[2] > box[0] && box[3] > box[1])) box = media;
+  const [left, bottom, right, top] = box;
+
+  let turn = 0;
+  try { turn = page.node.Rotate().asNumber(); } catch (err) { /* none */ }
+  turn = turn % 90 ? 0 : ((turn % 360) + 360) % 360;
+
+  const sideways = turn === 90 || turn === 270;
+  return {
+    width: sideways ? top - bottom : right - left,
+    height: sideways ? right - left : top - bottom,
+    rotation: turn,
+    at(x, y, angle = 0) {
+      const place = turn === 90 ? { x: right - y, y: bottom + x }
+        : turn === 180 ? { x: right - x, y: top - y }
+        : turn === 270 ? { x: left + y, y: top - x }
+        : { x: left + x, y: bottom + y };
+      return { ...place, rotate: { type: "degrees", angle: turn + angle } };
+    },
+    box: { left, bottom, right, top },
+    matrix: turn === 90 ? [0, -1, 1, 0, -bottom, right]
+      : turn === 180 ? [-1, 0, 0, -1, right, top]
+      : turn === 270 ? [0, 1, -1, 0, top, -left]
+      : [1, 0, 0, 1, -left, -bottom]
+  };
+}
+// Orisod page view: end
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/3.11.174/pdf.worker.min.js";
 
 const fileInput = document.getElementById('fileInput');
@@ -1224,9 +1289,10 @@ let numPages = 0;
 let currentMode = 'text';
 let hasAnySelectableText = false;
 
-// pageMeta[pageIndex] = { scale, nativeWidth, nativeHeight, wrapEl, overlayEl, textLayerEl }
+// pageMeta[pageIndex] = { scale, width, height, rotation, nativeWidth, wrapEl, layersEl, overlayEl, textLayerEl }
+// Places are kept in page pixels: width x height, the page at scale, however wide the screen shows it (see shownScale).
 let pageMeta = [];
-// annotations = [{ id, type, pageIndex, rects:[{x,y,width,height}], text, fontSizePx, x, y, els:[...] }]
+// annotations = [{ id, type, pageIndex, rects:[{x,y,width,height,turn}], text, fontSizePx, x, y, els:[...] }]
 let annotations = [];
 let nextAnnId = 1;
 let loadRun = 0; // a PDF still loading, or its pages still being drawn, after Start over or another PDF is dropped
@@ -1339,14 +1405,15 @@ async function handleFile(file) {
     if (!(await buildPages(mine, pdf))) return;
     progressMsg.textContent = '';
 
+    toolbar.querySelectorAll('.mode-btn:not([data-mode="text"])').forEach(b => b.disabled = !hasAnySelectableText);
     if (!hasAnySelectableText) {
       disclaimer.style.display = 'block';
       disclaimer.innerHTML = '⚠️ No selectable text was found in this PDF (likely a scan or image-only file), so Highlight, Underline, and Strikethrough are disabled. Text boxes still work. Run it through <a href="/ocr-pdf/" style="color:inherit;text-decoration:underline;">OCR PDF</a> first if you need to mark up existing text.';
-      toolbar.querySelectorAll('.mode-btn[data-mode="highlight"], .mode-btn[data-mode="underline"], .mode-btn[data-mode="strikethrough"]').forEach(b => b.disabled = true);
     }
 
     setMode('text');
     editorWorkspace.hidden = false;
+    fitLayers();
     downloadBtn.disabled = false;
     if (document.activeElement === startOverBtn || document.activeElement === document.body) textModeBtn.focus();
   } catch (err) {
@@ -1383,14 +1450,20 @@ async function buildPages(mine, doc) {
     if (mine !== loadRun) return false;
     wrap.appendChild(canvas);
 
+    const layersEl = document.createElement('div');
+    layersEl.className = 'page-layers';
+    layersEl.style.width = viewport.width + 'px';
+    layersEl.style.height = viewport.height + 'px';
+    wrap.appendChild(layersEl);
+
     const textLayerEl = document.createElement('div');
     textLayerEl.className = 'pdf-text-layer';
     textLayerEl.style.setProperty('--scale-factor', scale);
-    wrap.appendChild(textLayerEl);
+    layersEl.appendChild(textLayerEl);
 
     const overlayEl = document.createElement('div');
     overlayEl.className = 'overlay-layer';
-    wrap.appendChild(overlayEl);
+    layersEl.appendChild(overlayEl);
 
     pagesContainer.appendChild(wrap);
 
@@ -1404,17 +1477,102 @@ async function buildPages(mine, doc) {
 
     const pageIndex = i - 1;
     pageMeta[pageIndex] = {
-      scale, nativeWidth: nativeViewport.width, nativeHeight: nativeViewport.height,
-      wrapEl: wrap, overlayEl, textLayerEl,
+      scale, width: viewport.width, height: viewport.height, rotation: viewport.rotation, nativeWidth: nativeViewport.width,
+      wrapEl: wrap, layersEl, overlayEl, textLayerEl,
     };
+    textLayerEl.querySelectorAll('span').forEach(span => span.classList.toggle('sideways', textTurn(pageMeta[pageIndex], span) % 180 !== 0));
 
-    wrap.addEventListener('mouseup', () => onPageMouseUp(pageIndex));
+    wrap.addEventListener('mouseup', () => markSelection(pageIndex));
     wrap.addEventListener('click', (e) => onPageClick(pageIndex, e));
+    selectByTouch(pageIndex);
   }
   return true;
 }
 
-function onPageMouseUp(pageIndex) {
+// How big the page is shown: 1 at its full size, less on a screen narrower than the page.
+function shownScale(meta) {
+  const shown = meta.wrapEl.getBoundingClientRect().width / meta.width;
+  return Math.abs(shown - 1) < 0.001 ? 1 : shown;
+}
+
+function fitLayers() {
+  pageMeta.forEach(meta => {
+    const shown = shownScale(meta);
+    if (shown > 0) meta.layersEl.style.transform = shown === 1 ? '' : `scale(${shown})`;
+  });
+}
+new ResizeObserver(fitLayers).observe(pagesContainer);
+
+// Which way a piece of text runs on the page as shown: 0 upright, 90 downwards, 180 upside down, 270 upwards.
+function textTurn(meta, span) {
+  const m = new DOMMatrix(span.style.transform); // as PDF.js wrote it
+  const degrees = meta.rotation + Math.atan2(m.b, m.a) * 180 / Math.PI;
+  return ((Math.round(degrees / 90) * 90) % 360 + 360) % 360;
+}
+
+// A finger drag doesn't select text on its own, so it's done here: from the letter where the finger
+// goes down to the letter where it lifts. A drag across the lines scrolls the page as usual (touch-action).
+function selectByTouch(pageIndex) {
+  const meta = pageMeta[pageIndex];
+  const layer = meta.textLayerEl;
+  let drag = null;
+  layer.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || !e.isPrimary || currentMode === 'text') return;
+    window.getSelection().removeAllRanges();
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, from: letterAt(meta, e.clientX, e.clientY, 12), selecting: false };
+  });
+  layer.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const to = letterAt(meta, e.clientX, e.clientY, drag.from ? Infinity : 12);
+    if (!to) return;
+    if (!drag.from) drag.from = to;
+    if (!drag.selecting) {
+      const [along, across] = [Math.abs(e.clientX - drag.x), Math.abs(e.clientY - drag.y)];
+      if (to.sideways ? across < along : along < across) { drag = null; return; }
+      drag.selecting = true;
+    }
+    window.getSelection().setBaseAndExtent(drag.from.node, drag.from.offset, to.node, to.offset);
+  });
+  layer.addEventListener('pointerup', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    markSelection(pageIndex);
+  });
+  layer.addEventListener('pointercancel', () => { drag = null; });
+  // Otherwise a quick drag counts as a flick, and Chrome ignores the next tap.
+  layer.addEventListener('touchmove', (e) => { if (drag && drag.selecting && e.cancelable) e.preventDefault(); }, { passive: false });
+}
+
+// The place between two letters nearest to a point on the screen: { node, offset, sideways }, or null when no line is
+// within reach (in screen pixels). The line the point is on comes first, then the nearest end of its text.
+function letterAt(meta, x, y, reach) {
+  let best = null;
+  meta.textLayerEl.querySelectorAll('span').forEach(span => {
+    const r = span.getBoundingClientRect();
+    if (!r.width || !r.height || !span.textContent.trim()) return;
+    const dx = Math.max(r.left - x, 0, x - r.right);
+    const dy = Math.max(r.top - y, 0, y - r.bottom);
+    const sideways = span.classList.contains('sideways');
+    const [across, along] = sideways ? [dx, dy] : [dy, dx];
+    if (across > reach || (reach !== Infinity && along > reach)) return;
+    if (!best || across < best.across || (across === best.across && along < best.along)) best = { across, along, r, sideways };
+  });
+  if (!best) return null;
+  const { r, sideways } = best;
+  const px = Math.min(Math.max(x, r.left + 0.5), r.right - 0.5);
+  const py = Math.min(Math.max(y, r.top + 0.5), r.bottom - 0.5);
+  let node, offset;
+  if (document.caretPositionFromPoint) {
+    const caret = document.caretPositionFromPoint(px, py);
+    if (caret) ({ offsetNode: node, offset } = caret);
+  } else {
+    const caret = document.caretRangeFromPoint(px, py);
+    if (caret) ({ startContainer: node, startOffset: offset } = caret);
+  }
+  return node && node.nodeType === Node.TEXT_NODE && meta.textLayerEl.contains(node) ? { node, offset, sideways } : null;
+}
+
+function markSelection(pageIndex) {
   if (currentMode === 'text') return;
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed) return;
@@ -1422,11 +1580,20 @@ function onPageMouseUp(pageIndex) {
   if (!pageMeta[pageIndex].textLayerEl.contains(range.commonAncestorContainer) &&
       !pageMeta[pageIndex].textLayerEl.contains(range.commonAncestorContainer.parentElement)) return;
 
-  const wrapRect = pageMeta[pageIndex].wrapEl.getBoundingClientRect();
+  const meta = pageMeta[pageIndex];
+  const wrapRect = meta.wrapEl.getBoundingClientRect();
+  const shown = shownScale(meta);
+  const spans = Array.from(meta.textLayerEl.querySelectorAll('span'))
+    .filter(span => range.intersectsNode(span))
+    .map(span => ({ box: span.getBoundingClientRect(), turn: textTurn(meta, span) }));
   const rawRects = Array.from(range.getClientRects());
   const rects = rawRects
-    .filter(r => r.width > 1 && r.height > 1)
-    .map(r => ({ x: r.x - wrapRect.x, y: r.y - wrapRect.y, width: r.width, height: r.height }));
+    .map(r => {
+      const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+      const span = spans.find(({ box }) => cx >= box.left && cx <= box.right && cy >= box.top && cy <= box.bottom);
+      return { x: (r.x - wrapRect.x) / shown, y: (r.y - wrapRect.y) / shown, width: r.width / shown, height: r.height / shown, turn: span ? span.turn : 0 };
+    })
+    .filter(r => r.width > 1 && r.height > 1);
 
   sel.removeAllRanges();
   if (rects.length === 0) return;
@@ -1443,16 +1610,19 @@ function onPageMouseUp(pageIndex) {
 function onPageClick(pageIndex, e) {
   if (currentMode !== 'text') return;
   if (e.target.closest('.textbox-input')) return;
-  const wrap = pageMeta[pageIndex].wrapEl;
+  const meta = pageMeta[pageIndex];
+  const wrap = meta.wrapEl;
   const wrapRect = wrap.getBoundingClientRect();
-  const x = e.clientX - wrapRect.x;
-  const y = e.clientY - wrapRect.y;
+  const shown = shownScale(meta);
+  const x = (e.clientX - wrapRect.x) / shown;
+  const y = (e.clientY - wrapRect.y) / shown;
 
   const input = document.createElement('textarea');
   input.className = 'textbox-input';
-  input.style.left = x + 'px';
-  input.style.top = y + 'px';
   wrap.appendChild(input);
+  // The box to type in stays on the page near its right edge; the text still goes where the click was.
+  input.style.left = Math.max(0, Math.min(x / meta.width, 1 - input.offsetWidth / wrapRect.width)) * 100 + '%';
+  input.style.top = (y / meta.height) * 100 + '%';
   input.focus();
 
   const doc = loadRun;
@@ -1468,7 +1638,8 @@ function onPageClick(pageIndex, e) {
 
 function addAnnotation(data) {
   const id = nextAnnId++;
-  const overlayEl = pageMeta[data.pageIndex].overlayEl;
+  const meta = pageMeta[data.pageIndex];
+  const overlayEl = meta.overlayEl;
   const els = [];
 
   if (data.type === 'highlight') {
@@ -1482,12 +1653,15 @@ function addAnnotation(data) {
     });
   } else if (data.type === 'underline' || data.type === 'strikethrough') {
     const cls = data.type === 'underline' ? 'ul-mark' : 'st-mark';
-    const yFrac = data.type === 'underline' ? 0.9 : 0.5;
     data.rects.forEach(r => {
+      const line = markLine(data.type, r);
+      const thickness = Math.max(1.5, line.thickness);
       const div = document.createElement('div');
       div.className = cls;
-      div.style.left = r.x + 'px'; div.style.top = (r.y + r.height * yFrac) + 'px';
-      div.style.width = r.width + 'px'; div.style.height = Math.max(1.5, r.height * 0.06) + 'px';
+      div.style.left = (line.sideways ? line.x1 - thickness / 2 : line.x1) + 'px';
+      div.style.top = (line.sideways ? line.y1 : line.y1 - thickness / 2) + 'px';
+      div.style.width = (line.sideways ? thickness : r.width) + 'px';
+      div.style.height = (line.sideways ? r.height : thickness) + 'px';
       overlayEl.appendChild(div);
       els.push(div);
     });
@@ -1496,6 +1670,7 @@ function addAnnotation(data) {
     div.className = 'textbox-mark';
     div.style.left = data.x + 'px'; div.style.top = data.y + 'px';
     div.style.fontSize = data.fontSizePx + 'px';
+    div.style.maxWidth = Math.max(9, meta.width - data.x - 4 * meta.scale + 8) + 'px'; // lines break where the PDF's do (8 is the frame around them)
     div.textContent = data.text;
     overlayEl.appendChild(div);
     els.push(div);
@@ -1504,6 +1679,19 @@ function addAnnotation(data) {
   annotations.push({ id, els, ...data });
   dropResult();
   updateAnnotationsList();
+}
+
+// The line that underlines or strikes through a piece of text, in page pixels, along the text whichever way it runs.
+function markLine(type, r) {
+  const sideways = r.turn % 180 !== 0;
+  let down = type === 'underline' ? 0.9 : 0.5; // from the top of the letters to their foot
+  if (r.turn === 90 || r.turn === 180) down = 1 - down;
+  if (sideways) {
+    const x = r.x + r.width * down;
+    return { sideways, x1: x, y1: r.y, x2: x, y2: r.y + r.height, thickness: r.width * 0.06 };
+  }
+  const y = r.y + r.height * down;
+  return { sideways, x1: r.x, y1: y, x2: r.x + r.width, y2: y, thickness: r.height * 0.06 };
 }
 
 function removeAnnotation(id) {
@@ -1579,33 +1767,33 @@ downloadBtn.addEventListener('click', async () => {
       const meta = pageMeta[a.pageIndex];
       const pdfPage = pages[a.pageIndex];
       const scale = meta.scale;
-      const nativeHeight = meta.nativeHeight;
+      const view = orisodPageView(pdfPage);
+      // A place in page pixels, from the top left, as pdf-lib needs it.
+      const at = (x, y) => view.at(x / scale, view.height - y / scale);
 
       if (a.type === 'highlight') {
         a.rects.forEach(r => {
           pdfPage.drawRectangle({
-            x: r.x / scale,
-            y: nativeHeight - (r.y + r.height) / scale,
+            ...at(r.x, r.y + r.height),
             width: r.width / scale,
             height: r.height / scale,
             color: rgb(1, 0.878, 0), opacity: 0.45,
           });
         });
       } else if (a.type === 'underline' || a.type === 'strikethrough') {
-        const yFrac = a.type === 'underline' ? 0.9 : 0.5;
         a.rects.forEach(r => {
-          const yPx = r.y + r.height * yFrac;
+          const line = markLine(a.type, r);
           pdfPage.drawLine({
-            start: { x: r.x / scale, y: nativeHeight - yPx / scale },
-            end: { x: (r.x + r.width) / scale, y: nativeHeight - yPx / scale },
-            thickness: Math.max(0.75, (r.height * 0.06) / scale),
+            start: at(line.x1, line.y1),
+            end: at(line.x2, line.y2),
+            thickness: Math.max(0.75, line.thickness / scale),
             color: rgb(0.86, 0.15, 0.15),
           });
         });
       } else if (a.type === 'text') {
         const fontSizePt = a.fontSizePx / scale;
         let val;
-        try { val = a.text; pdfPage.drawText(val, { x: a.x / scale, y: nativeHeight - a.y / scale - fontSizePt, size: fontSizePt, font, color: rgb(0.06, 0.09, 0.16), lineHeight: fontSizePt * 1.15, maxWidth: (meta.nativeWidth - a.x / scale - 4) }); }
+        try { val = a.text; pdfPage.drawText(val, { ...view.at(a.x / scale, view.height - a.y / scale - fontSizePt), size: fontSizePt, font, color: rgb(0.06, 0.09, 0.16), lineHeight: fontSizePt * 1.15, maxWidth: (meta.nativeWidth - a.x / scale - 4) }); }
         catch (drawErr) { /* skip a single bad annotation rather than aborting the whole save */ }
       }
     }

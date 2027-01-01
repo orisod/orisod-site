@@ -1222,6 +1222,64 @@ function orisodZipName(options) {
   return orisodFileName({ ...options, ext: "zip" });
 }
 // Orisod file name: end
+// Orisod page view: start. Generated from assets/js/orisod-page-view.js by scripts/sync_page_view.py; edit that file, not this block.
+// Page view: orisodPageView(page) says how a viewer shows a pdf-lib page, and turns a place on the page as shown
+// into the place pdf-lib has to draw at. Pages can be turned (/Rotate), cropped (/CropBox) or start away from 0,0,
+// and pdf-lib draws on the page as it is stored, so anything placed by what the person sees goes through here.
+//
+// orisodPageView(page) returns { width, height, rotation, at, box, matrix }: the size in points of the page as shown, its turn
+// (0, 90, 180 or 270, clockwise), and at(x, y, angle), where x and y are points from the bottom left corner of the
+// page as shown (y goes up) and angle turns what is drawn there (0 is upright, counterclockwise). at() returns
+// { x, y, rotate } for pdf-lib's drawText, drawImage, drawRectangle and drawLine. On a page with no turn and no
+// crop that starts at 0,0, at(x, y) is { x, y } unchanged. It only reads the page: never its turn or its boxes.
+//
+// box and matrix put a whole page on another one as it's shown, upright and without what its crop hides:
+// embedPages([page], [view.box], [view.matrix]) gives a picture of view.width x view.height. Draw it with xScale and
+// yScale (pdf-lib's width and height options count from the page as stored). box is the part that shows, as stored:
+// { left, bottom, right, top }. matrix takes a stored point to the page as shown, the other way round from at().
+//
+// It reads the page exactly as PDF.js does, so the sizes are those of getViewport({ scale: 1 }): both boxes and the
+// turn can come from the page's parents, corners can be in any order, the crop is cut to the media box, a crop
+// that can't be read or lies outside is ignored, and a turn that isn't a multiple of 90 counts as none.
+function orisodPageView(page) {
+  const read = (name) => {
+    try {
+      const { x, y, width, height } = page.node[name]().asRectangle();
+      return width && height ? [Math.min(x, x + width), Math.min(y, y + height), Math.max(x, x + width), Math.max(y, y + height)] : null;
+    } catch (err) {
+      return null; // missing, or not four numbers
+    }
+  };
+  const media = read("MediaBox") || [0, 0, 612, 792];
+  const crop = read("CropBox") || media;
+  let box = [Math.max(media[0], crop[0]), Math.max(media[1], crop[1]), Math.min(media[2], crop[2]), Math.min(media[3], crop[3])];
+  if (!(box[2] > box[0] && box[3] > box[1])) box = media;
+  const [left, bottom, right, top] = box;
+
+  let turn = 0;
+  try { turn = page.node.Rotate().asNumber(); } catch (err) { /* none */ }
+  turn = turn % 90 ? 0 : ((turn % 360) + 360) % 360;
+
+  const sideways = turn === 90 || turn === 270;
+  return {
+    width: sideways ? top - bottom : right - left,
+    height: sideways ? right - left : top - bottom,
+    rotation: turn,
+    at(x, y, angle = 0) {
+      const place = turn === 90 ? { x: right - y, y: bottom + x }
+        : turn === 180 ? { x: right - x, y: top - y }
+        : turn === 270 ? { x: left + y, y: top - x }
+        : { x: left + x, y: bottom + y };
+      return { ...place, rotate: { type: "degrees", angle: turn + angle } };
+    },
+    box: { left, bottom, right, top },
+    matrix: turn === 90 ? [0, -1, 1, 0, -bottom, right]
+      : turn === 180 ? [-1, 0, 0, -1, right, top]
+      : turn === 270 ? [0, 1, -1, 0, top, -left]
+      : [1, 0, 0, 1, -left, -bottom]
+  };
+}
+// Orisod page view: end
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/3.11.174/pdf.worker.min.js";
 
 const fileInput = document.getElementById('fileInput');
@@ -1254,7 +1312,8 @@ let currentPosition = 'middle-center';
 let run = 0; // a PDF still loading or a watermark still being applied after Start over, another PDF or a changed setting is dropped
 let resultUrl = null;
 let pageCanvas = null; // page 1, drawn once when the PDF opens
-let pageScale = 1;
+let previewPage = null; // its size as shown: { width, height } in points, and its scale on the canvases
+let previewFont = null;
 
 // The result of an earlier run goes (its address released), and a run still going is dropped.
 function dropResult() {
@@ -1270,6 +1329,7 @@ function clearFile() {
   selectedFile = null;
   if (pdfJsDoc) { pdfJsDoc.destroy(); pdfJsDoc = null; }
   pageCanvas = null;
+  previewPage = null;
   dropResult();
   originalCanvas.width = originalCanvas.height = 0;
   previewCanvas.width = previewCanvas.height = 0;
@@ -1319,7 +1379,8 @@ async function renderPage1(doc) {
   canvas.width = viewport.width;
   canvas.height = viewport.height;
   await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-  return { canvas, scale };
+  if (!previewFont) previewFont = await (await PDFLib.PDFDocument.create()).embedFont(PDFLib.StandardFonts.HelveticaBold);
+  return { canvas, shown: { width: nativeViewport.width, height: nativeViewport.height, scale } };
 }
 
 // The frame opens once page 1 is drawn, with focus on the Text field.
@@ -1343,7 +1404,7 @@ async function handleFile(file) {
     if (mine !== run) return;
     selectedFile = file;
     pageCanvas = drawn.canvas;
-    pageScale = drawn.scale;
+    previewPage = drawn.shown;
     originalCanvas.width = pageCanvas.width;
     originalCanvas.height = pageCanvas.height;
     originalCanvas.getContext('2d').drawImage(pageCanvas, 0, 0);
@@ -1402,37 +1463,76 @@ function renderPreview() {
   const ctx = previewCanvas.getContext('2d');
   ctx.drawImage(pageCanvas, 0, 0);
 
-  drawWatermarkOnCanvas(ctx, pageCanvas.width, pageCanvas.height, pageScale);
+  drawWatermarkOnCanvas(ctx, previewPage.width, previewPage.height, previewPage.scale);
 }
 
-function drawWatermarkOnCanvas(ctx, cw, ch, scale) {
+// Where the watermark goes on a page of width x height points, for the preview and the PDF alike: where its first
+// letter starts, in points from the page's bottom left corner, and its font size. That's the chosen position and
+// size, but all of the text stays on the page: it moves only as far as it has to, and shrinks only if it can't fit.
+function placeWatermark(width, height, text, font) {
+  let size = parseInt(sizeSlider.value, 10);
+  const angle = (parseInt(rotationSlider.value, 10) * Math.PI) / 180;
+  // pdf-lib's width counts kerning but its text is drawn without it, so what the letters take up is summed apart.
+  let textWidth = font.widthOfTextAtSize(text, size);
+  const drawnWidth = [...text].reduce((sum, c) => sum + font.widthOfTextAtSize(c, size), 0);
+
+  // How far the slanted text reaches from its start: both ends, up to its tallest letter and down to its lowest.
+  const tall = /[\u00C0-\u00DE\u0160\u0178\u017D]/.test(text) ? 0.97 : 0.77; // accented capitals
+  const low = /^[A-Z0-9 .\-]*$/.test(text) ? 0.02 : 0.23; // plain capitals and digits sit on the line
+  const corners = [0, drawnWidth].flatMap((x) => [-low * size, tall * size].map((y) => [
+    x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)]));
+  let [left, right, down, up] = [Math.min(...corners.map((c) => c[0])), Math.max(...corners.map((c) => c[0])),
+    Math.min(...corners.map((c) => c[1])), Math.max(...corners.map((c) => c[1]))];
+  let edge = 0;
+  let fit = Math.min(width / (right - left), height / (up - down));
+  if (fit < 1) {
+    fit *= 0.96;
+    edge = 0.02 * Math.min(width, height);
+    [size, textWidth, left, right, down, up] = [size, textWidth, left, right, down, up].map((v) => v * fit);
+  }
+
+  const margin = size * 0.6;
+  let x, y;
+  if (currentPosition.includes('left')) x = margin;
+  else if (currentPosition.includes('right')) x = width - textWidth - margin;
+  else x = (width - textWidth) / 2;
+
+  if (currentPosition.includes('top')) y = height - margin - size * 0.8;
+  else if (currentPosition.includes('bottom')) y = margin;
+  else y = height / 2;
+
+  return {
+    x: Math.min(Math.max(x, edge - left), width - edge - right),
+    y: Math.min(Math.max(y, edge - down), height - edge - up),
+    size,
+    drawnWidth: drawnWidth * Math.min(1, fit),
+  };
+}
+
+function drawWatermarkOnCanvas(ctx, width, height, scale) {
   const text = textInput.value || '';
   if (!text) return;
 
-  const fontSizePx = parseInt(sizeSlider.value, 10) * scale;
   const opacity = parseInt(opacitySlider.value, 10) / 100;
   const rotation = parseInt(rotationSlider.value, 10);
   const color = colorInput.value;
 
+  let place;
+  try {
+    place = placeWatermark(width, height, text, previewFont);
+  } catch (err) {
+    return; // a character the PDF's font doesn't have: the download says which one
+  }
+
   ctx.save();
-  ctx.font = `bold ${fontSizePx}px Arial`;
+  ctx.font = `bold ${place.size * scale}px Arial`;
+  ctx.fontKerning = 'none';
   ctx.fillStyle = hexToRgba(color, opacity);
   ctx.textBaseline = 'alphabetic';
 
-  const textWidth = ctx.measureText(text).width;
-  const margin = fontSizePx * 0.6;
-  let x, y;
-
-  if (currentPosition.includes('left')) x = margin;
-  else if (currentPosition.includes('right')) x = cw - textWidth - margin;
-  else x = (cw - textWidth) / 2;
-
-  if (currentPosition.includes('top')) y = margin + fontSizePx * 0.8;
-  else if (currentPosition.includes('bottom')) y = ch - margin;
-  else y = ch / 2 + fontSizePx * 0.3;
-
-  ctx.translate(x, y);
+  ctx.translate(place.x * scale, (height - place.y) * scale);
   ctx.rotate((-rotation * Math.PI) / 180);
+  ctx.scale((place.drawnWidth * scale) / ctx.measureText(text).width, 1); // as wide as in the PDF, whatever font this device has for Arial
   ctx.fillText(text, 0, 0);
   ctx.restore();
 }
@@ -1452,7 +1552,7 @@ downloadBtn.addEventListener('click', async () => {
       throw new Error('Enter watermark text first.');
     }
 
-    const { PDFDocument, StandardFonts, rgb, degrees } = PDFLib;
+    const { PDFDocument, StandardFonts, rgb } = PDFLib;
     const arrayBuffer = await selectedFile.arrayBuffer();
     if (mine !== run) return;
     const pdfDoc = await PDFDocument.load(arrayBuffer);
@@ -1460,30 +1560,17 @@ downloadBtn.addEventListener('click', async () => {
     const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     if (mine !== run) return;
 
-    const fontSize = parseInt(sizeSlider.value, 10);
     const opacity = parseInt(opacitySlider.value, 10) / 100;
     const rotation = parseInt(rotationSlider.value, 10);
     const { r, g, b } = hexToUnitRgb(colorInput.value);
 
     for (const page of pdfDoc.getPages()) {
-      const { width, height } = page.getSize();
-      const textWidth = font.widthOfTextAtSize(text, fontSize);
-      const margin = fontSize * 0.6;
-      let x, y;
-
-      if (currentPosition.includes('left')) x = margin;
-      else if (currentPosition.includes('right')) x = width - textWidth - margin;
-      else x = (width - textWidth) / 2;
-
-      if (currentPosition.includes('top')) y = height - margin - fontSize * 0.8;
-      else if (currentPosition.includes('bottom')) y = margin;
-      else y = height / 2;
-
+      const view = orisodPageView(page);
+      const { x, y, size } = placeWatermark(view.width, view.height, text, font);
       page.drawText(text, {
-        x, y, size: fontSize, font,
+        ...view.at(x, y, rotation), size, font,
         color: rgb(r, g, b),
         opacity,
-        rotate: degrees(rotation),
       });
     }
 
