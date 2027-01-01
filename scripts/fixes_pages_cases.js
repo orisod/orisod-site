@@ -29,6 +29,11 @@ const numbered = (n) => Array.from({ length: n }, (_, i) => [`Page ${i + 1}`]);
 
 export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB, JSPDF }) {
   const same = (got, want, what) => expect(JSON.stringify(got) === JSON.stringify(want), `${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+  // Every check of a case is made, and the failure names each one that didn't hold.
+  const together = () => {
+    const bad = [];
+    return { check(fn) { try { return fn(); } catch (e) { bad.push(e.message); return ""; } }, end() { expect(!bad.length, bad.join("; ")); } };
+  };
   const active = (page) => page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 30000 });
   // The frame has finished growing to its content, so places can be read.
   const settled = (page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
@@ -98,17 +103,18 @@ export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
     vendor: [PDFJS, PDFJS_WORKER, PDFLIB],
     async run(page, lang) {
       const line = slug === "rotate-pdf" ? "#pageInfo" : "#sizeReadout";
-      const out = [];
+      const out = [], t = together();
       await page.setInputFiles("#fileInput", pdfFile("three.pdf", numbered(3)));
       await active(page);
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 900 });
         await settled(page);
         const over = await gap(page, "#fileStatus", line), under = await gap(page, line, "#editor");
-        expect(over >= 8 && under >= 12, `at ${width} px: ${over} px over the line and ${under} px under it`);
+        t.check(() => expect(over >= 8 && under >= 12, `at ${width} px: ${over} px over the line and ${under} px under it`));
         out.push(`${width} px: ${over} over, ${under} under`);
-        if (extra) out.push(await extra(page, lang, width));
+        if (extra) out.push(await extra(page, lang, width, t));
       }
+      t.end();
       await noScroll(page, tool);
       return out.join("; ");
     },
@@ -167,14 +173,17 @@ export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
         };
         await page.setInputFiles("#fileInput", pdfFile("three.pdf", numbered(3)));
         await active(page);
-        for (const raw of ["9", "2, 9", "2-5", "0"]) same(await type(raw), { text: A1[lang](3), warn: true, save: false }, `"${raw}"`);
+        const t = together();
+        const typed = async (raw, want, what) => { const got = await type(raw); t.check(() => same(got, want, what)); };
+        for (const raw of ["9", "2, 9", "2-5", "0"]) await typed(raw, { text: A1[lang](3), warn: true, save: false }, `"${raw}"`);
         await noScroll(page, "with the message");
-        same(await type("1-2"), { text: lang === "es" ? "Se eliminarán 2 de 3 páginas. Quedará 1 página." : "This will delete 2 of 3 pages. 1 page will remain.", warn: false, save: true }, "one page left");
-        same(await type("1"), { text: lang === "es" ? "Se eliminarán 1 de 3 páginas. Quedarán 2 páginas." : "This will delete 1 of 3 pages. 2 pages will remain.", warn: false, save: true }, "two pages left");
+        await typed("1-2", { text: lang === "es" ? "Se eliminarán 2 de 3 páginas. Quedará 1 página." : "This will delete 2 of 3 pages. 1 page will remain.", warn: false, save: true }, "one page left");
+        await typed("1", { text: lang === "es" ? "Se eliminarán 1 de 3 páginas. Quedarán 2 páginas." : "This will delete 1 of 3 pages. 2 pages will remain.", warn: false, save: true }, "two pages left");
         await page.click("#startOverBtn");
         await page.setInputFiles("#fileInput", pdfFile("one.pdf", numbered(1)));
         await active(page);
-        same(await type("2"), { text: A1B[lang], warn: true, save: false }, "page 2 of a one-page PDF");
+        await typed("2", { text: A1B[lang], warn: true, save: false }, "page 2 of a one-page PDF");
+        t.end();
         return `pages past the end say "${A1[lang](3)}" or "${A1B[lang]}" and keep the button off; one page left reads right`;
       },
     },
@@ -229,19 +238,19 @@ export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
         return `pages moved by click, Enter and Space with focus kept, saved as 1,3,4,2 and 3,1,4,2; buttons of 32 px or more inside their cards at ${sizes.join(", ")} px`;
       },
     },
-    sizeLineCase("Rotate PDF", "rotate-pdf", async (page, lang, width) => {
+    sizeLineCase("Rotate PDF", "rotate-pdf", async (page, lang, width, t) => {
       const field = await page.evaluate(() => {
         const f = document.getElementById("pagesInput"), s = getComputedStyle(f), ctx = document.createElement("canvas").getContext("2d");
         ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
         return { needs: Math.ceil(ctx.measureText(f.placeholder).width), has: f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) };
       });
-      expect(field.has >= field.needs, `at ${width} px the placeholder needs ${field.needs} px and has ${field.has}`);
+      t.check(() => expect(field.has >= field.needs, `at ${width} px the placeholder needs ${field.needs} px and has ${field.has}`));
       return `the placeholder (${field.needs} px) fits in ${field.has}`;
     }),
     sizeLineCase("Crop PDF Pages", "crop-pdf-pages"),
-    sizeLineCase("Resize PDF Pages", "resize-pdf-pages", async (page, lang) => {
+    sizeLineCase("Resize PDF Pages", "resize-pdf-pages", async (page, lang, width, t) => {
       const line = await page.textContent("#sizeReadout"), want = lang === "es" ? "(Carta)" : "(Letter)";
-      expect(line.includes(want), `the size line says "${line}", without ${want}`);
+      t.check(() => expect(line.includes(want), `the size line says "${line}", without ${want}`));
       return `"${line}"`;
     }),
     {
@@ -290,7 +299,7 @@ export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
           rows: await docx(`<w:tbl>${Array.from({ length: 18 }, (_, i) => `<w:tr>${cell([`Joy ${i + 1}`, "Jug", "Jig", "Jag"])}${cell(["Jog"])}</w:tr>`).join("")}</w:tbl>`),
           pictures: await docx(Array.from({ length: 6 }, () => picture).join(""), true),
         };
-        const out = [];
+        const out = [], t = together();
         for (const width of WIDTHS) {
           await page.setViewportSize({ width, height: 900 });
           const made = {};
@@ -299,11 +308,12 @@ export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
             await active(page);
             made[name] = await scan(page, await convert(page), 700, name === "pictures" ? "colour" : "dark");
           }
-          out.push(expectWhole(made.lines, { count: 120 }, `lines at ${width} px`),
+          out.push(t.check(() => expectWhole(made.lines, { count: 120 }, `lines at ${width} px`)),
             // Five lines a row: the other cell's one line sits between the second and the third.
-            expectWhole(made.rows, { count: 90, perPage: 5 }, `lines of table rows, 5 a row, at ${width} px`),
-            expectWhole(made.pictures, { count: 6, height: 330 }, `pictures at ${width} px`));
+            t.check(() => expectWhole(made.rows, { count: 90, perPage: 5 }, `lines of table rows, 5 a row, at ${width} px`)),
+            t.check(() => expectWhole(made.pictures, { count: 6, height: 330 }, `pictures at ${width} px`)));
         }
+        t.end();
         return out.join("; ");
       },
     },
@@ -322,7 +332,7 @@ export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
           // Taller than a page: it has to be cut, and nothing is lost.
           tall: [`<body style="margin:0">${green("#dd0000", 2600)}</body>`, "colour"],
         };
-        const made = {}, out = [];
+        const made = {}, out = [], t = together();
         for (const width of WIDTHS) {
           await page.setViewportSize({ width, height: 900 });
           made[width] = {};
@@ -333,13 +343,14 @@ export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
           }
           const { lines, tall } = made[width];
           const total = lines.reduce((n, p) => n + p.runs.length, 0);
-          out.push(expectWhole(lines, { count: total - (total % 30), perPage: 1 }, `wrapped lines at ${width} px`));
-          for (const name of ["tight", "rows", "pictures"]) out.push(expectWhole(made[width][name], files[name][2], `${name} at ${width} px`));
+          out.push(t.check(() => expectWhole(lines, { count: total - (total % 30) }, `wrapped lines at ${width} px`)));
+          for (const name of ["tight", "rows", "pictures"]) out.push(t.check(() => expectWhole(made[width][name], files[name][2], `${name} at ${width} px`)));
           const red = tall.reduce((n, p) => n + p.runs.reduce((a, b) => a + b, 0), 0);
-          expect(tall.length === 3 && Math.abs(red - 2600) <= 4, `a picture of 2600 px: ${red} px of it on ${tall.length} pages`);
+          t.check(() => expect(tall.length === 3 && Math.abs(red - 2600) <= 4, `a picture of 2600 px: ${red} px of it on ${tall.length} pages`));
         }
         const gist = (m) => Object.entries(m).map(([k, pages]) => `${k}: ${pages.map((p) => p.runs.length).join("/")}`).join("; ");
-        same(gist(made[390]), gist(made[1280]), "a phone's PDF against a desktop's");
+        t.check(() => same(gist(made[390]), gist(made[1280]), "a phone's PDF against a desktop's"));
+        t.end();
         expect(await page.locator("body > iframe").count() === 0, "the page laid out on paper was left behind");
         await noScroll(page, "with the result");
         return `${out.join("; ")}; the same at both widths (${gist(made[390])})`;
