@@ -612,8 +612,8 @@ export function imageFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
           const other = XLSX.CFB.utils.cfb_new();
           XLSX.CFB.utils.cfb_add(other, "/word/document.xml", new TextEncoder().encode("<w:document/>"));
           XLSX.CFB.utils.cfb_add(other, "/[Content_Types].xml", new TextEncoder().encode("<Types/>"));
-          const bad = { "cut.xlsx": xlsx.slice(0, xlsx.length * 0.6 | 0), "changed.xlsx": changed, "cut.xls": xls.slice(0, xls.length >> 1), "empty.xlsx": new Uint8Array(),
-            "letter.xlsx": new TextEncoder().encode("Dear all,\nthis is a letter, not a workbook.\n"), "paper.xls": new TextEncoder().encode("%PDF-1.4\n1 0 obj\n<</Type /Catalog>>\n"),
+          const bad = { "letter.xlsx": new TextEncoder().encode("Dear all,\nthis is a letter, not a workbook.\n"), "cut.xlsx": xlsx.slice(0, xlsx.length * 0.6 | 0), "changed.xlsx": changed, "cut.xls": xls.slice(0, xls.length >> 1), "empty.xlsx": new Uint8Array(),
+            "paper.xls": new TextEncoder().encode("%PDF-1.4\n1 0 obj\n<</Type /Catalog>>\n"),
             "zeros.xlsx": new Uint8Array(3000), "letter-in-word.xlsx": new Uint8Array(XLSX.CFB.write(other, { type: "array", fileType: "zip" })) };
           return { found: at > 0, good: Object.entries(good).map(([n, f]) => [n, b64(f)]), bad: Object.entries(bad).map(([n, f]) => [n, b64(f)]) };
         });
