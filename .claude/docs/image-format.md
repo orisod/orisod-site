@@ -29,6 +29,7 @@ Added on `orisod-2` in the "output formats" PR 1 (2026-12-20). Owner rule: **an 
 - Crop Image, Social Media Crop and Add Border to Image got it in frame batch 6 (2026-12-22, stacked PR), with the same row, notes and rules; nothing to drop when it changes (they download straight away), and focus after a load goes to the menu on Crop and Social Media Crop (their picture is chosen with the mouse) and to the width slider on Add Border, whose first option reads "Automatic (PNG)" while the corner radius is above 0.
 - Image Color Filters, Watermark Adder and Blur Area Tool got it in frame batch 7 (2026-12-22, stacked PR), on the same rules; focus after a load goes to the first filter button, the Text field and the Blur strength slider.
 - On pages without the menu the notes sit just above the `.note` line (EXIF Remover: under its button; Round Image Corners: above its note).
+- Since 2027-01-01 EXIF Remover's button saves the clean photo at once and leaves its link below as a fallback, and the sizes of Watermark Adder (text) and Add Border (width, corner radius) are set for a picture 1000 px on its longer side and scale with the picture.
 
 ## Pending (later PRs)
 

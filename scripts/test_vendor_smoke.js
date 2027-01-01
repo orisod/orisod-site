@@ -3188,7 +3188,12 @@ const FILE_NAME_TOOLS = [
   { tool: "n-up-pdf", words: ["2up", "2up"], get: viaLink("#combineBtn") },
   { tool: "pdf-booklet-maker", words: ["booklet", "folleto"], get: viaLink("#createBtn") },
   { tool: "pdf-color-filters", words: ["filtered", "filtrado"], get: viaLink("#applyBtn", (page) => page.locator('[data-filter="grayscale"]').click({ timeout: 30000 })) },
-  { tool: "pdf-editor", words: ["edited", "editado"], get: viaLink("#downloadBtn") },
+  { tool: "pdf-editor", words: ["edited", "editado"], get: viaLink("#downloadBtn", async (page) => { // it saves only once something was added
+    await page.waitForFunction(() => !document.getElementById("editorWorkspace").hidden, null, { timeout: 30000 });
+    await page.locator(".editor-page-wrap").first().click({ position: { x: 60, y: 60 } });
+    await page.locator(".textbox-input").fill("Note");
+    await page.locator(".textbox-input").blur();
+  }) },
   { tool: "pdf-header-footer", words: ["header-footer", "encabezado-pie"], get: viaLink("#applyBtn") },
   { tool: "pdf-page-organizer", words: ["organized", "organizado"], get: viaLink("#saveBtn") },
   { tool: "remove-blank-pages", input: "blank", words: ["blanks-removed", "sin-blancas"],
