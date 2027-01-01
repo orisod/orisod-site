@@ -408,7 +408,7 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
   position:absolute;
   border:2px solid var(--accent);
   background:rgba(37, 99, 235, 0.15);
-  cursor:move;
+  pointer-events:none; /* a new drag can start on top of the current selection */
   display:none;
 }
 .dim-note{margin-top:12px;font-size:13px;opacity:0.7;}
@@ -1482,7 +1482,8 @@ let img = null;
 let fileName = ''; // the loaded image's name, for the download
 const format = orisodFormatTool();
 let scale = 1;
-let selection = null;
+let selection = null; // {x, y, w, h} in the canvas's own pixels, not the size it's shown at
+const dimHint = dimNote.textContent;
 let dragStart = null;
 
 PRESETS.forEach((preset, index) => {
@@ -1593,13 +1594,40 @@ function setupCanvas() {
   previewPlaceholder.textContent = 'Arrastra sobre la imagen original para ver aquí una vista previa en tiempo real.';
 }
 
-function getPos(e) {
+// Where the picture is on screen: the canvas inside its border. CSS (max-width:100%)
+// often shows it smaller than the canvas's own pixels, so both sizes are needed.
+function shownPicture() {
   const rect = sourceCanvas.getBoundingClientRect();
+  const css = getComputedStyle(sourceCanvas);
+  const [top, right, bottom, left] = ['Top', 'Right', 'Bottom', 'Left'].map((side) => parseFloat(css[`border${side}Width`]) || 0);
+  return { left, top, clientX: rect.left + left, clientY: rect.top + top, width: rect.width - left - right, height: rect.height - top - bottom };
+}
+
+// The pointer's position in the canvas's own pixels, kept inside the picture.
+function getPos(e) {
+  const shown = shownPicture();
   const clientX = e.touches ? e.touches[0].clientX : e.clientX;
   const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-  const x = Math.max(0, Math.min(clientX - rect.left, sourceCanvas.width));
-  const y = Math.max(0, Math.min(clientY - rect.top, sourceCanvas.height));
+  const x = Math.max(0, Math.min((clientX - shown.clientX) * sourceCanvas.width / shown.width, sourceCanvas.width));
+  const y = Math.max(0, Math.min((clientY - shown.clientY) * sourceCanvas.height / shown.height, sourceCanvas.height));
   return { x, y };
+}
+
+// The selected area in the image's real pixels. The preview, the size line and the
+// download all use it, so they always describe the same area.
+function realArea() {
+  const perX = img.width / sourceCanvas.width;
+  const perY = img.height / sourceCanvas.height;
+  const realW = Math.max(1, Math.min(Math.round(selection.w * perX), img.width));
+  const realH = Math.max(1, Math.min(Math.round(selection.h * perY), img.height));
+  const realX = Math.min(Math.round(selection.x * perX), img.width - realW);
+  const realY = Math.min(Math.round(selection.y * perY), img.height - realH);
+  return { realX, realY, realW, realH };
+}
+
+// A click, or a drag too short to mean an area.
+function tooSmall() {
+  return !selection || Math.max(selection.w, selection.h) < 5;
 }
 
 function startDrag(e) {
@@ -1607,15 +1635,16 @@ function startDrag(e) {
   e.preventDefault();
   dragStart = getPos(e);
   selection = { x: dragStart.x, y: dragStart.y, w: 0, h: 0 };
-  selectionBox.style.display = 'block';
   updateSelectionBox();
+  updateLivePreview();
 }
 
 function moveDrag(e) {
   if (!dragStart) return;
   e.preventDefault();
   const pos = getPos(e);
-  const ratio = currentPreset.ratioW / currentPreset.ratioH;
+  // The preset's proportions in canvas pixels (the canvas's size is rounded, so its two scales differ a little).
+  const ratio = (currentPreset.ratioW / currentPreset.ratioH) * (sourceCanvas.width / img.width) * (img.height / sourceCanvas.height);
 
   const dx = pos.x - dragStart.x;
   const dy = pos.y - dragStart.y;
@@ -1631,14 +1660,13 @@ function moveDrag(e) {
     w = h * ratio;
   }
 
-  let x = dx >= 0 ? dragStart.x : dragStart.x - w;
-  let y = dy >= 0 ? dragStart.y : dragStart.y - h;
-
-  // Clamp to canvas bounds while preserving the aspect ratio.
-  if (x < 0) { w += x; x = 0; h = w / ratio; }
-  if (y < 0) { h += y; y = 0; w = h * ratio; }
-  if (x + w > sourceCanvas.width) { w = sourceCanvas.width - x; h = w / ratio; }
-  if (y + h > sourceCanvas.height) { h = sourceCanvas.height - y; w = h * ratio; }
+  // Stop at the picture's edge, keeping the proportions and the corner where the drag started.
+  const roomX = dx >= 0 ? sourceCanvas.width - dragStart.x : dragStart.x;
+  const roomY = dy >= 0 ? sourceCanvas.height - dragStart.y : dragStart.y;
+  w = Math.min(w, roomX, roomY * ratio);
+  h = w / ratio;
+  const x = dx >= 0 ? dragStart.x : dragStart.x - w;
+  const y = dy >= 0 ? dragStart.y : Math.max(0, dragStart.y - h);
 
   selection = { x, y, w, h };
   updateSelectionBox();
@@ -1646,32 +1674,40 @@ function moveDrag(e) {
 }
 
 function endDrag() {
+  if (!dragStart) return;
   dragStart = null;
-  if (selection && selection.w > 5 && selection.h > 5) {
-    const realW = Math.round(selection.w / scale);
-    const realH = Math.round(selection.h / scale);
-    dimNote.textContent = `Selección: ${realW} × ${realH} px → se redimensionará a ${currentPreset.outW} × ${currentPreset.outH}px`;
-    cropError.textContent = '';
-  }
+  if (tooSmall()) selection = null;
+  else cropError.textContent = '';
+  updateSelectionBox();
+  updateLivePreview();
 }
 
+// Draws the box in displayed pixels, over the area it stands for.
 function updateSelectionBox() {
-  selectionBox.style.left = selection.x + 'px';
-  selectionBox.style.top = selection.y + 'px';
-  selectionBox.style.width = selection.w + 'px';
-  selectionBox.style.height = selection.h + 'px';
+  selectionBox.style.display = selection ? 'block' : 'none';
+  if (!selection) return;
+  const shown = shownPicture();
+  const perX = shown.width / sourceCanvas.width;
+  const perY = shown.height / sourceCanvas.height;
+  selectionBox.style.left = shown.left + selection.x * perX + 'px';
+  selectionBox.style.top = shown.top + selection.y * perY + 'px';
+  selectionBox.style.width = selection.w * perX + 'px';
+  selectionBox.style.height = selection.h * perY + 'px';
 }
+
+// The canvas is shown at another size after a window resize or a phone rotation.
+if (window.ResizeObserver) new ResizeObserver(updateSelectionBox).observe(sourceCanvas);
+else window.addEventListener('resize', updateSelectionBox);
 
 function updateLivePreview() {
-  if (!selection || selection.w < 3 || selection.h < 3) {
+  if (tooSmall()) {
+    dimNote.textContent = dimHint;
     previewCanvas.style.display = 'none';
     previewPlaceholder.style.display = 'block';
     return;
   }
-  const realX = Math.round(selection.x / scale);
-  const realY = Math.round(selection.y / scale);
-  const realW = Math.round(selection.w / scale);
-  const realH = Math.round(selection.h / scale);
+  const { realX, realY, realW, realH } = realArea();
+  dimNote.textContent = `Selección: ${realW} × ${realH} px → se redimensionará a ${currentPreset.outW} × ${currentPreset.outH}px`;
   const maxPreview = 320;
   const pScale = Math.min(1, maxPreview / Math.max(realW, realH));
 
@@ -1684,25 +1720,23 @@ function updateLivePreview() {
   previewPlaceholder.style.display = 'none';
 }
 
-sourceCanvas.addEventListener('mousedown', startDrag);
+canvasWrap.addEventListener('mousedown', startDrag); // the wrap, because the canvas's rounded corners don't take presses
 window.addEventListener('mousemove', moveDrag);
 window.addEventListener('mouseup', endDrag);
-sourceCanvas.addEventListener('touchstart', startDrag);
-window.addEventListener('touchmove', moveDrag);
+canvasWrap.addEventListener('touchstart', startDrag);
+window.addEventListener('touchmove', moveDrag, { passive: false }); // so preventDefault() works
 window.addEventListener('touchend', endDrag);
+window.addEventListener('touchcancel', endDrag);
 
 cropBtn.addEventListener('click', () => {
   if (!img) return;
-  if (!selection || selection.w < 5 || selection.h < 5) {
+  if (tooSmall()) {
     cropError.textContent = 'Selecciona el área que quieres recortar antes de descargar.';
     return;
   }
   cropError.textContent = '';
 
-  const realX = Math.round(selection.x / scale);
-  const realY = Math.round(selection.y / scale);
-  const realW = Math.round(selection.w / scale);
-  const realH = Math.round(selection.h / scale);
+  const { realX, realY, realW, realH } = realArea();
 
   const presetSlug = currentPreset.name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   format.save(() => {

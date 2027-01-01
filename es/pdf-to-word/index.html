@@ -873,8 +873,9 @@ async function handleFile(file) {
 // entre dos elementos — más ancho que unos 2 caracteres — se trata como un salto de
 // columna y se traduce en espacio extra, para que una fila de tabla del PDF se
 // convierta en una línea legible en vez de texto desordenado.
-function pageTextToLines(textContent) {
-  const items = textContent.items.filter((item) => item.str && item.str.trim().length > 0);
+function pageTextToLines(textContent, turn) {
+  const items = textContent.items.filter((item) => item.str && item.str.trim().length > 0)
+    .map((item) => (turn ? { ...item, transform: asShown(item.transform, turn) } : item));
   if (items.length === 0) return [];
 
   const sorted = items.slice().sort((a, b) => {
@@ -920,6 +921,12 @@ function pageTextToLines(textContent) {
   }).filter((line) => line.length > 0);
 }
 
+// A text's place and direction on a turned page (90, 180 or 270, clockwise) as the reader sees it, x to the right and y up.
+function asShown([a, b, c, d, x, y], turn) {
+  const go = turn === 90 ? (h, v) => [v, -h] : turn === 180 ? (h, v) => [-h, -v] : (h, v) => [-v, h];
+  return [...go(a, b), ...go(c, d), ...go(x, y)];
+}
+
 convertBtn.addEventListener('click', async () => {
   if (!selectedFile) return;
   errorMsg.textContent = '';
@@ -939,7 +946,7 @@ convertBtn.addEventListener('click', async () => {
       progressMsg.textContent = `Convirtiendo página ${i} de ${pdf.numPages}...`;
       const page = await pdf.getPage(i);
       const textContent = await page.getTextContent();
-      const lines = pageTextToLines(textContent);
+      const lines = pageTextToLines(textContent, page.rotate);
 
       lines.forEach((lineText, idx) => {
         totalChars += lineText.length;
