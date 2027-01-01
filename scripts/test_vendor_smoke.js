@@ -68,6 +68,9 @@ import { FONT_DIR, FONT_FILES, rangesLiteral, supportedRanges } from "./font_ran
 import { formCases } from "./form_cases.js";
 import { geometryCases, tap } from "./page_geometry_cases.js";
 import { pageOutputCases } from "./page_output_cases.js";
+import { imageFixCases } from "./fixes_image_cases.js";
+import { markFixCases } from "./fixes_mark_cases.js";
+import { pagesFixCases } from "./fixes_pages_cases.js";
 import { GOATCOUNTER, SITE, annotate, cell, localSite, referenceIn, siteRoot, sourceOf, stackLocation, summary, where } from "./browser_check_lib.js";
 
 const REPO_ROOT = siteRoot(import.meta.url);
@@ -9058,6 +9061,8 @@ const EXIF_ORIENTATION_CASE = {
   },
 };
 
+// The approved 2.0 fixes, named "2.0 fix: ...", each proved against the page before it (--group fixes).
+const FIX_CASES = [imageFixCases, markFixCases, pagesFixCases].flatMap((make) => make({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, JSPDF }));
 const CASES = [
   {
     name: "spark-md5",
@@ -13252,6 +13257,7 @@ const CASES = [
   HINDU_CASE,
   ISLAMIC_CASE,
   ...pageOutputCases({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, DOCX: "/assets/vendor/docx/9.7.1/index.iife.js" }),
+  ...FIX_CASES,
 ];
 
 async function runCase(browser, c, lang) {
@@ -13378,7 +13384,7 @@ async function runCase(browser, c, lang) {
 // (FRAME_CASE_PREFIX, one per page in assets/frame/pages.json), --group image-formats only the image output format
 // cases (FORMAT_CASES), --group frame-tools the behaviour cases of the tools moved into the frame from Batch 3 on
 // (FRAME_TOOL_CASES), --group tool-results the
-// ones that came from main's fixes #304 to #309 (RESULT_CASE) and --group rest every other case: CI runs the nine groups as parallel jobs (check-smoke.yml). With
+// ones that came from main's fixes #304 to #309 (RESULT_CASE), --group fixes the approved 2.0 fixes (FIX_CASES) and --group rest every other case: CI runs the ten groups as parallel jobs (check-smoke.yml). With
 // none, every case runs; case names narrow it further.
 const FRAME_TOOL_CASES = [...UPLOAD_FRAME_CASES, ...BATCH3_FIX_CASES, ...CONVERTER_FRAME_CASES, ...UTILITY_FRAME_CASES, ...EDITOR_FRAME_CASES, ...EDITOR7_FRAME_CASES, ...PDF_BUILDER_CASES, ...PDF_READER_CASES, ...PDF_ONE_CASES, ...PDF_PAGES_CASES, ...PDF_LAYOUT_CASES, ...PDF_OVERLAY_CASES, ...DOC_CONVERTER_CASES, ...HTML_FRAME_CASES, ...TWO_ZONE_CASES, ...PDF_EDIT_CASES, ...B16_CASES];
 const RESULT_CASE = new RegExp(`\\((?:${["the selected area is the one cropped", "the download is as blurred as the preview",
@@ -13387,14 +13393,14 @@ const RESULT_CASE = new RegExp(`\\((?:${["the selected area is the one cropped",
   "Hindu dates", "Islamic dates, twice in a year"].join("|")})\\)$`);
 const groupAt = process.argv.indexOf("--group");
 const group = groupAt > -1 ? process.argv.splice(groupAt, 2)[1] : null;
-const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "frame-tools-2", "share", "libraries", "tool-results", "rest"];
+const GROUPS = ["file-names", "frame", "image-formats", "frame-tools", "frame-tools-2", "share", "libraries", "tool-results", "fixes", "rest"];
 if (group !== null && !GROUPS.includes(group)) {
   console.error(`--group must be ${GROUPS.join(", ")}, not ${group}`);
   process.exit(2);
 }
 const baseGroupOf = (c) => (c.name.startsWith("Download file names") ? "file-names" : c.name.startsWith(FRAME_CASE_PREFIX) ? "frame"
   : FORMAT_CASES.includes(c) ? "image-formats" : FRAME_TOOL_CASES.includes(c) || c.name.startsWith("Frame batch ") ? "frame-tools"
-  : c.name.startsWith("Share this tool (every page that carries it)") ? "share" : RESULT_CASE.test(c.name) ? "tool-results" : "rest");
+  : c.name.startsWith("Share this tool (every page that carries it)") ? "share" : RESULT_CASE.test(c.name) ? "tool-results" : FIX_CASES.includes(c) ? "fixes" : "rest");
 // Every other case left in "rest" that runs a self-hosted library (it names its files) goes to "libraries", split off
 // in frame batch 8 when the smoke job took 8 min 11 s: the two halves take about the same time.
 const LIBRARY_HALF = new Set(CASES.filter((c) => baseGroupOf(c) === "rest" && c.vendor && c.vendor.length).filter((_, i) => i % 2 === 0));
