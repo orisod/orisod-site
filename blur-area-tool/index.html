@@ -855,10 +855,9 @@ const blurError = document.getElementById('blurError');
 
 let img = null;
 let fileName = ''; // the loaded image's name, for the download
-let scale = 1;
-let regions = []; // in canvas-display coordinates {x,y,w,h}
+let regions = []; // {x, y, w, h} in the picture's own whole pixels, so they don't depend on the size it's shown at
 let dragStart = null;
-let currentDragBox = null;
+let dragRegion = null; // the area being drawn
 
 fileInput.addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -877,20 +876,23 @@ function loadFile(file) {
   }
   const reader = new FileReader();
   reader.onload = (e) => {
-    img = new Image();
-    img.onload = () => {
+    const loaded = new Image();
+    loaded.onload = () => {
+      img = loaded;
       fileName = file.name;
       dropzoneText.textContent = `✅ ${file.name} loaded`;
       setupCanvas();
       editor.style.display = 'block';
       regions = [];
+      dragStart = null;
+      dragRegion = null;
       blurError.textContent = '';
       updateRegionCount();
       renderRegionOverlays();
       renderPreview();
     };
-    img.onerror = () => { errorMsg.textContent = 'Could not load this image.'; };
-    img.src = e.target.result;
+    loaded.onerror = () => { errorMsg.textContent = 'Could not load this image.'; };
+    loaded.src = e.target.result;
   };
   reader.readAsDataURL(file);
 }
@@ -898,90 +900,96 @@ function loadFile(file) {
 function setupCanvas() {
   const maxWidth = Math.min(460, window.innerWidth - 80);
   const maxHeight = 420;
-  scale = Math.min(1, maxWidth / img.width, maxHeight / img.height);
-  sourceCanvas.width = img.width * scale;
-  sourceCanvas.height = img.height * scale;
+  const scale = Math.min(1, maxWidth / img.naturalWidth, maxHeight / img.naturalHeight);
+  sourceCanvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  sourceCanvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
   const ctx = sourceCanvas.getContext('2d');
   ctx.drawImage(img, 0, 0, sourceCanvas.width, sourceCanvas.height);
 }
 
-function getPos(e) {
+// Where the picture is on screen: the canvas inside its border. CSS (max-width:100%)
+// often shows it smaller than the canvas's own pixels.
+function shownPicture() {
   const rect = sourceCanvas.getBoundingClientRect();
+  const css = getComputedStyle(sourceCanvas);
+  const [top, right, bottom, left] = ['Top', 'Right', 'Bottom', 'Left'].map((side) => parseFloat(css[`border${side}Width`]) || 0);
+  return { left, top, clientX: rect.left + left, clientY: rect.top + top, width: rect.width - left - right, height: rect.height - top - bottom };
+}
+
+// The pointer's position in the picture's own pixels, kept inside the picture.
+function getPos(e) {
+  const shown = shownPicture();
   const clientX = e.touches ? e.touches[0].clientX : e.clientX;
   const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-  const x = Math.max(0, Math.min(clientX - rect.left, sourceCanvas.width));
-  const y = Math.max(0, Math.min(clientY - rect.top, sourceCanvas.height));
-  return { x, y };
+  const x = Math.round((clientX - shown.clientX) * img.naturalWidth / shown.width);
+  const y = Math.round((clientY - shown.clientY) * img.naturalHeight / shown.height);
+  return { x: Math.max(0, Math.min(x, img.naturalWidth)), y: Math.max(0, Math.min(y, img.naturalHeight)) };
 }
 
 function startDrag(e) {
   if (!img) return;
   e.preventDefault();
   dragStart = getPos(e);
+  dragRegion = null;
 }
 
 function moveDrag(e) {
   if (!dragStart) return;
   e.preventDefault();
   const pos = getPos(e);
-  const x = Math.min(dragStart.x, pos.x);
-  const y = Math.min(dragStart.y, pos.y);
-  const w = Math.abs(pos.x - dragStart.x);
-  const h = Math.abs(pos.y - dragStart.y);
-
-  if (!currentDragBox) {
-    currentDragBox = document.createElement('div');
-    currentDragBox.className = 'region-box';
-    regionsOverlay.appendChild(currentDragBox);
-  }
-  currentDragBox.style.left = x + 'px';
-  currentDragBox.style.top = y + 'px';
-  currentDragBox.style.width = w + 'px';
-  currentDragBox.style.height = h + 'px';
+  dragRegion = {
+    x: Math.min(dragStart.x, pos.x),
+    y: Math.min(dragStart.y, pos.y),
+    w: Math.abs(pos.x - dragStart.x),
+    h: Math.abs(pos.y - dragStart.y)
+  };
+  renderRegionOverlays();
 }
 
 function endDrag() {
-  if (!dragStart || !currentDragBox) { dragStart = null; return; }
-
-  const rect = currentDragBox.getBoundingClientRect();
-  const canvasRect = sourceCanvas.getBoundingClientRect();
-  const w = parseFloat(currentDragBox.style.width);
-  const h = parseFloat(currentDragBox.style.height);
-
-  if (w > 5 && h > 5) {
-    regions.push({
-      x: parseFloat(currentDragBox.style.left),
-      y: parseFloat(currentDragBox.style.top),
-      w, h
-    });
+  if (!dragStart) return;
+  // A click, or a drag of 5 px or less on screen, marks nothing (less on a picture shown thinner than that).
+  const shown = shownPicture();
+  const longEnough = (size, full, onScreen) => size > 0 && (size === full || size * onScreen / full > 5);
+  if (dragRegion && longEnough(dragRegion.w, img.naturalWidth, shown.width) && longEnough(dragRegion.h, img.naturalHeight, shown.height)) {
+    regions.push(dragRegion);
   }
-
-  currentDragBox = null;
+  dragRegion = null;
   dragStart = null;
   updateRegionCount();
   renderRegionOverlays();
   renderPreview();
 }
 
-sourceCanvas.addEventListener('mousedown', startDrag);
+canvasWrap.addEventListener('mousedown', startDrag); // the wrap, because the canvas's rounded corners don't take presses
 window.addEventListener('mousemove', moveDrag);
 window.addEventListener('mouseup', endDrag);
-sourceCanvas.addEventListener('touchstart', startDrag);
-window.addEventListener('touchmove', moveDrag);
+canvasWrap.addEventListener('touchstart', startDrag);
+window.addEventListener('touchmove', moveDrag, { passive: false }); // so preventDefault() works
 window.addEventListener('touchend', endDrag);
+window.addEventListener('touchcancel', endDrag);
 
+// Draws each area's box in displayed pixels, over the part of the picture it stands for.
 function renderRegionOverlays() {
   regionsOverlay.innerHTML = '';
-  regions.forEach((r) => {
+  if (!img) return;
+  const shown = shownPicture();
+  const perX = shown.width / img.naturalWidth;
+  const perY = shown.height / img.naturalHeight;
+  (dragRegion ? [...regions, dragRegion] : regions).forEach((r) => {
     const box = document.createElement('div');
     box.className = 'region-box';
-    box.style.left = r.x + 'px';
-    box.style.top = r.y + 'px';
-    box.style.width = r.w + 'px';
-    box.style.height = r.h + 'px';
+    box.style.left = shown.left + r.x * perX + 'px';
+    box.style.top = shown.top + r.y * perY + 'px';
+    box.style.width = r.w * perX + 'px';
+    box.style.height = r.h * perY + 'px';
     regionsOverlay.appendChild(box);
   });
 }
+
+// The canvas is shown at another size after a window resize or a phone rotation.
+if (window.ResizeObserver) new ResizeObserver(renderRegionOverlays).observe(sourceCanvas);
+else window.addEventListener('resize', renderRegionOverlays);
 
 function updateRegionCount() {
   regionCount.textContent = regions.length === 0
@@ -1008,59 +1016,74 @@ intensitySlider.addEventListener('input', () => {
   renderPreview();
 });
 
+// The side of a blur block in the picture's own pixels. The slider's value is for a picture
+// 460 px long; a larger picture gets blocks larger in proportion, so its details are hidden
+// just as well in the full-size download. It depends only on the picture and the slider.
+const BLOCK_REFERENCE = 460;
+function blockSize() {
+  const longest = Math.max(img.naturalWidth, img.naturalHeight);
+  return Math.round(parseInt(intensitySlider.value, 10) * Math.max(1, longest / BLOCK_REFERENCE));
+}
+
 function renderPreview() {
   if (!img) return;
   previewCanvas.width = sourceCanvas.width;
   previewCanvas.height = sourceCanvas.height;
   const ctx = previewCanvas.getContext('2d');
   ctx.drawImage(img, 0, 0, previewCanvas.width, previewCanvas.height);
-  const blockSize = Math.max(2, parseInt(intensitySlider.value, 10));
-  // regions are stored in the canvas's CSS-displayed pixel space (to match the
-  // drag-selection overlay boxes), but previewCanvas is drawn at the canvas's
-  // internal resolution, which differs whenever the canvas is scaled down by
-  // max-width:100%. Convert before applying the blur so the selected region
-  // lands where it was actually drawn.
-  const rect = sourceCanvas.getBoundingClientRect();
-  const scaleX = sourceCanvas.width / rect.width;
-  const scaleY = sourceCanvas.height / rect.height;
-  regions.forEach((r) => {
-    const x = Math.max(0, Math.round(r.x * scaleX));
-    const y = Math.max(0, Math.round(r.y * scaleY));
-    const w = Math.min(Math.round(r.w * scaleX), previewCanvas.width - x);
-    const h = Math.min(Math.round(r.h * scaleY), previewCanvas.height - y);
-    if (w > 0 && h > 0) pixelateRegion(ctx, x, y, w, h, blockSize);
-  });
+  blurRegions(ctx);
 }
 
-function pixelateRegion(ctx, x, y, w, h, blockSize) {
-  const imageData = ctx.getImageData(x, y, w, h);
+// Blurs every marked area on a canvas holding the whole picture at any size. The preview and
+// the download both use it, with the same blocks, so the preview shows the real result.
+function blurRegions(ctx) {
+  const perX = ctx.canvas.width / img.naturalWidth;
+  const perY = ctx.canvas.height / img.naturalHeight;
+  const size = blockSize();
+  regions.forEach((r) => pixelateRegion(ctx, blockEdges(r.x, r.w, size, perX), blockEdges(r.y, r.h, size, perY)));
+}
+
+// Where the blocks of an area start and end along one side, in the canvas's pixels.
+function blockEdges(start, length, size, per) {
+  const edges = [Math.round(start * per)];
+  for (let at = size; at < length; at += size) edges.push(Math.round((start + at) * per));
+  edges.push(Math.round((start + length) * per));
+  return edges;
+}
+
+// Gives each block one flat colour, the average of its pixels.
+function pixelateRegion(ctx, xs, ys) {
+  const left = xs[0], top = ys[0];
+  const w = xs[xs.length - 1] - left;
+  const h = ys[ys.length - 1] - top;
+  if (w < 1 || h < 1) return;
+  const imageData = ctx.getImageData(left, top, w, h);
   const data = imageData.data;
 
-  for (let by = 0; by < h; by += blockSize) {
-    for (let bx = 0; bx < w; bx += blockSize) {
-      let r = 0, g = 0, b = 0, a = 0, count = 0;
-      const blockW = Math.min(blockSize, w - bx);
-      const blockH = Math.min(blockSize, h - by);
-
-      for (let dy = 0; dy < blockH; dy++) {
-        for (let dx = 0; dx < blockW; dx++) {
-          const idx = ((by + dy) * w + (bx + dx)) * 4;
+  for (let j = 1; j < ys.length; j++) {
+    for (let i = 1; i < xs.length; i++) {
+      const x0 = xs[i - 1] - left, x1 = xs[i] - left;
+      const y0 = ys[j - 1] - top, y1 = ys[j] - top;
+      const count = (x1 - x0) * (y1 - y0);
+      if (!count) continue;
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const idx = (y * w + x) * 4;
           r += data[idx]; g += data[idx + 1]; b += data[idx + 2]; a += data[idx + 3];
-          count++;
         }
       }
       r = Math.round(r / count); g = Math.round(g / count); b = Math.round(b / count); a = Math.round(a / count);
-
-      for (let dy = 0; dy < blockH; dy++) {
-        for (let dx = 0; dx < blockW; dx++) {
-          const idx = ((by + dy) * w + (bx + dx)) * 4;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const idx = (y * w + x) * 4;
           data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = a;
         }
       }
     }
   }
 
-  ctx.putImageData(imageData, x, y);
+  ctx.putImageData(imageData, left, top);
 }
 
 applyBtn.addEventListener('click', () => {
@@ -1077,21 +1100,7 @@ applyBtn.addEventListener('click', () => {
   const ctx = outCanvas.getContext('2d');
   ctx.drawImage(img, 0, 0);
 
-  const blockSize = Math.max(2, parseInt(intensitySlider.value, 10));
-
-  // regions are stored in the canvas's CSS-displayed pixel space; convert to
-  // sourceCanvas-internal pixels first (matching renderPreview's correction),
-  // then to full original-image pixels via the existing img-to-canvas scale.
-  const rect = sourceCanvas.getBoundingClientRect();
-  const scaleX = sourceCanvas.width / rect.width;
-  const scaleY = sourceCanvas.height / rect.height;
-  regions.forEach((r) => {
-    const realX = Math.round((r.x * scaleX) / scale);
-    const realY = Math.round((r.y * scaleY) / scale);
-    const realW = Math.round((r.w * scaleX) / scale);
-    const realH = Math.round((r.h * scaleY) / scale);
-    pixelateRegion(ctx, realX, realY, realW, realH, blockSize);
-  });
+  blurRegions(ctx);
 
   const dataUrl = outCanvas.toDataURL('image/jpeg', 0.95);
   const a = document.createElement('a');
