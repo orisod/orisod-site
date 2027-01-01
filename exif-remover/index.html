@@ -1021,7 +1021,9 @@ let currentFile = null;
 let currentImg = null;
 let resultUrl = ''; // the clean photo's address, released when it is replaced or outdated
 const format = orisodFormatTool({ size: () => (currentImg ? [currentImg.naturalWidth, currentImg.naturalHeight] : null) });
+let resultRun = 0; // the latest result asked for; an older one that is still being prepared is dropped
 function dropResult() {
+  resultRun++;
   format.cancel();
   if (resultUrl) URL.revokeObjectURL(resultUrl);
   resultUrl = '';
@@ -1120,16 +1122,23 @@ removeBtn.addEventListener('click', () => {
     canvas.height = currentImg.naturalHeight;
     canvas.getContext('2d').drawImage(currentImg, 0, 0);
     return canvas;
-  }, (out) => {
+  }, async (out) => {
     dropResult();
+    const run = resultRun;
     resultUrl = URL.createObjectURL(out.blob);
+
+    // The photo is decoded first, so that it takes its place together with the link and never pushes it down.
     const preview = document.createElement('img');
-    preview.onerror = () => {
-      errorMsg.textContent = 'The preview could not be displayed, but the download link below should still work.';
-    };
     preview.src = resultUrl;
-    resultEl.appendChild(preview);
-    resultEl.appendChild(document.createElement('br'));
+    try { await preview.decode(); } catch (e) { /* checked below: a photo that loaded can still be shown */ }
+    if (run !== resultRun) return;
+
+    if (preview.naturalWidth) {
+      resultEl.appendChild(preview);
+      resultEl.appendChild(document.createElement('br'));
+    } else {
+      errorMsg.textContent = 'The preview could not be displayed, but the download link below should still work.';
+    }
 
     const link = document.createElement('a');
     link.href = resultUrl;
