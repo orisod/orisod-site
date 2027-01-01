@@ -636,6 +636,64 @@ function orisodZipName(options) {
   return orisodFileName({ ...options, ext: "zip" });
 }
 // Orisod file name: end
+// Orisod page view: start. Generated from assets/js/orisod-page-view.js by scripts/sync_page_view.py; edit that file, not this block.
+// Page view: orisodPageView(page) says how a viewer shows a pdf-lib page, and turns a place on the page as shown
+// into the place pdf-lib has to draw at. Pages can be turned (/Rotate), cropped (/CropBox) or start away from 0,0,
+// and pdf-lib draws on the page as it is stored, so anything placed by what the person sees goes through here.
+//
+// orisodPageView(page) returns { width, height, rotation, at, box, matrix }: the size in points of the page as shown, its turn
+// (0, 90, 180 or 270, clockwise), and at(x, y, angle), where x and y are points from the bottom left corner of the
+// page as shown (y goes up) and angle turns what is drawn there (0 is upright, counterclockwise). at() returns
+// { x, y, rotate } for pdf-lib's drawText, drawImage, drawRectangle and drawLine. On a page with no turn and no
+// crop that starts at 0,0, at(x, y) is { x, y } unchanged. It only reads the page: never its turn or its boxes.
+//
+// box and matrix put a whole page on another one as it's shown, upright and without what its crop hides:
+// embedPages([page], [view.box], [view.matrix]) gives a picture of view.width x view.height. Draw it with xScale and
+// yScale (pdf-lib's width and height options count from the page as stored). box is the part that shows, as stored:
+// { left, bottom, right, top }. matrix takes a stored point to the page as shown, the other way round from at().
+//
+// It reads the page exactly as PDF.js does, so the sizes are those of getViewport({ scale: 1 }): both boxes and the
+// turn can come from the page's parents, corners can be in any order, the crop is cut to the media box, a crop
+// that can't be read or lies outside is ignored, and a turn that isn't a multiple of 90 counts as none.
+function orisodPageView(page) {
+  const read = (name) => {
+    try {
+      const { x, y, width, height } = page.node[name]().asRectangle();
+      return width && height ? [Math.min(x, x + width), Math.min(y, y + height), Math.max(x, x + width), Math.max(y, y + height)] : null;
+    } catch (err) {
+      return null; // missing, or not four numbers
+    }
+  };
+  const media = read("MediaBox") || [0, 0, 612, 792];
+  const crop = read("CropBox") || media;
+  let box = [Math.max(media[0], crop[0]), Math.max(media[1], crop[1]), Math.min(media[2], crop[2]), Math.min(media[3], crop[3])];
+  if (!(box[2] > box[0] && box[3] > box[1])) box = media;
+  const [left, bottom, right, top] = box;
+
+  let turn = 0;
+  try { turn = page.node.Rotate().asNumber(); } catch (err) { /* none */ }
+  turn = turn % 90 ? 0 : ((turn % 360) + 360) % 360;
+
+  const sideways = turn === 90 || turn === 270;
+  return {
+    width: sideways ? top - bottom : right - left,
+    height: sideways ? right - left : top - bottom,
+    rotation: turn,
+    at(x, y, angle = 0) {
+      const place = turn === 90 ? { x: right - y, y: bottom + x }
+        : turn === 180 ? { x: right - x, y: top - y }
+        : turn === 270 ? { x: left + y, y: top - x }
+        : { x: left + x, y: bottom + y };
+      return { ...place, rotate: { type: "degrees", angle: turn + angle } };
+    },
+    box: { left, bottom, right, top },
+    matrix: turn === 90 ? [0, -1, 1, 0, -bottom, right]
+      : turn === 180 ? [-1, 0, 0, -1, right, top]
+      : turn === 270 ? [0, 1, -1, 0, top, -left]
+      : [1, 0, 0, 1, -left, -bottom]
+  };
+}
+// Orisod page view: end
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/assets/vendor/pdfjs/3.11.174/pdf.worker.min.js";
 
 const fileInput = document.getElementById('fileInput');
@@ -661,6 +719,7 @@ let selectedFile = null;
 let pdfJsDoc = null;
 let numPages = 0;
 let layout = { n: 2, cols: 2, rows: 1, orientation: 'landscape' };
+const PADDING = 6; // points around each page in its cell
 
 fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -742,8 +801,8 @@ async function updatePreview() {
       cell.appendChild(canvas);
       const page = await pdfJsDoc.getPage(pageNum);
       const nativeViewport = page.getViewport({ scale: 1 });
-      const cellWpx = previewWidth / layout.cols;
-      const scale = Math.min(cellWpx / nativeViewport.width, (previewWidth * (sheetH / sheetW) / layout.rows) / nativeViewport.height);
+      const pxPerPt = previewWidth / sheetW;
+      const scale = pxPerPt * Math.min((sheetW / layout.cols - PADDING * 2) / nativeViewport.width, (sheetH / layout.rows - PADDING * 2) / nativeViewport.height);
       const viewport = page.getViewport({ scale: Math.max(scale, 0.05) });
       canvas.width = viewport.width;
       canvas.height = viewport.height;
@@ -769,8 +828,10 @@ combineBtn.addEventListener('click', async () => {
     const srcPdf = await PDFDocument.load(arrayBuffer);
     const outPdf = await PDFDocument.create();
 
-    const indices = srcPdf.getPageIndices();
-    const embeddedPages = await outPdf.embedPdf(srcPdf, indices);
+    // Each page as it's shown: upright, and only the part that shows.
+    const pages = srcPdf.getPages();
+    const views = pages.map(orisodPageView);
+    const embeddedPages = await outPdf.embedPages(pages, views.map((v) => v.box), views.map((v) => v.matrix));
 
     const [baseW, baseH] = PAGE_SIZES[pageSizeSelect.value];
     const sheetW = layout.orientation === 'landscape' ? Math.max(baseW, baseH) : Math.min(baseW, baseH);
@@ -778,7 +839,6 @@ combineBtn.addEventListener('click', async () => {
     const cellW = sheetW / layout.cols;
     const cellH = sheetH / layout.rows;
     const showBorder = borderCheckbox.checked;
-    const PADDING = 6;
 
     const totalSheets = Math.ceil(embeddedPages.length / layout.n);
 
@@ -790,7 +850,7 @@ combineBtn.addEventListener('click', async () => {
         const pageIndex = sheetIndex * layout.n + cellIndex;
         if (pageIndex >= embeddedPages.length) break;
 
-        const embedded = embeddedPages[pageIndex];
+        const view = views[pageIndex];
         const col = cellIndex % layout.cols;
         const row = Math.floor(cellIndex / layout.cols);
         const cellX = col * cellW;
@@ -798,13 +858,13 @@ combineBtn.addEventListener('click', async () => {
 
         const availW = cellW - PADDING * 2;
         const availH = cellH - PADDING * 2;
-        const scale = Math.min(availW / embedded.width, availH / embedded.height);
-        const drawW = embedded.width * scale;
-        const drawH = embedded.height * scale;
+        const scale = Math.min(availW / view.width, availH / view.height);
+        const drawW = view.width * scale;
+        const drawH = view.height * scale;
         const x = cellX + (cellW - drawW) / 2;
         const y = cellY + (cellH - drawH) / 2;
 
-        outPage.drawPage(embedded, { x, y, width: drawW, height: drawH });
+        outPage.drawPage(embeddedPages[pageIndex], { x, y, xScale: drawW / view.width, yScale: drawH / view.height });
       }
 
       if (showBorder) {

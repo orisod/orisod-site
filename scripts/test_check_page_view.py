@@ -108,8 +108,12 @@ def cases():
     yield "orisodPageView() without the block fails", fails("uses orisodPageView without", twins(page(USE, block=False)), opted_in=None)
     yield "orisodPageView defined again outside the block fails", \
         fails("defines orisodPageView outside", twins(page(USE + "function orisodPageView(a) { return a; }" + LF), WITH))
-    for size in ("getSize", "getWidth", "getHeight"):
+    for size in ("getSize", "getWidth", "getHeight", "getMediaBox", "getCropBox"):
         yield f"an opted-in page that uses {size}() fails", fails(f"{size}() is the size of the page as stored", twins(page(USE + f"const s = p.{size}();" + LF), WITH))
+    for call in ("embedPdf(bytes)", "embedPages(pages)", "embedPages(doc.getPages())", "embedPage(page)"):
+        yield f"an opted-in page that calls {call} fails", fails(f"{call.split('(')[0]}() without the box and matrix", twins(page(USE + f"const e = await out.{call};" + LF), WITH))
+    boxed = page(USE + "const e = await out.embedPages(pages, views.map((v) => v.box), views.map((v) => v.matrix));" + LF)
+    yield "embedPages() with boxes and matrices passes", lambda: (lambda c, o: c == 0)(*check(twins(boxed), opted_in=BOTH))
     yield "getSize() on a page without the block passes", lambda: (lambda c, o: c == 0)(*check(twins(page("const s = p.getSize();" + LF, block=False))))
     yield "a source with a block marker fails", fails("must not contain the block markers", twins(PLAIN), SOURCE + END + LF, None)
     yield "a source with </script> fails", fails("must not contain the block markers or </script>", twins(PLAIN), SOURCE + "// </script>" + LF, None)

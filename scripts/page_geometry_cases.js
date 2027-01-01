@@ -30,19 +30,23 @@ export const SHAPES = [
 });
 
 // Text every page holds, placed as shown: x and y from the top left corner, to the text's baseline.
-const LINE = { text: "Mark this line of text", x: 60, y: 110, size: 14 };
-const SECOND = { text: "and the one below it", x: 60, y: 130, size: 14 };
-const SIDEWAYS = { text: "Sideways words", x: 330, y: 240, size: 14 }; // reads upwards
+export const LINE = { text: "Mark this line of text", x: 60, y: 110, size: 14 };
+export const SECOND = { text: "and the one below it", x: 60, y: 130, size: 14 };
+const SIDEWAYS = { text: "Sideways words", x: 330, y: 240, size: 14, up: true }; // reads upwards
 
-export function geometryPdf(shapes = SHAPES) {
+// The same with these texts instead. With `marks`, also a black block near the top left corner and a grey one at the
+// bottom right, as shown, and everything the crop hides is red.
+const MARKS = (s) => `0 g 20 ${s.h - 80} 60 60 re f 0.5 g ${s.w - 110} 20 90 30 re f 0 g`;
+const RED = ({ media: m, box: b }) => `1 0 0 rg ${m[0]} ${m[1]} ${m[2] - m[0]} ${m[3] - m[1]} re f 1 g ${b[0]} ${b[1]} ${b[2] - b[0]} ${b[3] - b[1]} re f 0 g `;
+export function geometryPdf(shapes = SHAPES, { texts = [LINE, SECOND, SIDEWAYS], marks = false } = {}) {
   const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
   const add = (o) => { objs.push(o); return `${objs.length} 0 R`; };
   const kids = shapes.map((s) => {
     const [l, b, r, t] = s.box;
     // From the page as shown (points from its bottom left corner) to the page as stored.
     const cm = { 0: [1, 0, 0, 1, l, b], 90: [0, 1, -1, 0, r, b], 180: [-1, 0, 0, -1, r, t], 270: [0, -1, 1, 0, l, t] }[s.turn];
-    const text = ({ text, x, y, size }, matrix) => `BT /F1 ${size} Tf ${matrix} ${x} ${s.h - y} Tm (${text}) Tj ET`;
-    const content = `q ${cm.join(" ")} cm ${text(LINE, "1 0 0 1")} ${text(SECOND, "1 0 0 1")} ${text(SIDEWAYS, "0 1 -1 0")} Q`;
+    const text = ({ text, x, y, size, up }) => `BT /F1 ${size} Tf ${up ? "0 1 -1 0" : "1 0 0 1"} ${x} ${s.h - y} Tm (${text}) Tj ET`;
+    const content = `${marks ? RED(s) : ""}q ${cm.join(" ")} cm ${marks ? MARKS(s) + " " : ""}${texts.map(text).join(" ")} Q`;
     const stream = add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
     const boxes = `/MediaBox [${s.media.join(" ")}]${s.crop ? ` /CropBox [${s.crop.join(" ")}]` : ""}${s.rotate ? ` /Rotate ${s.rotate}` : ""}`;
     const page = (parent, own) => `<< /Type /Page /Parent ${parent} ${own} /Resources << /Font << /F1 3 0 R >> >> /Contents ${stream} >>`;
@@ -59,73 +63,117 @@ export function geometryPdf(shapes = SHAPES) {
   return Buffer.from(out, "latin1");
 }
 
+// A click, or a finger's tap.
+export async function tap(page, x, y, touch) {
+  if (!touch) return page.mouse.click(x, y);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+
+// In the page: window.geo reads PDFs with PDF.js, as they're shown.
+export async function setUpGeo(page, { PDFJS, PDFJS_WORKER }) {
+  if (!(await page.evaluate(() => typeof window.pdfjsLib === "object"))) await page.addScriptTag({ url: PDFJS });
+  await page.evaluate((worker) => {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = worker;
+    const docs = {}, kept = {};
+    const pixels = (key, n, scale) => (kept[key][`${n} ${scale}`] ||= draw(key, n, scale));
+    const draw = async (key, n, scale) => {
+      const p = await docs[key].getPage(n), viewport = p.getViewport({ scale });
+      const c = document.createElement("canvas");
+      c.width = viewport.width; c.height = viewport.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      await p.render({ canvasContext: ctx, viewport }).promise;
+      return ctx.getImageData(0, 0, c.width, c.height);
+    };
+    const KINDS = {
+      dark: (r, g, b) => r + g + b < 600 && Math.max(r, g, b) - Math.min(r, g, b) < 40,
+      red: (r, g, b) => r - g > 40 && r - b > 40,
+      yellow: (r, g, b) => r - b > 60 && g - b > 60,
+    };
+    window.geo = {
+      async open(key, b64) {
+        docs[key] = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), isEvalSupported: false }).promise;
+        kept[key] = {};
+      },
+      // Every text of every page: where it starts (points from the top left corner of the page as shown), its angle
+      // (0 upright, counterclockwise), length and size.
+      async texts(key) {
+        const out = [];
+        for (let n = 1; n <= docs[key].numPages; n++) {
+          const p = await docs[key].getPage(n), v = p.getViewport({ scale: 1 });
+          const items = (await p.getTextContent()).items.filter((i) => i.str.trim());
+          out.push({ w: v.width, h: v.height, rotate: p.rotate, view: p.view, items: items.map((i) => {
+            const [a, b, , , e, f] = pdfjsLib.Util.transform(v.transform, i.transform);
+            return { text: i.str, x: e, y: f, angle: Math.round(Math.atan2(-b, a) * 1800 / Math.PI) / 10, size: Math.hypot(a, b), length: i.width };
+          }) });
+        }
+        return out;
+      },
+      pixels,
+      // The new pixels of one colour, compared with a picture of the page before: the box around them (as parts of
+      // the page) and how they're spread over it, in a 10 x 10 grid.
+      ink(now, before, kind) {
+        const { width: w, height: h, data: d } = now, o = before.data, is = KINDS[kind];
+        let x0 = w, y0 = h, x1 = -1, y1 = -1;
+        const hits = [];
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          if (Math.abs(d[i] - o[i]) + Math.abs(d[i + 1] - o[i + 1]) + Math.abs(d[i + 2] - o[i + 2]) < 40 || !is(d[i], d[i + 1], d[i + 2])) continue;
+          hits.push(x, y);
+          x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+        }
+        if (x1 < 0) return null;
+        const grid = Array(100).fill(0);
+        for (let i = 0; i < hits.length; i += 2)
+          grid[Math.floor((hits[i + 1] - y0) * 10 / (y1 - y0 + 1)) * 10 + Math.floor((hits[i] - x0) * 10 / (x1 - x0 + 1))] += 200 / hits.length;
+        return { x: x0 / w, y: y0 / h, right: (x1 + 1) / w, bottom: (y1 + 1) / h, grid };
+      },
+      // A page drawn on a canvas; fields is PDF.js's annotationMode (1 draws the form fields' looks, 0 leaves them out).
+      async sheet(key, n, scale, fields = 1) {
+        const p = await docs[key].getPage(n), viewport = p.getViewport({ scale });
+        const c = document.createElement("canvas");
+        c.width = Math.round(viewport.width); c.height = Math.round(viewport.height);
+        await p.render({ canvasContext: c.getContext("2d", { willReadFrequently: true }), viewport, annotationMode: fields }).promise;
+        return c;
+      },
+      // How different two pictures, or parts of them ([x, y, width, height] from 0 to 1), look: the mean difference per
+      // pixel (0 to 255), and the same with the second one upside down.
+      apart(a, partA, b, partB) {
+        const w = 80, size = (s) => [s.naturalWidth || s.width, s.naturalHeight || s.height], [aw, ah] = size(a);
+        const h = Math.max(1, Math.round(w * partA[3] * ah / (partA[2] * aw)));
+        const data = (s, [x, y, pw, ph], turned) => {
+          const c = document.createElement("canvas"), ctx = c.getContext("2d", { willReadFrequently: true }), [sw, sh] = size(s);
+          c.width = w; c.height = h;
+          ctx.imageSmoothingQuality = "high";
+          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+          if (turned) ctx.setTransform(-1, 0, 0, -1, w, h);
+          ctx.drawImage(s, x * sw, y * sh, pw * sw, ph * sh, 0, 0, w, h);
+          return ctx.getImageData(0, 0, w, h).data;
+        };
+        const mean = (p, q) => p.reduce((sum, v, i) => sum + Math.abs(v - q[i]), 0) / (w * h * 3);
+        const shown = data(a, partA);
+        return { apart: mean(shown, data(b, partB)), turned: mean(shown, data(b, partB, true)) };
+      },
+      // How many pixels of a picture are clearly red.
+      reds(c) {
+        const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i] - d[i + 1] > 110 && d[i] - d[i + 2] > 110) n++;
+        return n;
+      },
+      canvas: (id) => { const c = document.getElementById(id); return c.getContext("2d").getImageData(0, 0, c.width, c.height); },
+    };
+  }, PDFJS_WORKER);
+}
+export const openGeo = (page, key, bytes) => page.evaluate(([k, b]) => window.geo.open(k, b), [key, bytes.toString("base64")]);
+
 export function geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB }) {
   const near = (a, b, tol) => Math.abs(a - b) <= tol;
   const r1 = (v) => Math.round(v * 10) / 10;
 
-  // In the page: window.geo reads PDFs with PDF.js, as they're shown.
-  async function setUp(page) {
-    if (!(await page.evaluate(() => typeof window.pdfjsLib === "object"))) await page.addScriptTag({ url: PDFJS });
-    await page.evaluate((worker) => {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = worker;
-      const docs = {}, kept = {};
-      const pixels = (key, n, scale) => (kept[key][`${n} ${scale}`] ||= draw(key, n, scale));
-      const draw = async (key, n, scale) => {
-        const p = await docs[key].getPage(n), viewport = p.getViewport({ scale });
-        const c = document.createElement("canvas");
-        c.width = viewport.width; c.height = viewport.height;
-        const ctx = c.getContext("2d", { willReadFrequently: true });
-        await p.render({ canvasContext: ctx, viewport }).promise;
-        return ctx.getImageData(0, 0, c.width, c.height);
-      };
-      const KINDS = {
-        dark: (r, g, b) => r + g + b < 600 && Math.max(r, g, b) - Math.min(r, g, b) < 40,
-        red: (r, g, b) => r - g > 40 && r - b > 40,
-        yellow: (r, g, b) => r - b > 60 && g - b > 60,
-      };
-      window.geo = {
-        async open(key, b64) {
-          docs[key] = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), isEvalSupported: false }).promise;
-          kept[key] = {};
-        },
-        // Every text of every page: where it starts (points from the top left corner of the page as shown), its angle
-        // (0 upright, counterclockwise), length and size.
-        async texts(key) {
-          const out = [];
-          for (let n = 1; n <= docs[key].numPages; n++) {
-            const p = await docs[key].getPage(n), v = p.getViewport({ scale: 1 });
-            const items = (await p.getTextContent()).items.filter((i) => i.str.trim());
-            out.push({ w: v.width, h: v.height, rotate: p.rotate, view: p.view, items: items.map((i) => {
-              const [a, b, , , e, f] = pdfjsLib.Util.transform(v.transform, i.transform);
-              return { text: i.str, x: e, y: f, angle: Math.round(Math.atan2(-b, a) * 1800 / Math.PI) / 10, size: Math.hypot(a, b), length: i.width };
-            }) });
-          }
-          return out;
-        },
-        pixels,
-        // The new pixels of one colour, compared with a picture of the page before: the box around them (as parts of
-        // the page) and how they're spread over it, in a 10 x 10 grid.
-        ink(now, before, kind) {
-          const { width: w, height: h, data: d } = now, o = before.data, is = KINDS[kind];
-          let x0 = w, y0 = h, x1 = -1, y1 = -1;
-          const hits = [];
-          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-            const i = (y * w + x) * 4;
-            if (Math.abs(d[i] - o[i]) + Math.abs(d[i + 1] - o[i + 1]) + Math.abs(d[i + 2] - o[i + 2]) < 40 || !is(d[i], d[i + 1], d[i + 2])) continue;
-            hits.push(x, y);
-            x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-          }
-          if (x1 < 0) return null;
-          const grid = Array(100).fill(0);
-          for (let i = 0; i < hits.length; i += 2)
-            grid[Math.floor((hits[i + 1] - y0) * 10 / (y1 - y0 + 1)) * 10 + Math.floor((hits[i] - x0) * 10 / (x1 - x0 + 1))] += 200 / hits.length;
-          return { x: x0 / w, y: y0 / h, right: (x1 + 1) / w, bottom: (y1 + 1) / h, grid };
-        },
-        canvas: (id) => { const c = document.getElementById(id); return c.getContext("2d").getImageData(0, 0, c.width, c.height); },
-      };
-    }, PDFJS_WORKER);
-  }
-  const open = (page, key, bytes) => page.evaluate(([k, b]) => window.geo.open(k, b), [key, bytes.toString("base64")]);
+  const setUp = (page) => setUpGeo(page, { PDFJS, PDFJS_WORKER }), open = openGeo;
   const upload = async (page, bytes, shown) => {
     await page.setInputFiles("#fileInput", { name: "shapes.pdf", mimeType: "application/pdf", buffer: bytes });
     await page.locator(shown).waitFor({ state: "visible", timeout: 30000 });
@@ -180,13 +228,6 @@ export function geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
   };
   const flipped = (ink) => ({ ...ink, grid: [...ink.grid].reverse() });
 
-  async function tap(page, x, y, touch) {
-    if (!touch) return page.mouse.click(x, y);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await cdp.detach();
-  }
   const WIDTHS = [[1280, 900], [390, 844]];
 
   // Add Page Numbers: every position, on every page.
