@@ -3380,21 +3380,25 @@ const HINDU_CASE = {
     const byDate = (list) => JSON.stringify([...list].sort((a, b) => a.date.localeCompare(b.date)));
     const same = (got, want, label) => expect(byDate(got) === JSON.stringify(want), `${label}: ${byDate(got)}, not ${JSON.stringify(want)}`);
     const toggle = page.locator("label.switch:has(#tglHindu)");
-    await page.locator("#monthPreview .mp-cell").first().waitFor({ timeout: 30000 });
-    await page.selectOption("#yearSelect", "2024");
-    same(await inPreview(), [], "switched off, the preview");
-    same(await inPdf(), [], "switched off, the PDF");
-    await toggle.click();
     let last;
-    for (const year of years) {
-      await page.selectOption("#yearSelect", year);
-      same(await inPreview(), hindu[year], `${year}, the preview`);
-      last = await inPdf();
-      same(last, hindu[year], `${year}, the PDF`);
+    // Six years at a time, on a fresh page: Chromium drops a page's 11th download within a second, and this is that fast.
+    for (let from = 0; from < years.length; from += 6) {
+      if (from) await page.reload({ waitUntil: "load" });
+      await page.locator("#monthPreview .mp-cell").first().waitFor({ timeout: 30000 });
+      await page.selectOption("#yearSelect", years[from]);
+      same(await inPreview(), [], "switched off, the preview");
+      same(await inPdf(), [], "switched off, the PDF");
+      await toggle.click();
+      for (const year of years.slice(from, from + 6)) {
+        await page.selectOption("#yearSelect", year);
+        same(await inPreview(), hindu[year], `${year}, the preview`);
+        last = await inPdf();
+        same(last, hindu[year], `${year}, the PDF`);
+      }
+      await toggle.click();
+      same(await inPreview(), [], "switched off again, the preview");
+      same(await inPdf(), [], "switched off again, the PDF");
     }
-    await toggle.click();
-    same(await inPreview(), [], "switched off again, the preview");
-    same(await inPdf(), [], "switched off again, the PDF");
     return `${years.length} years, ${years.length * 3} dates, each on its day in the preview and the PDF (${last.map((e) => `${e.date} ${e.name}`).join(", ")}), none with the switch off; ` +
       [mustFail("a date a day late", () => same(last.map((e, i) => (i ? e : { ...e, date: e.date.slice(0, 8) + "28" })), hindu[years.at(-1)], "negative")),
         mustFail("a date missing", () => same(last.slice(1), hindu[years.at(-1)], "negative"))].join("; ");
