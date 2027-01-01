@@ -1201,7 +1201,17 @@ async function handleFile(file) {
   try {
     const { PDFDocument } = PDFLib;
     const arrayBuffer = await file.arrayBuffer();
-    const pdf = await PDFDocument.load(arrayBuffer);
+    let pdf;
+    try {
+      pdf = await PDFDocument.load(arrayBuffer);
+      if (!pdf.getPageCount()) throw new Error('no pages');
+    } catch (err) {
+      // pdf-lib's own EncryptedPDFError can't be told by instanceof in this build, so its message is.
+      const locked = /is encrypted/.test(err.message);
+      throw Object.assign(err, { shown: locked
+        ? 'This PDF is password-protected. Remove the password with a program that can open it, then try again.'
+        : 'This PDF couldn\'t be read. It may be damaged.' });
+    }
     if (mine !== run) return;
     const form = pdf.getForm();
     const fieldCount = form.getFields().length;
@@ -1246,7 +1256,7 @@ async function handleFile(file) {
     const refocus = document.activeElement === startOverBtn;
     clearFile();
     if (refocus) fileInput.focus();
-    errorMsg.textContent = err.message || 'Could not read or flatten this PDF. It may be corrupted or password-protected.';
+    errorMsg.textContent = err.shown || 'Could not read or flatten this PDF. It may be corrupted or password-protected.';
   }
 }
 </script>
