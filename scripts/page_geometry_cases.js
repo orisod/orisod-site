@@ -301,7 +301,7 @@ export function geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
   // Sign PDF and Add Stamps: where it starts out, and where a click or a tap puts it, on every page.
   const placedCase = ({ button, prepare, kind, widthPt, aspect, alike }) => async (page) => {
     const pdf = geometryPdf();
-    let last;
+    let last, clearest; // clearest: the placement where upside down would show most, for the negative check
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });
       await page.reload({ waitUntil: "load" });
@@ -327,13 +327,16 @@ export function geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
         if (!moves.length) continue;
         for (const move of moves) {
           const label = `${s.label} page at ${width} px, ${move || "where it starts out"}`;
-          const at = [0.5, 0.8];
+          let at = [0.5, 0.8];
           if (move) {
             const canvas = page.locator("#placementCanvas");
             await canvas.scrollIntoViewIfNeeded();
             await canvas.evaluate((c, fy) => { const r = c.getBoundingClientRect(); window.scrollBy(0, r.top + r.height * fy - innerHeight / 2); }, at[1]);
             const b = await canvas.boundingBox();
-            await tap(page, b.x + b.width * at[0], b.y + b.height * at[1], move === "tap");
+            // On a whole pixel, and expected exactly there: the browser drops a tap's fraction of a pixel, which on a phone's small canvas is up to 2 points.
+            const [x, y] = [Math.round(b.x + b.width * at[0]), Math.round(b.y + b.height * at[1])];
+            at = [(x - b.x) / b.width, (y - b.y) / b.height];
+            await tap(page, x, y, move === "tap");
             await page.waitForTimeout(30);
           }
           await open(page, "after", await save(page, button));
@@ -342,17 +345,19 @@ export function geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
             return [window.geo.ink(await window.geo.pixels("after", n, scale), was, kind), window.geo.ink(window.geo.canvas("placementCanvas"), was, kind)];
           }, [i + 1, scale, kind]);
           expectSameInk(got, preview, s, label, 2, alike);
-          if (move) expect(near((got.x + got.right) / 2, at[0], 3 / s.w) && near((got.y + got.bottom) / 2, at[1], 3 / s.h), `${label}: its middle is at ${r1(got.x * 50 + got.right * 50)}%, ${r1(got.y * 50 + got.bottom * 50)}%, not ${at.map((v) => v * 100 + "%")}`);
+          if (move) expect(near((got.x + got.right) / 2, at[0], 3 / s.w) && near((got.y + got.bottom) / 2, at[1], 3 / s.h), `${label}: its middle is at ${r1(got.x * 50 + got.right * 50)}%, ${r1(got.y * 50 + got.bottom * 50)}%, not ${at.map((v) => r1(v * 100) + "%")}`);
           const size = [(got.right - got.x) * s.w, (got.bottom - got.y) * s.h];
           expect(near(size[0], widthPt, 3) && near(size[1], widthPt * aspect, 3), `${label}: it's ${size.map(r1).join(" x ")} pt, not ${r1(widthPt)} x ${r1(widthPt * aspect)}`);
-          last = { got, preview, s };
+          const upside = flipped(got).grid.reduce((sum, v, k) => sum + Math.abs(v - preview.grid[k]), 0);
+          last = { got, preview, s, upside };
+          if (!clearest || upside > clearest.upside) clearest = last;
         }
       }
       await open(page, "after", await save(page, button));
       expectSamePages(await page.evaluate(() => window.geo.texts("after")), before);
     }
     return `${SHAPES.length} kinds of page: the same place, size and way up in the download as in the preview, where it starts out and after a click (1280 px) and a tap (390 px); ` + [
-      mustFail("upside down", () => expectSameInk(flipped(last.got), last.preview, last.s, "negative", 2, alike)),
+      mustFail("upside down", () => expectSameInk(flipped(clearest.got), clearest.preview, clearest.s, "negative", 2, alike)),
       mustFail("10 points away", () => expectSameInk({ ...last.got, x: last.got.x + 10 / last.s.w }, last.preview, last.s, "negative", 2, alike)),
       mustFail("nothing on the page", () => expectSameInk(null, last.preview, last.s, "negative", 2, alike)),
     ].join("; ");
