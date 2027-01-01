@@ -1297,7 +1297,7 @@ convertBtn.addEventListener('click', async () => {
       const name = orisodFileName({ name: selectedFile.name, accept: ['pdf'], action: pdf.numPages > 1 ? 'page' : '', part: pdf.numPages > 1 ? pageNum : undefined, total: pdf.numPages, ext: 'jpg', fallback: 'document' });
       const item = { name, blob, page: pageNum };
       convertedImages.push(item);
-      addResultCard(item);
+      await addResultCard(item);
     }
 
     progressMsg.textContent = `Done: ${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'} converted.`;
@@ -1315,8 +1315,12 @@ convertBtn.addEventListener('click', async () => {
   convertBtn.textContent = 'Convert to JPG';
 });
 
-function addResultCard(item) {
+// The page's picture is decoded first, so that it takes its place together with the link and never pushes it down.
+async function addResultCard(item) {
   const url = URL.createObjectURL(item.blob);
+  const thumb = document.createElement('img');
+  thumb.src = url;
+  try { await thumb.decode(); } catch (e) { /* checked below: a picture that loaded can still be shown */ }
 
   const card = document.createElement('div');
   card.className = 'result-item';
@@ -1329,12 +1333,11 @@ function addResultCard(item) {
 
   card.appendChild(checkbox);
   const { name } = item;
-  const thumb = document.createElement('img');
-  thumb.src = url;
   thumb.alt = name;
   const label = document.createElement('div');
   label.textContent = name;
-  card.append(thumb, label);
+  if (thumb.naturalWidth) card.appendChild(thumb); // one that can't be shown leaves its name and its link
+  card.appendChild(label);
 
   const link = document.createElement('a');
   link.href = url;
