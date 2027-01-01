@@ -29,7 +29,7 @@ const extraCapital = (text) => {
   return words.slice(1).find((w) => /^[\p{Lu}]/u.test(w.replace(/^[^\p{L}\d]+/u, "")) && !KEEPS.test(w.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, ""))) || null;
 };
 
-export function sharedFixCases({ expect, mustFail }) {
+export function sharedFixCases({ expect, mustFail, PDFJS, PDFLIB }) {
   const expectTitle = (t, what) => {
     expect(t.size === "32px" && t.align === "center" && t.icon >= 51 && t.icon <= 53, `${what}: the title is ${JSON.stringify(t)}, not 32 px, centred, with its icon`);
     expect(t.column ? t.apart <= 2 : t.beside, `${what}: the icon isn't ${t.column ? "centred over" : "beside"} the title: ${JSON.stringify(t)}`);
@@ -115,6 +115,53 @@ export function sharedFixCases({ expect, mustFail }) {
           }
         }
         return `three files each, one with a long name: every button says "${word}", is at least 32 px tall and 8 px from the name, at 1280, 390, 360 and 320 px; ` + mustFail("a 23 px button", () => expectButtons([{ text: "x", h: 23, gap: 12 }], "x"));
+      },
+    },
+    {
+      name: "2.0 fix: calendar, PDF Editor and Collage Maker (remove buttons in lists)", page: "/pdf-editor/", vendor: [PDFLIB, PDFJS],
+      async run(page) {
+        const es = (await page.evaluate(() => document.documentElement.lang)).startsWith("es"), out = [];
+        const check = async (tool, selector, count) => {
+          for (const width of [1280, 390, 360, 320]) {
+            await page.setViewportSize({ width, height: 844 });
+            const list = await buttonsIn(page, selector);
+            expect(list.length === count, `${tool} at ${width} px: ${list.length} remove buttons, not ${count}`);
+            expectButtons(list, `${tool} at ${width} px`);
+            // PDF Editor redraws its pages a moment after the window changes size, so the width is read once it settles.
+            await page.waitForFunction(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth, null, { timeout: 5000 }).catch(() => {});
+            expect(await sideways(page) <= 0, `${tool}: the page scrolls sideways at ${width} px`);
+          }
+          out.push(`${tool} (${count})`);
+        };
+        const pdf = Buffer.from(await page.evaluate(async () => { const d = await PDFLib.PDFDocument.create(); d.addPage([500, 500]); return d.saveAsBase64(); }), "base64");
+        await page.setInputFiles("#fileInput", { name: "a.pdf", mimeType: "application/pdf", buffer: pdf });
+        await page.waitForFunction(() => !document.getElementById("editorWorkspace").hidden);
+        for (const [i, y] of [40, 120].entries()) {
+          await page.locator(".editor-page-wrap").first().click({ position: { x: 40, y } });
+          await page.locator(".textbox-input").fill("A long note for the list of changes ".repeat(3));
+          await page.locator(".textbox-input").blur();
+          await page.waitForFunction((n) => document.querySelectorAll(".annotation-item").length === n, i + 1);
+        }
+        await check("pdf-editor", ".annotation-item button", 2);
+        const photo = Buffer.from(await page.evaluate(() => { const c = document.createElement("canvas"); c.width = c.height = 60; c.getContext("2d").fillRect(0, 0, 60, 60); return c.toDataURL("image/jpeg").split(",")[1]; }), "base64");
+        const file = (name) => ({ name, mimeType: "image/jpeg", buffer: photo });
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.goto(`${SITE}${es ? "/es" : ""}/collage-maker/`);
+        await page.locator('input[type="file"]').first().setInputFiles([file("a.jpg"), file("b.jpg")]);
+        await page.waitForFunction(() => document.querySelectorAll(".cell-remove").length === 2);
+        await check("collage-maker", ".cell-remove", 2);
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.goto(`${SITE}${es ? "/es" : ""}/calendar-generator/`);
+        const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator(".photo-slot").first().click()]);
+        await chooser.setFiles(file("a.jpg"));
+        await page.waitForFunction(() => document.querySelectorAll(".remove-x").length === 1);
+        await page.fill("#manualDate", `${await page.inputValue("#yearInput").catch(() => new Date().getFullYear())}-03-04`);
+        await page.fill("#manualName", "A long event name for the list");
+        await page.click("#manualAddBtn");
+        await page.waitForFunction(() => document.querySelectorAll(".manual-item button").length === 1);
+        await check("calendar-generator, photos", ".remove-x", 1);
+        await check("calendar-generator, events", ".manual-item button", 1);
+        return `at least 32 px tall at 1280, 390, 360 and 320 px: ${out.join(", ")}`;
       },
     },
     {
