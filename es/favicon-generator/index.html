@@ -232,7 +232,7 @@
 .o-frame-top{position:relative;margin:var(--o-space-6) 0 0 0;padding:28px;background:var(--o-card);border:1px solid var(--o-border);border-radius:16px;text-align:left;}
 @media (max-width:599px){.o-frame-top{padding:18px;}}
 .o-frame-body{display:flow-root;}
-.o-frame-top.o-resizing{overflow:hidden;transition:height var(--o-duration-slow) var(--o-ease);}
+.o-frame-top.o-resizing{overflow:hidden;overflow:clip;transition:height var(--o-duration-slow) var(--o-ease);}
 .o-frame-narrow{max-width:680px;margin-left:auto;margin-right:auto;}
 .o-frame-top[data-state="idle"] .o-when-active, .o-frame-top[data-state="active"] .o-when-idle{display:none;}
 .o-frame-top[data-state="active"] .o-when-active{animation:o-rise var(--o-duration-slow) var(--o-ease) var(--o-duration-slow) both;}
@@ -372,6 +372,16 @@ body{margin:0;font-family:var(--o-font-sans);background-color:var(--bg);backgrou
 .container{max-width:800px;margin:0 auto;}
 h1{font-size:48px;margin-bottom:10px;}
 p{font-size:18px;opacity:0.85;max-width:700px;margin:0 auto 25px auto;line-height:1.6;}
+.icon-box{flex:none;width:42px;height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:19px;border:2px solid transparent;}
+.icon-box.cat-image{background:rgba(37,99,235,var(--icon-alpha));border-color:#2563eb;color:#2563eb;}
+.icon-box.cat-pdf{background:rgba(245,158,11,var(--icon-alpha));border-color:#f59e0b;color:#f59e0b;}
+.icon-box.cat-utility{background:rgba(139,92,246,var(--icon-alpha));border-color:#8b5cf6;color:#8b5cf6;}
+.icon-box svg{width:22px;height:22px;display:block;}
+.tool-hero{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:4px;}
+.tool-hero .icon-box{width:52px;height:52px;}
+.tool-hero .icon-box svg{width:28px;height:28px;}
+.tool-hero h1{margin:0;font-size:32px;}
+@media (max-width:600px){.tool-hero{flex-direction:column;gap:8px;}}
 .dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:170px;border:2px dashed var(--dropzone-border);border-radius:14px;padding:28px 20px;font-size:16px;line-height:1.5;text-align:center;cursor:pointer;transition:border-color var(--o-duration-fast) var(--o-ease), background-color var(--o-duration-fast) var(--o-ease);}
 .dropzone:hover, .dropzone.dragover{border-color:var(--accent);background:color-mix(in srgb, var(--o-accent) 8%, transparent);}
 /* File inputs stay in the Tab order: visually hidden rather than display:none
@@ -822,7 +832,10 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <li><span aria-current="page">Generador de favicon</span></li>
     </ol>
   </nav>
-  <h1>Generador de favicon</h1>
+  <div class="tool-hero">
+    <div class="icon-box cat-utility"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3"/></svg></div>
+    <h1>Generador de favicon</h1>
+  </div>
   <p>Selecciona una imagen cuadrada, preferiblemente un logotipo, y obtén un paquete completo de favicon: favicon.ico y los tamaños habituales para navegadores, iOS y Android. Todo se procesa localmente en tu navegador.</p>
 
   <div class="o-frame-top" id="toolFrame" data-state="idle"><div class="o-frame-body">
