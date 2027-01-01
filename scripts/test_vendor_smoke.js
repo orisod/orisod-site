@@ -5796,7 +5796,7 @@ const B16_CASES = [{
         download: b("downloadBtn"), add: b("manualAddBtn"), cancel: b("hebrewModalCancel"), cont: b("hebrewModalContinue"), cols: [col(".left-col"), col(".right-col")],
         prevFont: getComputedStyle($("prevMonthBtn")).fontFamily, prevMargin: getComputedStyle($("prevMonthBtn")).marginTop };
     });
-    expect(parts.dataError && parts.modalOutside && parts.download[0] === "o-btn o-btn-primary" && parts.download[1] === "button" && parts.download[2].startsWith("⬇ ") &&
+    expect(parts.dataError && parts.modalOutside && parts.download[0] === "o-btn o-btn-primary" && parts.download[1] === "button" && parts.download[2] === (es ? "Descargar calendario PDF de 12 meses" : "Download 12-month PDF calendar") &&
       parts.add[0] === "o-btn o-btn-secondary" && parts.cancel[0] === "o-btn o-btn-secondary" && parts.cont[0] === "o-btn o-btn-primary" &&
       parts.cols[1] > parts.cols[0] + 300 && /^"?Inter/.test(parts.prevFont) && parts.prevMargin === "0px", `the parts: ${JSON.stringify(parts)}`);
     expect(await b16NoEmoji(page), "an emoji is left in the frame outside the notes, buttons and links");
