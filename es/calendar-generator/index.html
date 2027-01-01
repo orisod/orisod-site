@@ -1655,6 +1655,33 @@ prevMonthBtn.addEventListener('click', function(){ state.previewMonth = (state.p
 nextMonthBtn.addEventListener('click', function(){ state.previewMonth = (state.previewMonth + 1) % 12; renderPreview(); });
 
 /* ===================== PDF GENERATION ===================== */
+// An event's name in at most `max` lines of the given width. What doesn't fit ends in "…"; the mark of an approximate
+// date always stays, after the last word.
+function eventLines(name, mark, max, width, font, size){
+  var fits = function(s){ return font.widthOfTextAtSize(s, size) <= width; };
+  var lines = [], line = '', words = name.trim().split(/\s+/);
+  while (words.length) {
+    var word = words.shift(), longer = line ? line + ' ' + word : word;
+    if (fits(words.length ? longer : longer + mark)) { line = longer; continue; }
+    if (line) { lines.push(line); line = ''; words.unshift(word); continue; }
+    // One word wider than the day: as much of it as fits, the rest on the next line.
+    var n = word.length - 1;
+    while (n > 1 && !fits(word.slice(0, n))) n--;
+    if (n < 1) { line = word; continue; }
+    lines.push(word.slice(0, n));
+    words.unshift(word.slice(n));
+  }
+  if (line) lines.push(line);
+  if (lines.length > max) {
+    lines = lines.slice(0, max);
+    var last = lines[max - 1];
+    while (last && !fits(last + '…' + mark)) last = last.slice(0, -1);
+    lines[max - 1] = last.trim() + '…';
+  }
+  if (lines.length) lines[lines.length - 1] += mark;
+  return lines;
+}
+
 function darkenPhotoDataUrl(img){
   var canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
@@ -1789,33 +1816,6 @@ function isUpright(exif) {
   } catch (err) {
     return false;
   }
-}
-
-// An event's name in at most `max` lines of the given width. What doesn't fit ends in "…"; the mark of an approximate
-// date always stays, after the last word.
-function eventLines(name, mark, max, width, font, size){
-  var fits = function(s){ return font.widthOfTextAtSize(s, size) <= width; };
-  var lines = [], line = '', words = name.trim().split(/\s+/);
-  while (words.length) {
-    var word = words.shift(), longer = line ? line + ' ' + word : word;
-    if (fits(words.length ? longer : longer + mark)) { line = longer; continue; }
-    if (line) { lines.push(line); line = ''; words.unshift(word); continue; }
-    // One word wider than the day: as much of it as fits, the rest on the next line.
-    var n = word.length - 1;
-    while (n > 1 && !fits(word.slice(0, n))) n--;
-    if (n < 1) { line = word; continue; }
-    lines.push(word.slice(0, n));
-    words.unshift(word.slice(n));
-  }
-  if (line) lines.push(line);
-  if (lines.length > max) {
-    lines = lines.slice(0, max);
-    var last = lines[max - 1];
-    while (last && !fits(last + '…' + mark)) last = last.slice(0, -1);
-    lines[max - 1] = last.trim() + '…';
-  }
-  if (lines.length) lines[lines.length - 1] += mark;
-  return lines;
 }
 
 async function generatePdf(){
