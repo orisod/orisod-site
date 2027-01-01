@@ -1585,6 +1585,21 @@ function mirror({ type, els }, from) {
   });
 }
 
+// A text as the PDF's font can write it: accents joined to their letters, every kind of space as a plain one, and what
+// nobody sees (direction marks, joiners, emoji styles, control characters) left out.
+function plainText(text) {
+  return text.normalize('NFC').replace(/[^\S\r\n\u00A0]/g, ' ')
+    .replace(/[\u0000-\u0008\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFE0E\uFE0F\uFEFF]/g, '');
+}
+// Stops a download whose text has characters the font can't write, naming each one once.
+function checkText(text, font) {
+  const letters = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(text), (s) => s.segment) : Array.from(text);
+  const bad = [...new Set(letters)].filter((c) => {
+    try { font.encodeText(plainText(c).replace(/[\r\n]/g, '')); return false; } catch (err) { return true; }
+  });
+  if (bad.length) throw Object.assign(new Error('characters'), { shown: `These characters can't be added to the PDF: ${bad.join(' ')}. Remove them or replace them.` });
+}
+
 // Writes what a changed field's controls hold into the field, and draws it.
 function writeField(field, entry, font) {
   const { type, els, options, turns } = entry;
@@ -1607,11 +1622,16 @@ function writeField(field, entry, font) {
   });
   if (type === 'text') {
     if (field.isRichFormatted()) field.disableRichFormatting();
-    field.setText(control.value || undefined);
+    field.setText(plainText(control.value) || undefined);
     field.updateAppearances(font);
   } else {
     const picked = pickedIn(control).map(i => options[i]);
-    drawChoices(field, picked, font);
+    try {
+      drawChoices(field, picked, font);
+    } catch (err) {
+      // A choice of the form's own that the font can't write: kept as the value, and drawn by the reader that opens the file.
+      widgets.forEach(w => w.dict.delete(PDFLib.PDFName.of('AP')));
+    }
     const values = picked.map(o => o.saved.clone());
     if (values.length) field.acroField.dict.set(PDFLib.PDFName.of('V'), values.length === 1 ? values[0] : field.acroField.dict.context.obj(values));
   }
@@ -1732,9 +1752,9 @@ downloadBtn.addEventListener('click', async () => {
     const form = doc.getForm();
     const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
     if (mine !== run) return;
-    form.getFields().forEach((field, i) => {
-      if (heldBy(controls[i]) !== controls[i].shown) writeField(field, controls[i], font);
-    });
+    const changed = form.getFields().map((field, i) => [field, controls[i]]).filter(([, entry]) => heldBy(entry) !== entry.shown);
+    checkText(changed.map(([, entry]) => (entry.type === 'text' ? heldBy(entry) : '')).join('\n'), font);
+    changed.forEach(([field, entry]) => writeField(field, entry, font));
     const complete = completeLooks(form, font);
     // A value the font can't write is left to the reader that opens the file.
     if (!complete) form.acroForm.dict.set(PDFLib.PDFName.of('NeedAppearances'), PDFLib.PDFBool.True);
@@ -1782,7 +1802,7 @@ downloadBtn.addEventListener('click', async () => {
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
-    errorMsg.textContent = err.message || 'Could not fill this PDF.';
+    errorMsg.textContent = err.shown || 'Could not fill this PDF.';
   }
 
   downloadBtn.disabled = false;

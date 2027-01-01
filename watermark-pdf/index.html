@@ -342,6 +342,10 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
   flex:1;min-width:180px;padding:10px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);color:var(--text);font-size:14px;font-family:inherit;
 }
 input[type="range"]{width:160px;}
+/* A slider, its label and its value stay on one line: on a phone the slider gives way, and the unit keeps with its number. */
+.opt-row:has(input[type="range"]){flex-wrap:nowrap;}
+.opt-row input[type="range"]{flex:0 1000 160px;min-width:70px;}
+.opt-value{flex:none;min-width:42px;white-space:nowrap;}
 input[type="color"]{padding:2px;width:44px;height:32px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);}
 .position-grid{display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;width:180px;}
 .pos-btn{padding:8px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);color:var(--text);cursor:pointer;font-size:11px;text-align:center;}
@@ -912,15 +916,15 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           </div>
           <div class="opt-row">
             <label for="rotationSlider">Rotation:</label>
-            <input type="range" id="rotationSlider" min="-90" max="90" value="45"><span id="rotationValue">45</span>°
+            <input type="range" id="rotationSlider" min="-90" max="90" value="45"><span class="opt-value"><span id="rotationValue">45</span>°</span>
           </div>
           <div class="opt-row">
             <label for="sizeSlider">Font size:</label>
-            <input type="range" id="sizeSlider" min="12" max="120" value="48"><span id="sizeValue">48</span>pt
+            <input type="range" id="sizeSlider" min="12" max="120" value="48"><span class="opt-value"><span id="sizeValue">48</span>pt</span>
           </div>
           <div class="opt-row">
             <label for="opacitySlider">Opacity:</label>
-            <input type="range" id="opacitySlider" min="5" max="100" value="30"><span id="opacityValue">30</span>%
+            <input type="range" id="opacitySlider" min="5" max="100" value="30"><span class="opt-value"><span id="opacityValue">30</span>%</span>
           </div>
           <div class="opt-row">
             <label for="colorInput">Color:</label>
@@ -1456,6 +1460,21 @@ function hexToUnitRgb(hex) {
   };
 }
 
+// A text as the PDF's font can write it: accents joined to their letters, every kind of space as a plain one, and what
+// nobody sees (direction marks, joiners, emoji styles, control characters) left out.
+function plainText(text) {
+  return text.normalize('NFC').replace(/[^\S\r\n\u00A0]/g, ' ')
+    .replace(/[\u0000-\u0008\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFE0E\uFE0F\uFEFF]/g, '');
+}
+// Stops a download whose text has characters the font can't write, naming each one once.
+function checkText(text, font) {
+  const letters = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(text), (s) => s.segment) : Array.from(text);
+  const bad = [...new Set(letters)].filter((c) => {
+    try { font.encodeText(plainText(c).replace(/[\r\n]/g, '')); return false; } catch (err) { return true; }
+  });
+  if (bad.length) throw Object.assign(new Error('characters'), { shown: `These characters can't be added to the PDF: ${bad.join(' ')}. Remove them or replace them.` });
+}
+
 function renderPreview() {
   if (!pageCanvas) return;
   previewCanvas.width = pageCanvas.width;
@@ -1510,7 +1529,7 @@ function placeWatermark(width, height, text, font) {
 }
 
 function drawWatermarkOnCanvas(ctx, width, height, scale) {
-  const text = textInput.value || '';
+  const text = plainText(textInput.value);
   if (!text) return;
 
   const opacity = parseInt(opacitySlider.value, 10) / 100;
@@ -1547,10 +1566,11 @@ downloadBtn.addEventListener('click', async () => {
   downloadBtn.textContent = 'Watermarking...';
 
   try {
-    const text = textInput.value || '';
+    const text = plainText(textInput.value);
     if (!text) {
-      throw new Error('Enter watermark text first.');
+      throw Object.assign(new Error('no text'), { shown: 'Enter watermark text first.' });
     }
+    checkText(textInput.value, previewFont);
 
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
     const arrayBuffer = await selectedFile.arrayBuffer();
@@ -1602,7 +1622,7 @@ downloadBtn.addEventListener('click', async () => {
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
-    errorMsg.textContent = err.message || 'Could not watermark this PDF.';
+    errorMsg.textContent = err.shown || 'Could not watermark this PDF.';
   }
 
   downloadBtn.disabled = false;
