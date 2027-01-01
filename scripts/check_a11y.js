@@ -187,6 +187,10 @@ const OPEN_STATES = [
   ...["word-to-pdf", "excel-to-pdf", "powerpoint-to-pdf", "pdf-to-word"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", "upload result", "upload error"].map((open) => ({ path, open }))),
   ...["/html-to-pdf/", "/es/html-to-pdf/"].flatMap((path) => ["html converted", "upload error", "html cleared"].map((open) => ({ path, open }))),
+  // Frame batch 14: the two-zone tools with one file open (the frame still idle, its zone naming the file), with both
+  // open, with their result (Compare PDFs: the diff) and with a file refused in File B while File A is open.
+  ...["alternate-mix-pages", "compare-pdfs"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["two one", "two loaded", "two result", "two error"].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -388,6 +392,35 @@ const TOOL_STATES = {
   "html cleared": async (page) => {
     await page.click("#clearBtn");
     return "#htmlInput";
+  },
+  // Frame batch 14: two upload zones. One PDF in File A keeps the frame idle; both open it.
+  "two one": async (page) => {
+    await page.setInputFiles("#fileInputA", uploadPdf());
+    await page.waitForFunction(() => document.getElementById("dropzoneTextA").textContent.includes("check.pdf"), null, { timeout: 15000 });
+    return "#dropzoneTextA";
+  },
+  "two loaded": async (page) => {
+    await TOOL_STATES["two one"](page);
+    await page.setInputFiles("#fileInputB", { ...uploadPdf(), name: "second.pdf" });
+    await page.waitForFunction(() => document.getElementById("toolFrame").dataset.state === "active", null, { timeout: 15000 });
+    return "#startOverBtn";
+  },
+  "two result": async (page) => {
+    await TOOL_STATES["two loaded"](page);
+    if (page.url().includes("alternate-mix-pages")) {
+      await page.click("#interleaveBtn");
+      await page.locator("#result a[download]").waitFor({ timeout: 15000 });
+      return "#result a[download]";
+    }
+    await page.click("#compareBtn");
+    await page.waitForFunction(() => document.getElementById("diffOutput").style.display === "block", null, { timeout: 15000 });
+    return "#downloadDiffBtn";
+  },
+  "two error": async (page) => {
+    await TOOL_STATES["two one"](page);
+    await page.setInputFiles("#fileInputB", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a pdf") });
+    await page.waitForFunction(() => document.getElementById("errorMsg").textContent.trim() !== "", null, { timeout: 15000 });
+    return "#errorMsg";
   },
   "repair damaged": async (page) => {
     await page.setInputFiles("#fileInput", { name: "damaged.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf at all") });
