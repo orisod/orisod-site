@@ -1357,7 +1357,8 @@ function isPageMarker(text) {
 }
 
 function computeDiff(linesA, linesB, ignoreWs) {
-  const norm = (l) => (ignoreWs ? l.trim().replace(/\s+/g, ' ') : l);
+  // Runs of spaces are already one space here (extractLines), so ignoring them means comparing with none at all.
+  const norm = (l) => (ignoreWs && !isPageMarker(l) ? l.replace(/\s+/g, '') : l);
   const a = linesA.map(norm);
   const b = linesB.map(norm);
   const n = a.length, m = b.length;
