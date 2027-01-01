@@ -257,7 +257,7 @@ export function pageOutputCases({ expect, mustFail, savedFrom, docxLines, PDFJS,
     const off = () => page.evaluate((modes) => modes.filter((m) => document.querySelector(`[data-mode="${m}"]`).disabled), modes);
     const openPdf = async (name, options) => {
       await upload(page, geometryPdf([SHAPES[0]], options), "#editorWorkspace", name);
-      await page.waitForFunction((name) => document.getElementById("dropzoneText").textContent.includes(name) && document.getElementById("downloadBtn").style.display !== "none", name);
+      await page.waitForFunction((name) => document.getElementById("fileStatus").textContent.includes(name) && !document.getElementById("downloadBtn").disabled, name);
     };
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });

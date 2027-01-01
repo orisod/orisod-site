@@ -109,7 +109,7 @@ export function formPdf(shapes = SHAPES, fields = FIELDS, { needAppearances = fa
 export function formCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB }) {
   const open = async (page, name, buffer) => {
     await page.setInputFiles("#fileInput", { name, mimeType: "application/pdf", buffer });
-    await page.waitForFunction((name) => document.getElementById("dropzoneText").textContent.includes(name) && document.getElementById("downloadBtn").style.display === "inline-block", name, { timeout: 30000 });
+    await page.waitForFunction((name) => document.getElementById("fileStatus").textContent.includes(name) && !document.getElementById("formWorkspace").hidden && !document.getElementById("downloadBtn").disabled, name, { timeout: 30000 });
   };
   const save = async (page) => {
     await page.evaluate(() => { document.getElementById("result").innerHTML = ""; });
