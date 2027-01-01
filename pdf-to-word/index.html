@@ -1255,8 +1255,9 @@ async function handleFile(file) {
 // a single line of text (by x-position). A wide horizontal gap between two items —
 // wider than about 2 character-widths — is treated as a column break and rendered as
 // extra spacing, so a PDF table row becomes one readable line rather than scrambled text.
-function pageTextToLines(textContent) {
-  const items = textContent.items.filter((item) => item.str && item.str.trim().length > 0);
+function pageTextToLines(textContent, turn) {
+  const items = textContent.items.filter((item) => item.str && item.str.trim().length > 0)
+    .map((item) => (turn ? { ...item, transform: asShown(item.transform, turn) } : item));
   if (items.length === 0) return [];
 
   const sorted = items.slice().sort((a, b) => {
@@ -1302,6 +1303,12 @@ function pageTextToLines(textContent) {
   }).filter((line) => line.length > 0);
 }
 
+// A text's place and direction on a turned page (90, 180 or 270, clockwise) as the reader sees it, x to the right and y up.
+function asShown([a, b, c, d, x, y], turn) {
+  const go = turn === 90 ? (h, v) => [v, -h] : turn === 180 ? (h, v) => [-h, -v] : (h, v) => [-v, h];
+  return [...go(a, b), ...go(c, d), ...go(x, y)];
+}
+
 convertBtn.addEventListener('click', async () => {
   if (!selectedFile) return;
   dropResult();
@@ -1326,7 +1333,7 @@ convertBtn.addEventListener('click', async () => {
       if (mine !== run) { pdf.destroy(); return; }
       const textContent = await page.getTextContent();
       if (mine !== run) { pdf.destroy(); return; }
-      const lines = pageTextToLines(textContent);
+      const lines = pageTextToLines(textContent, page.rotate);
 
       lines.forEach((lineText, idx) => {
         totalChars += lineText.length;
