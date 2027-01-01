@@ -1,0 +1,22 @@
+name: Verify page view helper copies
+
+on:
+  push:
+    branches: [main, orisod-2]
+  pull_request:
+    branches: [main, orisod-2]
+
+permissions:
+  contents: read
+
+jobs:
+  check-page-view:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the page view helper copies on the pages that opted in
+        run: python3 scripts/check_page_view.py
+
+      - name: Check check_page_view.py and sync_page_view.py still catch broken copies
+        run: python3 scripts/test_check_page_view.py
