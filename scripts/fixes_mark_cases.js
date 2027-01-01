@@ -83,6 +83,10 @@ export function markFixCases({ expect, mustFail, PDFJS, PDFJS_WORKER, PDFLIB, JS
     await openGeo(page, key, bytes);
     return page.evaluate((key) => window.geo.texts(key), key);
   };
+  const infoOf = (page, bytes) => page.evaluate(async (b64) => {
+    const doc = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), isEvalSupported: false }).promise, m = await doc.getMetadata();
+    return { title: m.info.Title, author: m.info.Author || "", keywords: m.info.Keywords, xmp: !!m.metadata, pages: doc.numPages };
+  }, bytes.toString("base64"));
   const noSideways = async (page, what) => {
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(over <= 0, `${what}: the page scrolls ${over} px sideways`);
@@ -340,13 +344,59 @@ export function markFixCases({ expect, mustFail, PDFJS, PDFJS_WORKER, PDFLIB, JS
     unitsCase({ tool: "Sign PDF", slug: "sign-pdf", values: ["sizeValue"] }),
     unitsCase({ tool: "Add Stamps", slug: "add-stamps", values: ["sizeValue"] }),
     {
-      name: "2.0 fix: Edit PDF Metadata (damaged file, commas, old values)",
+      name: "2.0 fix: Edit PDF Metadata (damaged files)",
       page: "/edit-pdf-metadata/",
       vendor: lib,
       async run(page, lang) {
-        await setUpGeo(page, geo);
         const locked = await lockedPdf(page);
-        const OLD = "Old secret", state = () => page.evaluate(() => ({ message: document.getElementById("errorMsg").textContent, link: false, frame: document.getElementById("toolFrame").dataset.state }));
+        const message = async (file) => {
+          await page.setInputFiles("#fileInput", file);
+          await page.waitForFunction(() => document.getElementById("errorMsg").textContent || document.getElementById("toolFrame").dataset.state === "active");
+          return page.evaluate(() => ({ message: document.getElementById("errorMsg").textContent, link: document.getElementById("toolFrame").dataset.state === "active" }));
+        };
+        for (const width of WIDTHS) {
+          await size(page, width);
+          for (const [what, file] of Object.entries(NO_PAGES)) {
+            const got = await message(pdfFile("bad.pdf", file));
+            expect(!got.link, `${width} px, ${what}: the tool opened it`);
+            expectRefused(got, TEXT[lang].damaged, `${width} px, ${what}`);
+            await noSideways(page, `${width} px, ${what}`);
+          }
+          // A protected file isn't called damaged: it keeps the message that says so.
+          const got = await message(locked);
+          expect(!got.link && /password|contrase/.test(got.message), `${width} px, a protected file: "${got.message}"`);
+        }
+        return `${Object.keys(NO_PAGES).length} damaged files refused with "${TEXT[lang].damaged}", at 1280 and 390 px; ` +
+          mustFail("a damaged file that opens", () => expectRefused({ message: "", link: true }, TEXT[lang].damaged, "test"));
+      },
+    },
+    {
+      name: "2.0 fix: Edit PDF Metadata (keywords with commas)",
+      page: "/edit-pdf-metadata/",
+      vendor: lib,
+      async run(page) {
+        await setUpGeo(page, geo);
+        const KEYWORDS = "invoices 2027, García, S.A., tax", expectKept = (value, what) => expect(value === KEYWORDS, `${what}: the keywords are "${value}"`);
+        for (const width of WIDTHS) {
+          await size(page, width);
+          await load(page, onePage());
+          await page.fill("#keywordsField", KEYWORDS);
+          const bytes = await download(page, "#saveBtn", `${width} px`);
+          expectKept((await infoOf(page, bytes)).keywords, `${width} px, saved`);
+          await load(page, pdfFile("again.pdf", bytes), () => document.getElementById("fileStatus").textContent.includes("again"));
+          expectKept(await page.inputValue("#keywordsField"), `${width} px, opened again`);
+          await page.click("#startOverBtn");
+        }
+        return `"${KEYWORDS}" saved and read back as typed, at 1280 and 390 px; ${mustFail("keywords without commas", () => expectKept(KEYWORDS.replaceAll(",", ""), "test"))}`;
+      },
+    },
+    {
+      name: "2.0 fix: Edit PDF Metadata (no old values left)",
+      page: "/edit-pdf-metadata/",
+      vendor: lib,
+      async run(page) {
+        await setUpGeo(page, geo);
+        const OLD = "Old secret";
         // A PDF saved twice: the first title and its XMP are still in the file, replaced by newer ones.
         const xmp = (n, title) => { const x = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">${title}</rdf:li></rdf:Alt></dc:title></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`; return `${n} 0 obj\n<< /Type /Metadata /Subtype /XML /Length ${x.length} >>\nstream\n${x}\nendstream\nendobj\n`; };
         const old = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << >> >>\nendobj\n" +
@@ -360,33 +410,18 @@ export function markFixCases({ expect, mustFail, PDFJS, PDFJS_WORKER, PDFLIB, JS
         };
         for (const width of WIDTHS) {
           await size(page, width);
-          for (const [what, file] of Object.entries(NO_PAGES)) {
-            await page.setInputFiles("#fileInput", pdfFile("bad.pdf", file));
-            await page.waitForFunction(() => document.getElementById("errorMsg").textContent || document.getElementById("toolFrame").dataset.state === "active");
-            const got = await state();
-            expect(got.frame === "idle", `${width} px, ${what}: the tool opened it`);
-            expectRefused(got, TEXT[lang].damaged, `${width} px, ${what}`);
-          }
-          await page.setInputFiles("#fileInput", locked);
-          await page.waitForFunction((damaged) => ![damaged, ""].includes(document.getElementById("errorMsg").textContent), TEXT[lang].damaged, { timeout: 10000 }).catch(async () => { throw new Error(`${width} px, a protected file: the message is "${(await state()).message}"`); });
           await load(page, pdfFile("old.pdf", old));
-          const read = await page.evaluate(() => [document.getElementById("titleField").value, document.getElementById("keywordsField").value]);
-          expect(read.join("|") === `${OLD} second|red, green apples, blue`, `the fields show ${read.join("|")}`);
+          expect(await page.inputValue("#titleField") === `${OLD} second`, `${width} px: the title shown is "${await page.inputValue("#titleField")}"`);
           await page.fill("#titleField", "New title");
           await page.fill("#authorField", "");
-          await page.fill("#keywordsField", "invoices 2027, García, S.A., tax");
           const bytes = await download(page, "#saveBtn", `${width} px`);
-          const info = await page.evaluate(async (b64) => {
-            const doc = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), isEvalSupported: false }).promise, m = await doc.getMetadata();
-            return { title: m.info.Title, author: m.info.Author || "", keywords: m.info.Keywords, xmp: !!m.metadata, pages: doc.numPages };
-          }, bytes.toString("base64"));
-          expect(info.keywords === "invoices 2027, García, S.A., tax", `${width} px: the saved keywords are "${info.keywords}"`);
-          expect(info.title === "New title" && info.author === "" && info.pages === 1, `${width} px: the saved file says ${JSON.stringify(info)}`);
+          const info = await infoOf(page, bytes);
+          expect(info.title === "New title" && info.author === "" && info.pages === 1 && !info.xmp, `${width} px: the saved file says ${JSON.stringify(info)}`);
           expectGone(bytes, `${width} px`);
+          expect(unpacked(bytes).includes("100 100 50 50 re"), `${width} px: the page lost its content`);
           await page.click("#startOverBtn");
         }
-        return `${Object.keys(NO_PAGES).length} damaged files refused with "${TEXT[lang].damaged}"; keywords keep their commas; a file saved twice before keeps no old title, author or XMP; ` +
-          mustFail("the file as it was", () => expectGone(old, "test"));
+        return `a PDF saved twice before, with two titles and two XMP copies, keeps none of them, and its page is whole, at 1280 and 390 px; ${mustFail("the file as it was", () => expectGone(old, "test"))}`;
       },
     },
     {
