@@ -7051,9 +7051,8 @@ const religionCase = ({ name, part, input, years: only, perYear }) => ({
       return { date: `${year}-${String(MONTHS.indexOf(month) + 1).padStart(2, "0")}-${day.padStart(2, "0")}`, name };
     };
     const inPreview = async () => (await preview()).found.map((f) => dated(f.label, f.day, f.name));
-    // What the PDF prints for an entry: an Islamic date gets " *", and the page cuts any label over 20 characters to 19 and
-    // "…" (0x85 in the PDF), which takes the asterisk off "Comienzo del Ramadán".
-    const printed = (list) => list.map((e) => { const label = e.name + (part === "islamic" ? " *" : ""); return { ...e, name: label.length > 20 ? label.slice(0, 19) + "\x85" : label }; });
+    // What the PDF prints for an entry: its whole name, and " *" after an Islamic date.
+    const printed = (list) => list.map((e) => ({ ...e, name: e.name + (part === "islamic" ? " *" : "") }));
     // Each page of the PDF is written in order: the month, the weekdays, then each day's number followed by its events, and
     // at the foot of a page with Islamic dates the line that explains the asterisk, which starts with "* ".
     const inPdf = async (pdf) => {
