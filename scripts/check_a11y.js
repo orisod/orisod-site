@@ -176,6 +176,11 @@ const OPEN_STATES = [
   // refused.
   ...["crop-pdf-pages", "resize-pdf-pages", "n-up-pdf", "pdf-booklet-maker", "compress-pdf", "pdf-color-filters"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", "upload result", "upload error"].map((open) => ({ path, open }))),
+  // Frame batch 12: the PDF overlay tools with a PDF open, with their result (Sign PDF: a signature drawn first) and a
+  // file refused; Watermark PDF also after a slider dragged, Sign PDF also with a signature drawn.
+  ...["watermark-pdf", "add-stamps", "sign-pdf"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["upload loaded", path.includes("sign-pdf") ? "signed" : "upload result", "upload error",
+      ...(path.includes("watermark-pdf") ? ["watermark dragged"] : []), ...(path.includes("sign-pdf") ? ["signature drawn"] : [])].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -207,7 +212,7 @@ function uploadPdf() {
   return { name: "check.pdf", mimeType: "application/pdf", buffer: Buffer.from(out, "latin1") };
 }
 async function uploadFile(page) {
-  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer|split-pdf|delete-pdf-pages|rotate-pdf|pdf-page-organizer|crop-pdf-pages|resize-pdf-pages|n-up-pdf|pdf-booklet-maker|compress-pdf|pdf-color-filters/.test(page.url())) return uploadPdf();
+  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer|split-pdf|delete-pdf-pages|rotate-pdf|pdf-page-organizer|crop-pdf-pages|resize-pdf-pages|n-up-pdf|pdf-booklet-maker|compress-pdf|pdf-color-filters|watermark-pdf|add-stamps|sign-pdf/.test(page.url())) return uploadPdf();
   if (page.url().includes("gif-to-jpg-png")) return { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") };
   if (page.url().includes("svg-to-png")) return { name: "check.svg", mimeType: "image/svg+xml", buffer: Buffer.from(UPLOAD_SVG) };
   // Frame batch 4 converters: the type each one takes (AVIF, BMP and HEIC only by name: the scan never converts them).
@@ -233,7 +238,8 @@ const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeB
   "exif-remover": "#removeBtn", "jpg-to-pdf": "#convertBtn", "image-to-pdf": "#convertBtn", "pdf-to-jpg": "#convertBtn",
   "edit-pdf-metadata": "#saveBtn", "repair-pdf": "#repairBtn", "add-page-numbers": "#addNumbersBtn", "pdf-header-footer": "#applyBtn",
   "split-pdf": "#splitAllBtn", "pdf-page-organizer": "#saveBtn", "crop-pdf-pages": "#saveBtn", "resize-pdf-pages": "#saveBtn",
-  "n-up-pdf": "#combineBtn", "pdf-booklet-maker": "#createBtn", "compress-pdf": "#compressBtn", "pdf-color-filters": "#applyBtn" };
+  "n-up-pdf": "#combineBtn", "pdf-booklet-maker": "#createBtn", "compress-pdf": "#compressBtn", "pdf-color-filters": "#applyBtn",
+  "watermark-pdf": "#downloadBtn", "add-stamps": "#downloadBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
@@ -292,6 +298,32 @@ const TOOL_STATES = {
     await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.click("#rotateBtn")]);
     await page.waitForFunction(() => document.getElementById("progressMsg").textContent !== "", null, { timeout: 15000 });
     return "#progressMsg";
+  },
+  // Frame batch 12: a stroke on Sign PDF's pad (as a mouse draws it), then signed; Watermark PDF's rotation slider
+  // dragged through its range.
+  "signature drawn": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    await page.locator("#sigCanvas").scrollIntoViewIfNeeded();
+    const box = await page.locator("#sigCanvas").boundingBox();
+    await page.mouse.move(box.x + 40, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 200, box.y + 50, { steps: 8 });
+    await page.mouse.up();
+    return "#sigCanvas";
+  },
+  "signed": async (page) => {
+    await TOOL_STATES["signature drawn"](page);
+    await page.click("#downloadBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 15000 });
+    return "#result a[download]";
+  },
+  "watermark dragged": async (page) => {
+    await TOOL_STATES["upload loaded"](page);
+    await page.evaluate(() => {
+      const s = document.getElementById("rotationSlider");
+      for (let v = -90; v <= 90; v += 10) { s.value = String(v); s.dispatchEvent(new Event("input", { bubbles: true })); }
+    });
+    return "#previewCanvas";
   },
   "repair damaged": async (page) => {
     await page.setInputFiles("#fileInput", { name: "damaged.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf at all") });
