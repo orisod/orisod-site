@@ -197,6 +197,11 @@ const OPEN_STATES = [
   ...["/pdf-editor/", "/es/pdf-editor/"].flatMap((path) => ["upload loaded", "editor changes", "upload result", "upload error"].map((open) => ({ path, open }))),
   ...["/fill-pdf-forms/", "/es/fill-pdf-forms/"].flatMap((path) => ["form loaded", "form result", "upload loaded", "upload error"].map((open) => ({ path, open }))),
   ...["/ocr-pdf/", "/es/ocr-pdf/"].flatMap((path) => ["upload loaded", "upload error"].map((open) => ({ path, open }))),
+  // Frame batch 16: the forms (the frame stays idle). Handwriting Worksheets with its result and with its empty-list
+  // error; Calendar generator with two events, a photo and every religious toggle on (the Islamic note and the Hebrew
+  // hint shown), and with the Hebrew calendar modal open (outside the frame, after the footer).
+  ...["/handwriting-worksheets/", "/es/handwriting-worksheets/"].flatMap((path) => ["worksheet result", "worksheet empty"].map((open) => ({ path, open }))),
+  ...["/calendar-generator/", "/es/calendar-generator/"].flatMap((path) => ["calendar filled", "calendar modal"].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -208,7 +213,7 @@ const OPEN_STATES = [
   ...["/png-to-webp/", "/es/png-to-webp/"].map((path) => ({ path, open: "format webp error" })),
   // The footer's "Highlights" switch turned off (strip hidden, aria-checked="false"); a normal scan sees it on. One page
   // of each kind: the homepages, a tool page, a frame page, /tools, a post, and the 404 page in English and Spanish.
-  ...["/", "/es/", "/handwriting-worksheets/", "/es/handwriting-worksheets/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
+  ...["/", "/es/", "/collage-maker/", "/es/collage-maker/", "/merge-pdf/", "/es/merge-pdf/", "/tools/",
     "/blog/what-is-exif-data/", "/404.html", "/es/a11y-check-missing-page/"].map((path) => ({ path, open: "footer strip hidden" })),
 ];
 // Frame batch 3: a small picture for each upload tool (made in the page: a PNG, the 16 x 12 GIF and SVG of the smoke
@@ -445,6 +450,35 @@ const TOOL_STATES = {
   "html cleared": async (page) => {
     await page.click("#clearBtn");
     return "#htmlInput";
+  },
+  // Frame batch 16: Handwriting Worksheets' result and its empty-list error; Calendar generator filled in and its modal.
+  "worksheet result": async (page) => {
+    await page.fill("#wordsInput", "sol");
+    await page.click("#generateBtn");
+    await page.locator("#result a[download]").waitFor({ timeout: 30000 });
+    return "#result a[download]";
+  },
+  "worksheet empty": async (page) => {
+    await page.click("#clearWords");
+    await page.click("#generateBtn");
+    return "#errorMsg";
+  },
+  "calendar filled": async (page) => {
+    await page.evaluate(() => ["tglChristian", "tglJewish", "tglIslamic", "tglHindu"].forEach((id) => document.getElementById(id).click()));
+    for (const [d, n] of [["2026-03-01", "One"], ["2026-04-01", "Two"]]) {
+      await page.fill("#manualDate", d);
+      await page.fill("#manualName", n);
+      await page.click("#manualAddBtn");
+    }
+    await page.locator(".photo-slot").first().click();
+    await page.setInputFiles("#photoInput", await uploadFile(page));
+    await page.locator(".photo-slot img").first().waitFor({ timeout: 10000 });
+    return "#islamDisclaimer";
+  },
+  "calendar modal": async (page) => {
+    await page.evaluate(() => document.getElementById("tglJewish").click());
+    await page.click("#hebrewLinkTrigger");
+    return "#hebrewModalContinue";
   },
   // Frame batch 14: two upload zones. One PDF in File A keeps the frame idle; both open it.
   "two one": async (page) => {
