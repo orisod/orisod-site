@@ -3,6 +3,8 @@
  * scripts/test_vendor_smoke.js runs them with its other cases (--group fixes) and passes its own helpers in. Every
  * case name starts with "2.0 fix: ".
  */
+import { openGeo, setUpGeo } from "./page_geometry_cases.js";
+
 const r1 = (v) => Math.round(v * 10) / 10;
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
@@ -290,5 +292,241 @@ export function imageFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
         return `60 gives ${r1(small * 100)}%, ${r1(large * 100)}% and ${r1(tall * 100)}% of the longer side on 600 x 400, 3000 x 2000 and 1000 x 1500; the units stay with their numbers at 320 to 1280 px`;
       },
     })),
+    {
+      name: "2.0 fix: collage-maker (the download's corners as in the preview)",
+      page: "/collage-maker/",
+      vendor: [],
+      async run(page) {
+        const photo = async (name, color) => ({ name, mimeType: "image/png", buffer: await picture(page, { w: 600, h: 400, color }) });
+        await page.setInputFiles("#fileInput", [await photo("a.png", "#ff0000"), await photo("b.png", "#ff0000"), await photo("c.png", "#ff0000")]);
+        await page.locator("#workspace.active .collage-cell img").nth(2).waitFor({ timeout: 15000 });
+        const rows = [];
+        for (const [width, aspect, radius, res] of [[1280, "square", 12, "1080"], [1280, "square", 12, "3000"], [390, "story", 8, "1600"], [1280, "a4", 5, "2400"]]) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.click(`.aspect-btn[data-aspect=${aspect}]`);
+          await page.locator("#radiusSlider").fill(String(radius));
+          await page.selectOption("#resSelect", res);
+          const cells = await page.$$eval(".collage-cell", (els) => els.map((e) => { const W = e.parentElement.clientWidth; return { x: parseFloat(e.style.left) / W, y: parseFloat(e.style.top) / W, r: Math.min(parseFloat(getComputedStyle(e).borderTopLeftRadius), parseFloat(e.style.width) / 2, parseFloat(e.style.height) / 2) / W }; }));
+          const saved = await savedFrom(page, () => page.click("#downloadBtn"));
+          // From each cell's corner along the diagonal, the photo starts after r * (1 - 1 / sqrt(2)).
+          const got = await page.evaluate(async ({ b64, cells }) => {
+            const bmp = await createImageBitmap(await (await fetch("data:image/png;base64," + b64)).blob());
+            const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
+            const ctx = c.getContext("2d"); ctx.drawImage(bmp, 0, 0);
+            return { w: bmp.width, r: cells.map((cell) => {
+              const x = Math.round(cell.x * bmp.width), y = Math.round(cell.y * bmp.width);
+              let k = 0;
+              while (k < bmp.width / 2 && ctx.getImageData(x + k, y + k, 1, 1).data[0] < 128) k++;
+              return k / (1 - Math.SQRT1_2) / bmp.width;
+            }) };
+          }, { b64: saved.bytes.toString("base64"), cells });
+          expect(got.w === Number(res), `the download is ${got.w} px wide, not ${res}`);
+          got.r.forEach((r, i) => expect(near(r, cells[i].r, 0.005), `${aspect}, ${radius}%, ${res} px: cell ${i + 1} has corners of ${r1(r * 100)}% of the width, the preview ${r1(cells[i].r * 100)}%`));
+          rows.push(`${aspect} ${res} px ${r1(got.r[0] * 100)}%`);
+        }
+        return `corners as in the preview: ${rows.join(", ")} of the width`;
+      },
+    },
+    {
+      name: "2.0 fix: collage-maker (one photo, custom size)",
+      page: "/collage-maker/",
+      vendor: [],
+      async run(page, lang) {
+        const es = lang === "es";
+        const ONE = es ? "Añade al menos una foto más para empezar tu collage." : "Add at least one more photo to start your collage.";
+        const SIZE = es ? "Escribe un ancho y un alto de entre 100 y 6000 px." : "Enter a width and height from 100 to 6000 px.";
+        const BAD = es ? "No se pudo leer uno de los archivos seleccionados." : "Could not read one of the selected files.";
+        const photo = async (name) => ({ name, mimeType: "image/png", buffer: await picture(page, { w: 300, h: 200 }) });
+        const upload = () => page.textContent("#uploadError");
+        const says = (text, id = "uploadError") => page.waitForFunction(([id, t]) => document.getElementById(id).textContent === t, [id, text], { timeout: 5000 })
+          .catch(async () => { throw new Error(`#${id} says "${await page.textContent("#" + id)}", not "${text}"`); });
+        await page.setInputFiles("#fileInput", await photo("one.png"));
+        await says(ONE);
+        for (const bad of [{ name: "bad.png", mimeType: "image/png", buffer: Buffer.from("not a picture") }, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("text") }]) {
+          await page.setInputFiles("#fileInput", bad);
+          await says(BAD);
+        }
+        await noScroll(page, "with one photo");
+        await page.setInputFiles("#fileInput", await photo("two.png"));
+        await page.locator("#workspace.active").waitFor();
+        expect(await upload() === "", `with two photos the page still says "${await upload()}"`);
+        await page.click(".aspect-btn[data-aspect=custom]");
+        let downloads = 0;
+        page.on("download", () => { downloads++; });
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          for (const [w, h] of [["99", "1000"], ["1000", "6001"], ["", "1000"], ["-5", "1000"]]) {
+            await page.fill("#customW", w); await page.fill("#customH", h); await page.locator("#customH").press("Tab");
+            await says(SIZE, "exportError");
+            await page.click("#downloadBtn");
+            expect(await page.locator("#downloadBtn").isEnabled() && await page.textContent("#exportError") === SIZE, `${w || "nothing"} x ${h} started a download`);
+          }
+          for (const [w, h] of [["100", "100"], ["6000", "6000"], ["1000", "500"]]) {
+            await page.fill("#customW", w); await page.fill("#customH", h);
+            await says("", "exportError");
+          }
+        }
+        expect(downloads === 0, `${downloads} downloads with a size out of range`);
+        expect(await page.locator("#customDims [aria-invalid]").count() === 0, "a good size is still marked as wrong");
+        const ratio = await box(page, "#collageCanvas");
+        expect(near(ratio.w / ratio.h, 2, 0.05), `1000 x 500 shows ${r1(ratio.w)} x ${r1(ratio.h)}`);
+        // Another shape doesn't use the size: no message, and the download works.
+        await page.fill("#customW", "50"); await page.locator("#customW").press("Tab");
+        await says(SIZE, "exportError");
+        await page.click(".aspect-btn[data-aspect=square]");
+        await says("", "exportError");
+        const saved = await savedFrom(page, () => page.click("#downloadBtn"));
+        expect(saved.bytes.length > 1000, "no collage");
+        await noScroll(page, "with two photos");
+        return `"${ONE}", "${BAD}" and "${SIZE}" where they belong; 100 and 6000 are fine`;
+      },
+    },
+    {
+      name: "2.0 fix: calendar-generator (a photo that can't be read)",
+      page: "/calendar-generator/",
+      vendor: [],
+      async run(page, lang) {
+        const TEXT = lang === "es" ? "No se pudo leer esta foto. Prueba con un archivo JPG, PNG o WEBP." : "This photo couldn't be read. Try a JPG, PNG or WEBP file.";
+        const slot = (i) => page.locator("#photoGrid .photo-slot").nth(i);
+        const choose = async (i, file) => { const [c] = await Promise.all([page.waitForEvent("filechooser"), slot(i).click()]); await c.setFiles(file); };
+        const good = { name: "good.png", mimeType: "image/png", buffer: await picture(page, { w: 300, h: 200 }) };
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          for (const bad of [{ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0, 1, 2]) }, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("text") }]) {
+            await choose(0, good);
+            await slot(0).locator("img").waitFor();
+            await page.waitForFunction(() => document.getElementById("genError").textContent === "");
+            const before = await slot(0).locator("img").getAttribute("src");
+            await choose(0, bad);
+            await page.waitForFunction((t) => document.getElementById("genError").textContent === t, TEXT, { timeout: 5000 })
+              .catch(async () => { throw new Error(`${bad.name}: the page says "${await page.textContent("#genError")}"`); });
+            expect(await slot(0).locator("img").getAttribute("src") === before, `${bad.name} took the month's photo away`);
+          }
+        }
+        await noScroll(page, "with the message");
+        return `a broken JPG and a text file show "${TEXT}" and the month keeps its photo`;
+      },
+    },
+    {
+      name: "2.0 fix: calendar-generator (long names in the PDF)",
+      page: "/calendar-generator/",
+      vendor: [PDFLIB, PDFJS, PDFJS_WORKER],
+      worker: PDFJS_WORKER,
+      async run(page, lang) {
+        const es = lang === "es";
+        await setUpGeo(page, { PDFJS, PDFJS_WORKER });
+        await page.selectOption("#yearSelect", "2030"); // Ramadan begins twice
+        await page.locator("label.switch:has(#tglIslamic)").click();
+        const LONG_NAME = "Family dinner at grandmother's house in Springfield with everyone and the neighbours from next door";
+        const FITS = "School summer concert and prize giving", SHORT = "Dentist";
+        const add = async (date, name) => { await page.fill("#manualDate", date); await page.fill("#manualName", name); await page.click("#manualAddBtn"); };
+        await add("2030-03-12", LONG_NAME); await add("2030-03-13", FITS); await add("2030-03-14", SHORT); await add("2030-03-15", "W".repeat(40));
+        for (const name of [LONG_NAME, FITS, SHORT]) await add("2030-03-20", name);
+        const COL = 540 / 7;
+        const lines = async (photo) => {
+          const saved = await savedFrom(page, () => page.click("#downloadBtn"));
+          await openGeo(page, "cal", saved.bytes);
+          const sheets = await page.evaluate(() => window.geo.texts("cal"));
+          const out = {};
+          sheets.forEach((s, m) => {
+            const days = s.items.filter((t) => /^\d{1,2}$/.test(t.text) && near(t.size, 10, 0.1));
+            for (const t of s.items.filter((t) => near(t.size, 6, 0.1))) {
+              const col = Math.floor((t.x - 36) / COL);
+              const day = days.filter((d) => Math.floor((d.x - 36) / COL) === col && d.y < t.y).sort((a, b) => b.y - a.y)[0];
+              (out[`${m + 1}-${day.text}`] ||= []).push(t);
+              const under = days.filter((d) => Math.floor((d.x - 36) / COL) === col && d.y > t.y).sort((a, b) => a.y - b.y)[0];
+              expect(!under || t.y < under.y - 12, `${photo}: "${t.text}" runs into the day below`);
+              expect(t.x + t.length <= 36 + (col + 1) * COL, `${photo}: "${t.text}" sticks out of its day`);
+            }
+          });
+          return out;
+        };
+        const words = (list) => (list || []).map((t) => t.text).join("|");
+        const check = (got, photo) => {
+          expect((got["3-12"] || []).length === 3 && words(got["3-12"]).endsWith("…"), `${photo}: the long name is "${words(got["3-12"])}"`);
+          expect((got["3-13"] || []).length >= 2 && words(got["3-13"]).replace(/\|/g, " ") === FITS, `${photo}: "${FITS}" is "${words(got["3-13"])}"`);
+          expect(words(got["3-14"]) === SHORT, `${photo}: "${SHORT}" is "${words(got["3-14"])}"`);
+          expect(words(got["3-20"]).endsWith(SHORT), `${photo}: three events on a day: "${words(got["3-20"])}"`);
+          const marked = Object.entries(got).filter(([, list]) => /Ramad|Eid|Isl/.test(words(list)));
+          expect(marked.length >= 4, `${photo}: ${marked.length} Islamic dates`);
+          for (const [day, list] of marked) expect(words(list).endsWith(" *"), `${photo}: ${day} "${words(list)}" has no asterisk`);
+          return marked.map(([, list]) => words(list));
+        };
+        const marked = check(await lines("no photo"), "no photo");
+        if (es) expect(marked.includes("Comienzo del Ramadán *"), `Ramadan is ${JSON.stringify(marked)}`);
+        // A photo on top leaves lower days, and Hebrew dates take a line more.
+        const [c] = await Promise.all([page.waitForEvent("filechooser"), page.locator("#photoGrid .photo-slot").nth(2).click()]);
+        await c.setFiles({ name: "p.png", mimeType: "image/png", buffer: await picture(page, { w: 300, h: 200 }) });
+        await page.locator("#photoGrid .photo-slot").nth(2).locator("img").waitFor();
+        const tight = await lines("with a photo");
+        check(tight, "with a photo");
+        await page.locator("label.switch:has(#tglJewish)").click();
+        await lines("with a photo and Hebrew dates");
+        return `up to three lines inside the day (${words(tight["3-13"])}; ${words(tight["3-12"])}), ${marked.join(", ")}`;
+      },
+    },
+    {
+      name: "2.0 fix: calendar-generator (whole names in the preview)",
+      page: "/calendar-generator/",
+      vendor: [],
+      async run(page, lang) {
+        for (const id of ["tglChristian", "tglHindu", "tglIslamic"]) await page.locator(`label.switch:has(#${id})`).click();
+        await page.selectOption("#countrySelect", "US");
+        await page.selectOption("#yearSelect", "2027");
+        await page.locator("#monthPreview .evt").first().waitFor();
+        const looked = [];
+        for (const width of [320, 360, 390, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          const seen = await page.evaluate(() => {
+            const out = [];
+            for (let m = 0; m < 12; m++) {
+              for (const e of document.querySelectorAll("#monthPreview .evt")) {
+                const cell = e.parentElement.getBoundingClientRect(), r = document.createRange();
+                r.selectNodeContents(e);
+                const over = Math.max(...[...r.getClientRects()].map((b) => b.right)) - cell.right;
+                const words = e.textContent.split(" ").filter((w) => { const at = e.textContent.indexOf(w), q = document.createRange(); q.setStart(e.firstChild, at); q.setEnd(e.firstChild, at + w.length); return new Set([...q.getClientRects()].map((b) => Math.round(b.top))).size > 1; });
+                out.push({ name: e.textContent, over: Math.max(over, e.scrollWidth - e.clientWidth), size: parseFloat(getComputedStyle(e).fontSize), broken: words });
+              }
+              document.getElementById("nextMonthBtn").click();
+            }
+            return out;
+          });
+          expect(seen.length > 15, `${seen.length} names`);
+          const cut = seen.filter((s) => s.over > 0);
+          expect(!cut.length, `at ${width} px these are cut: ${cut.map((s) => `${s.name} (${r1(s.over)} px)`).join(", ")}`);
+          expect(seen.every((s) => s.size >= 6), `at ${width} px a name is ${Math.min(...seen.map((s) => s.size))} px`);
+          const name = seen.find((s) => s.name === (lang === "es" ? "Comienzo de Navratri" : "Ash Wednesday"));
+          expect(name, "the name to look for isn't there");
+          if (width >= 360) expect(!name.broken.length, `at ${width} px "${name.name}" breaks in the middle of ${name.broken}`);
+          looked.push(`${width} px: ${name.size} px letters, ${[...new Set(seen.flatMap((s) => s.broken))].length} words broken`);
+        }
+        await noScroll(page, "with the dates");
+        return looked.join("; ");
+      },
+    },
+    {
+      name: "2.0 fix: calendar-generator (Labor Day in the United States only)",
+      page: "/calendar-generator/",
+      vendor: [],
+      async run(page, lang) {
+        const es = lang === "es";
+        const names = async (country, month) => {
+          await page.selectOption("#countrySelect", country);
+          return page.evaluate((month) => {
+            for (let m = 0; m < 12; m++) {
+              if (m === month) { const out = [...document.querySelectorAll("#monthPreview .evt")].map((e) => e.textContent); for (; m < 12; m++) document.getElementById("nextMonthBtn").click(); return out; }
+              document.getElementById("nextMonthBtn").click();
+            }
+          }, month);
+        };
+        await page.locator("#monthPreview .mp-cell").first().waitFor();
+        await page.evaluate((first) => { for (let i = 0; i < 12 && !document.getElementById("previewMonthLabel").textContent.startsWith(first); i++) document.getElementById("nextMonthBtn").click(); }, es ? "Enero" : "January");
+        await page.selectOption("#yearSelect", "2027");
+        const us = await names("US", 8), ca = await names("CA", 8), nz = await names("NZ", 9), de = await names("DE", 4);
+        expect(us.includes(es ? "Día del Trabajador" : "Labor Day"), `the United States in September: ${us.join(", ")}`);
+        for (const [what, list] of [["Canada", ca], ["New Zealand", nz], ["Germany", de]]) expect(list.includes(es ? "Día del Trabajador" : "Labour Day"), `${what}: ${list.join(", ")}`);
+        return `US ${us.join(", ")}; Canada, New Zealand and Germany ${es ? "Día del Trabajador" : "Labour Day"}`;
+      },
+    },
   ];
 }
