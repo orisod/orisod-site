@@ -340,6 +340,10 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
   width:80px;padding:8px 10px;border-radius:6px;border:1px solid var(--dropzone-border);background:var(--card-bg);color:var(--text);font-size:14px;font-family:inherit;
 }
 input[type="range"]{width:160px;}
+/* A slider, its label and its value stay on one line: on a phone the slider gives way, and the unit keeps with its number. */
+.opt-row:has(input[type="range"]){flex-wrap:nowrap;}
+.opt-row input[type="range"]{flex:0 1000 160px;min-width:70px;}
+.opt-value{flex:none;min-width:42px;white-space:nowrap;}
 .placement-wrap{margin-top:16px;}
 #placementCanvas{max-width:100%;border-radius:6px;border:1px solid var(--border);background:white;cursor:crosshair;display:block;margin:0 auto;}
 .note{margin-top:12px;font-size:14px;opacity:0.6;}
@@ -903,7 +907,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
         </div>
         <div class="opt-row">
           <label for="sizeSlider">Signature width:</label>
-          <input type="range" id="sizeSlider" min="60" max="300" value="150"><span id="sizeValue">150</span>pt
+          <input type="range" id="sizeSlider" min="60" max="300" value="150"><span class="opt-value"><span id="sizeValue">150</span>pt</span>
         </div>
         <div class="placement-wrap">
           <canvas id="placementCanvas"></canvas>
@@ -1404,14 +1408,23 @@ async function loadPlacementPage(pageNum) {
   placementCanvas.height = viewport.height;
   baseImageCanvas = off;
 
-  const widthPx = parseInt(sizeSlider.value, 10) * pageScale;
-  const heightPx = widthPx * (sigCanvas.height / sigCanvas.width);
+  const { widthPx, heightPx } = markOnPage();
   placeX = Math.max(0, viewport.width - widthPx - 20);
   placeY = Math.max(0, viewport.height - heightPx - 20);
   placed = true;
 
   updatePlacementPreview();
   return true;
+}
+
+// Where the signature goes, in the preview's pixels, for the preview and the PDF alike: the chosen place and width, moved
+// only as far as it has to so all of it stays on the page, and smaller only on a page that can't hold it.
+function markOnPage() {
+  const aspect = sigCanvas.height / sigCanvas.width;
+  const widthPx = Math.min(parseInt(sizeSlider.value, 10) * pageScale, placementCanvas.width, placementCanvas.height / aspect);
+  const heightPx = widthPx * aspect;
+  const inside = (place, size, room) => Math.max(0, Math.min(place, room - size));
+  return { x: inside(placeX, widthPx, placementCanvas.width), y: inside(placeY, heightPx, placementCanvas.height), widthPx, heightPx };
 }
 
 function updatePlacementPreview() {
@@ -1421,13 +1434,12 @@ function updatePlacementPreview() {
   ctx.drawImage(baseImageCanvas, 0, 0);
 
   if (hasSignature) {
-    const widthPx = parseInt(sizeSlider.value, 10) * pageScale;
-    const heightPx = widthPx * (sigCanvas.height / sigCanvas.width);
-    ctx.drawImage(sigCanvas, placeX, placeY, widthPx, heightPx);
+    const { x, y, widthPx, heightPx } = markOnPage();
+    ctx.drawImage(sigCanvas, x, y, widthPx, heightPx);
     ctx.save();
     ctx.strokeStyle = 'rgba(37, 99, 235, 0.8)';
     ctx.setLineDash([4, 3]);
-    ctx.strokeRect(placeX, placeY, widthPx, heightPx);
+    ctx.strokeRect(x, y, widthPx, heightPx);
     ctx.restore();
   }
 }
@@ -1454,8 +1466,7 @@ placementCanvas.addEventListener('click', (e) => {
   const clickX = (e.clientX - rect.left) * scaleX;
   const clickY = (e.clientY - rect.top) * scaleY;
 
-  const widthPx = parseInt(sizeSlider.value, 10) * pageScale;
-  const heightPx = widthPx * (sigCanvas.height / sigCanvas.width);
+  const { widthPx, heightPx } = markOnPage();
   placeX = clickX - widthPx / 2;
   placeY = clickY - heightPx / 2;
   placed = true;
@@ -1539,8 +1550,9 @@ downloadBtn.addEventListener('click', async () => {
     const pdfDoc = await PDFDocument.load(arrayBuffer);
     if (mine !== run) return;
 
-    const widthPt = parseInt(sizeSlider.value, 10);
-    const heightPt = widthPt * (sigCanvas.height / sigCanvas.width);
+    const { x, y, widthPx, heightPx } = markOnPage();
+    const widthPt = widthPx / pageScale;
+    const heightPt = heightPx / pageScale;
 
     const pngDataUrl = sigCanvas.toDataURL('image/png');
     const pngImage = await pdfDoc.embedPng(pngDataUrl);
@@ -1549,8 +1561,8 @@ downloadBtn.addEventListener('click', async () => {
     const pageNum = parseInt(pageInput.value, 10);
     const targetPage = pdfDoc.getPages()[pageNum - 1];
     const view = orisodPageView(targetPage);
-    const xPt = placeX / pageScale;
-    const yPt = view.height - (placeY / pageScale) - heightPt;
+    const xPt = x / pageScale;
+    const yPt = view.height - (y / pageScale) - heightPt;
     targetPage.drawImage(pngImage, { ...view.at(xPt, yPt), width: widthPt, height: heightPt });
 
     const bytes = await pdfDoc.save();
@@ -1581,7 +1593,7 @@ downloadBtn.addEventListener('click', async () => {
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
-    errorMsg.textContent = err.message || 'Could not sign this PDF.';
+    errorMsg.textContent = 'Could not sign this PDF.';
   }
 
   downloadBtn.disabled = false;
