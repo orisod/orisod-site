@@ -528,5 +528,114 @@ export function imageFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
         return `US ${us.join(", ")}; Canada, New Zealand and Germany ${es ? "Día del Trabajador" : "Labour Day"}`;
       },
     },
+    {
+      name: "2.0 fix: handwriting-worksheets (long words fit their row)",
+      page: "/handwriting-worksheets/",
+      vendor: [PDFLIB, PDFJS, PDFJS_WORKER],
+      worker: PDFJS_WORKER,
+      async run(page) {
+        await setUpGeo(page, { PDFJS, PDFJS_WORKER });
+        const inks = [];
+        for (const [word, preset, paper] of [["electroencephalographically", "preschool", "a4"], ["the quick brown fox jumps over the lazy dog today", "kindergarten", "letter"], ["cat", "grade", "a4"]]) {
+          await page.fill("#wordsInput", word);
+          await page.fill("#cyclesInput", "1");
+          await page.click(`.preset-btn[data-preset=${preset}]`);
+          await page.click(`.paper-btn[data-paper=${paper}]`);
+          await page.click("#generateBtn");
+          await page.locator("#result a[download]").waitFor({ timeout: 30000 });
+          const saved = await savedFrom(page, () => page.click("#result a[download]"));
+          // The grey dotted letters of each of the two traced rows: where they end, in points from the row's left end.
+          const ink = await page.evaluate(async ({ b64, row }) => {
+            const doc = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) }).promise;
+            const p = await doc.getPage(1), v = p.getViewport({ scale: 3 });
+            const c = document.createElement("canvas"); c.width = v.width; c.height = v.height;
+            await p.render({ canvasContext: c.getContext("2d"), viewport: v }).promise;
+            const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+            return { room: v.width / 3 - 100, ends: [0, 1].map((n) => {
+              let last = 0;
+              for (let y = Math.round((50 + n * row) * 3); y < (50 + (n + 1) * row) * 3; y++) for (let x = 150; x < c.width; x++) { const i = (y * c.width + x) * 4; if (d[i] > 100 && d[i] < 200 && Math.abs(d[i] - d[i + 2]) < 40 && x > last) last = x; }
+              return last / 3 - 50;
+            }) };
+          }, { b64: saved.bytes.toString("base64"), row: { preschool: 120, kindergarten: 85, grade: 55 }[preset] });
+          for (const end of ink.ends) {
+            expect(end < ink.room - 1.5, `"${word}" runs to ${r1(end)} of the ${r1(ink.room)} pt of its row: it's cut`);
+            expect(end > ink.room * 0.8, `"${word}" only takes ${r1(end)} of the ${r1(ink.room)} pt of its row`);
+          }
+          inks.push(`"${word}" ends at ${r1(ink.ends[0])} of ${r1(ink.room)} pt`);
+        }
+        return inks.join(", ");
+      },
+    },
+    {
+      name: "2.0 fix: handwriting-worksheets (5 cycles at most, the note's size, the result above the trust line)",
+      page: "/handwriting-worksheets/",
+      vendor: [PDFLIB],
+      async run(page) {
+        for (const typed of ["6", "12", "99"]) {
+          await page.fill("#cyclesInput", "");
+          await page.locator("#cyclesInput").pressSequentially(typed);
+          const shown = await page.inputValue("#cyclesInput");
+          expect(shown === "5", `after typing ${typed} the box shows ${shown}`);
+        }
+        await page.fill("#cyclesInput", "");
+        await page.fill("#wordsInput", "sol");
+        await page.click("#generateBtn");
+        await page.locator("#result a[download]").waitFor({ timeout: 30000 });
+        expect(await page.inputValue("#cyclesInput") === "1", "an empty box made one cycle and doesn't show it");
+        await atWidths(page, [390, 1280], async (width) => {
+          const size = await page.locator(".option-card p").evaluate((e) => getComputedStyle(e).fontSize);
+          expect(size === "13px", `at ${width} px the note on cycles is ${size}, not the 13px of the other tools' cards`);
+          const link = await box(page, "#result a[download]"), trust = await box(page, ".trust-strip");
+          expect(link.b <= trust.y, `at ${width} px the download ends ${r1(link.b - trust.y)} px below the top of the trust line`);
+        });
+        await noScroll(page, "with a worksheet");
+        return "6, 12 and 99 become 5, an empty box 1; the note is 13px; the result sits above the trust line";
+      },
+    },
+    {
+      name: "2.0 fix: excel-to-pdf (a damaged or fake workbook)",
+      page: "/excel-to-pdf/",
+      vendor: [JSPDF],
+      async run(page, lang) {
+        const TEXT = lang === "es" ? "No se pudo leer este archivo como libro de Excel. Puede estar dañado." : "This file couldn't be read as an Excel workbook. It may be damaged.";
+        const files = await page.evaluate(() => {
+          const wb = XLSX.utils.book_new(), b64 = (u) => { let s = ""; for (const b of u) s += String.fromCharCode(b); return btoa(s); };
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(Array.from({ length: 200 }, (_, i) => [`Name ${i}`, i * 3, `City ${i * 7919 % 101}`])), "One");
+          const make = (bookType) => new Uint8Array(XLSX.write(wb, { bookType, type: "array", compression: true }));
+          const xlsx = make("xlsx"), xls = make("biff8");
+          const good = { "book.xlsx": xlsx, "book.xls": xls, "old.xls": make("biff2"), "xml.xls": make("xlml"), "web.xls": make("html"), "binary.xlsx": make("xlsb") };
+          // One byte of a cell's text changed inside the sheet, stored without compression so that it still unpacks.
+          const plain = new Uint8Array(XLSX.write(wb, { bookType: "xlsx", type: "array", compression: false }));
+          const text = new TextDecoder("latin1").decode(plain), at = text.indexOf("City 41");
+          const changed = plain.slice(); changed[at] = 0x58;
+          // A ZIP that holds something else.
+          const other = XLSX.CFB.utils.cfb_new();
+          XLSX.CFB.utils.cfb_add(other, "/word/document.xml", new TextEncoder().encode("<w:document/>"));
+          XLSX.CFB.utils.cfb_add(other, "/[Content_Types].xml", new TextEncoder().encode("<Types/>"));
+          const bad = { "cut.xlsx": xlsx.slice(0, xlsx.length * 0.6 | 0), "changed.xlsx": changed, "cut.xls": xls.slice(0, xls.length >> 1), "empty.xlsx": new Uint8Array(),
+            "letter.xlsx": new TextEncoder().encode("Dear all,\nthis is a letter, not a workbook.\n"), "paper.xls": new TextEncoder().encode("%PDF-1.4\n1 0 obj\n<</Type /Catalog>>\n"),
+            "zeros.xlsx": new Uint8Array(3000), "letter-in-word.xlsx": new Uint8Array(XLSX.CFB.write(other, { type: "array", fileType: "zip" })) };
+          return { found: at > 0, good: Object.entries(good).map(([n, f]) => [n, b64(f)]), bad: Object.entries(bad).map(([n, f]) => [n, b64(f)]) };
+        });
+        expect(files.found, "the cell to damage isn't in the file");
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          for (const [name, b64] of files.bad) {
+            await load(page, { name, mimeType: "application/octet-stream", buffer: Buffer.from(b64, "base64") });
+            await page.click("#convertBtn");
+            await page.waitForFunction(() => document.getElementById("errorMsg").textContent || document.querySelector("#result a") || document.getElementById("warnNote").textContent, null, { timeout: 15000 });
+            const s = await page.evaluate(() => ({ error: document.getElementById("errorMsg").textContent, links: document.querySelectorAll("#result a").length, note: document.getElementById("warnNote").textContent, busy: document.getElementById("convertBtn").disabled }));
+            expect(s.error === TEXT && !s.links && !s.note && !s.busy, `${name}: ${JSON.stringify(s)}`);
+          }
+        }
+        await noScroll(page, "with the message");
+        for (const [name, b64] of files.good) {
+          await load(page, { name, mimeType: "application/octet-stream", buffer: Buffer.from(b64, "base64") });
+          await page.click("#convertBtn");
+          await page.locator("#result a[download]").waitFor({ timeout: 15000 }).catch(async () => { throw new Error(`${name} isn't read any more: "${await page.textContent("#errorMsg")}"`); });
+        }
+        return `${files.bad.map(([n]) => n).join(", ")} show "${TEXT}"; ${files.good.map(([n]) => n).join(", ")} still convert`;
+      },
+    },
   ];
 }
