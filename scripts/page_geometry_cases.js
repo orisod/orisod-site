@@ -330,6 +330,8 @@ export function geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
           let at = [0.5, 0.8];
           if (move) {
             const canvas = page.locator("#placementCanvas");
+            // While the 2.0 frame grows for a result, bringing the link into view scrolls inside it, and the canvas slides back as it finishes.
+            await page.waitForFunction(() => !document.querySelector(".o-resizing"), null, { timeout: 10000 });
             await canvas.scrollIntoViewIfNeeded();
             await canvas.evaluate((c, fy) => { const r = c.getBoundingClientRect(); window.scrollBy(0, r.top + r.height * fy - innerHeight / 2); }, at[1]);
             const b = await canvas.boundingBox();
