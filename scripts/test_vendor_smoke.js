@@ -71,6 +71,7 @@ import { pageOutputCases } from "./page_output_cases.js";
 import { imageFixCases } from "./fixes_image_cases.js";
 import { markFixCases } from "./fixes_mark_cases.js";
 import { pagesFixCases } from "./fixes_pages_cases.js";
+import { sharedFixCases } from "./fixes_shared_cases.js";
 import { GOATCOUNTER, SITE, annotate, cell, localSite, referenceIn, siteRoot, sourceOf, stackLocation, summary, where } from "./browser_check_lib.js";
 
 const REPO_ROOT = siteRoot(import.meta.url);
@@ -9062,7 +9063,7 @@ const EXIF_ORIENTATION_CASE = {
 };
 
 // The approved 2.0 fixes, named "2.0 fix: ...", each proved against the page before it (--group fixes).
-const FIX_CASES = [imageFixCases, markFixCases, pagesFixCases].flatMap((make) => make({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, JSPDF }));
+const FIX_CASES = [imageFixCases, markFixCases, pagesFixCases, sharedFixCases].flatMap((make) => make({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, JSPDF }));
 const CASES = [
   {
     name: "spark-md5",
