@@ -3365,8 +3365,8 @@ const HINDU_CASE = {
     };
     const inPreview = async () => (await preview()).found.map((f) => dated(f.label, f.day, f.name));
     // Each page of the PDF is written in order: the month, the weekdays, then each day's number followed by its events.
-    const inPdf = async () => {
-      const { bytes } = await savedFrom(page, () => page.click("#downloadBtn"));
+    const inPdf = async (pdf) => {
+      const bytes = await pdf();
       const found = [];
       let heading = "", day = "";
       for (const line of pdfText(bytes).trim().split("\n")) {
@@ -3377,28 +3377,40 @@ const HINDU_CASE = {
       expect(heading.startsWith(MONTHS[11]), `the PDF's last month is "${heading}"`);
       return found;
     };
+    const downloaded = async () => (await savedFrom(page, () => page.click("#downloadBtn"))).bytes;
+    // The same file, read when the page hands it to the browser instead of being downloaded: Chromium drops a page's 11th
+    // download within a second (a reload doesn't start the count again), and 17 years can be that fast.
+    const handedOver = async () => Buffer.from(await page.evaluate(() => new Promise((done, fail) => {
+      setTimeout(() => fail(new Error(`no PDF after 30 s; the page says "${document.getElementById("genError").textContent}"`)), 30000);
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        HTMLAnchorElement.prototype.click = click;
+        fetch(this.href).then((r) => r.arrayBuffer()).then((buf) => {
+          let bin = "";
+          for (const byte of new Uint8Array(buf)) bin += String.fromCharCode(byte);
+          done(btoa(bin));
+        }, fail);
+      };
+      document.getElementById("downloadBtn").click();
+    })), "base64");
     const byDate = (list) => JSON.stringify([...list].sort((a, b) => a.date.localeCompare(b.date)));
     const same = (got, want, label) => expect(byDate(got) === JSON.stringify(want), `${label}: ${byDate(got)}, not ${JSON.stringify(want)}`);
     const toggle = page.locator("label.switch:has(#tglHindu)");
     let last;
-    // Six years at a time, on a fresh page: Chromium drops a page's 11th download within a second, and this is that fast.
-    for (let from = 0; from < years.length; from += 6) {
-      if (from) await page.reload({ waitUntil: "load" });
-      await page.locator("#monthPreview .mp-cell").first().waitFor({ timeout: 30000 });
-      await page.selectOption("#yearSelect", years[from]);
-      same(await inPreview(), [], "switched off, the preview");
-      same(await inPdf(), [], "switched off, the PDF");
-      await toggle.click();
-      for (const year of years.slice(from, from + 6)) {
-        await page.selectOption("#yearSelect", year);
-        same(await inPreview(), hindu[year], `${year}, the preview`);
-        last = await inPdf();
-        same(last, hindu[year], `${year}, the PDF`);
-      }
-      await toggle.click();
-      same(await inPreview(), [], "switched off again, the preview");
-      same(await inPdf(), [], "switched off again, the PDF");
+    await page.locator("#monthPreview .mp-cell").first().waitFor({ timeout: 30000 });
+    same(await inPreview(), [], "switched off, the preview");
+    same(await inPdf(downloaded), [], "switched off, the PDF");
+    await toggle.click();
+    for (const year of years) {
+      await page.selectOption("#yearSelect", year);
+      same(await inPreview(), hindu[year], `${year}, the preview`);
+      last = await inPdf(handedOver);
+      same(last, hindu[year], `${year}, the PDF`);
     }
+    same(await inPdf(downloaded), last, "the last year, the downloaded PDF");
+    await toggle.click();
+    same(await inPreview(), [], "switched off again, the preview");
+    same(await inPdf(downloaded), [], "switched off again, the PDF");
     return `${years.length} years, ${years.length * 3} dates, each on its day in the preview and the PDF (${last.map((e) => `${e.date} ${e.name}`).join(", ")}), none with the switch off; ` +
       [mustFail("a date a day late", () => same(last.map((e, i) => (i ? e : { ...e, date: e.date.slice(0, 8) + "28" })), hindu[years.at(-1)], "negative")),
         mustFail("a date missing", () => same(last.slice(1), hindu[years.at(-1)], "negative"))].join("; ");
