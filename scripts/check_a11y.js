@@ -172,6 +172,10 @@ const OPEN_STATES = [
   ...["split-pdf", "delete-pdf-pages", "rotate-pdf", "pdf-page-organizer"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", path.includes("delete-pdf-pages") ? "pages deleted" : path.includes("rotate-pdf") ? "pages rotated" : "upload result",
       "upload error"].map((open) => ({ path, open }))),
+  // Frame batch 11: the PDF layout and size tools with a PDF open (their preview drawn), with their result and a file
+  // refused.
+  ...["crop-pdf-pages", "resize-pdf-pages", "n-up-pdf", "pdf-booklet-maker", "compress-pdf", "pdf-color-filters"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["upload loaded", "upload result", "upload error"].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
@@ -203,7 +207,7 @@ function uploadPdf() {
   return { name: "check.pdf", mimeType: "application/pdf", buffer: Buffer.from(out, "latin1") };
 }
 async function uploadFile(page) {
-  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer|split-pdf|delete-pdf-pages|rotate-pdf|pdf-page-organizer/.test(page.url())) return uploadPdf();
+  if (/pdf-to-jpg|extract-images-from-pdf|flatten-pdf|edit-pdf-metadata|repair-pdf|extract-pdf-text|add-page-numbers|pdf-header-footer|split-pdf|delete-pdf-pages|rotate-pdf|pdf-page-organizer|crop-pdf-pages|resize-pdf-pages|n-up-pdf|pdf-booklet-maker|compress-pdf|pdf-color-filters/.test(page.url())) return uploadPdf();
   if (page.url().includes("gif-to-jpg-png")) return { name: "check.gif", mimeType: "image/gif", buffer: Buffer.from(UPLOAD_GIF, "base64") };
   if (page.url().includes("svg-to-png")) return { name: "check.svg", mimeType: "image/svg+xml", buffer: Buffer.from(UPLOAD_SVG) };
   // Frame batch 4 converters: the type each one takes (AVIF, BMP and HEIC only by name: the scan never converts them).
@@ -228,7 +232,8 @@ const UPLOAD_RUN = { "compress-image": "#compressBtn", "resize-image": "#resizeB
   "png-to-jpg": "#convertBtn", "webp-to-jpg": "#convertBtn", "webp-to-png": "#convertBtn", "png-to-webp": "#convertBtn", "jpg-to-webp": "#convertBtn",
   "exif-remover": "#removeBtn", "jpg-to-pdf": "#convertBtn", "image-to-pdf": "#convertBtn", "pdf-to-jpg": "#convertBtn",
   "edit-pdf-metadata": "#saveBtn", "repair-pdf": "#repairBtn", "add-page-numbers": "#addNumbersBtn", "pdf-header-footer": "#applyBtn",
-  "split-pdf": "#splitAllBtn", "pdf-page-organizer": "#saveBtn" };
+  "split-pdf": "#splitAllBtn", "pdf-page-organizer": "#saveBtn", "crop-pdf-pages": "#saveBtn", "resize-pdf-pages": "#saveBtn",
+  "n-up-pdf": "#combineBtn", "pdf-booklet-maker": "#createBtn", "compress-pdf": "#compressBtn", "pdf-color-filters": "#applyBtn" };
 
 // How to reach each tool state above (the nav states click a nav button instead).
 const TOOL_STATES = {
