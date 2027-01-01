@@ -409,8 +409,8 @@ label:has(+ input[type="file"]:focus-visible), label:has(input[type="file"]:focu
 }
 .custom-grid{display:grid;grid-template-columns:repeat(2, 1fr);gap:14px;}
 @media (max-width:480px){.custom-grid{grid-template-columns:1fr;}}
-.resize-preview-wrap{width:170px;max-height:220px;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:var(--card-bg);}
-.resize-preview-wrap img{width:100%;height:100%;object-fit:fill;display:block;}
+.resize-preview-wrap{box-sizing:content-box;width:170px;max-width:100%;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:#fff;}
+.resize-preview-wrap img{width:100%;height:100%;object-fit:contain;display:block;border:0;border-radius:0;}
 .note{margin-top:20px;font-size:14px;opacity:0.6;}
 .error{color:#f87171;font-size:14px;margin-top:10px;}
 :root[data-theme="light"] .error{color:#b91c1c;}
@@ -1205,6 +1205,64 @@ function orisodZipName(options) {
   return orisodFileName({ ...options, ext: "zip" });
 }
 // Orisod file name: end
+// Orisod page view: start. Generated from assets/js/orisod-page-view.js by scripts/sync_page_view.py; edit that file, not this block.
+// Page view: orisodPageView(page) says how a viewer shows a pdf-lib page, and turns a place on the page as shown
+// into the place pdf-lib has to draw at. Pages can be turned (/Rotate), cropped (/CropBox) or start away from 0,0,
+// and pdf-lib draws on the page as it is stored, so anything placed by what the person sees goes through here.
+//
+// orisodPageView(page) returns { width, height, rotation, at, box, matrix }: the size in points of the page as shown, its turn
+// (0, 90, 180 or 270, clockwise), and at(x, y, angle), where x and y are points from the bottom left corner of the
+// page as shown (y goes up) and angle turns what is drawn there (0 is upright, counterclockwise). at() returns
+// { x, y, rotate } for pdf-lib's drawText, drawImage, drawRectangle and drawLine. On a page with no turn and no
+// crop that starts at 0,0, at(x, y) is { x, y } unchanged. It only reads the page: never its turn or its boxes.
+//
+// box and matrix put a whole page on another one as it's shown, upright and without what its crop hides:
+// embedPages([page], [view.box], [view.matrix]) gives a picture of view.width x view.height. Draw it with xScale and
+// yScale (pdf-lib's width and height options count from the page as stored). box is the part that shows, as stored:
+// { left, bottom, right, top }. matrix takes a stored point to the page as shown, the other way round from at().
+//
+// It reads the page exactly as PDF.js does, so the sizes are those of getViewport({ scale: 1 }): both boxes and the
+// turn can come from the page's parents, corners can be in any order, the crop is cut to the media box, a crop
+// that can't be read or lies outside is ignored, and a turn that isn't a multiple of 90 counts as none.
+function orisodPageView(page) {
+  const read = (name) => {
+    try {
+      const { x, y, width, height } = page.node[name]().asRectangle();
+      return width && height ? [Math.min(x, x + width), Math.min(y, y + height), Math.max(x, x + width), Math.max(y, y + height)] : null;
+    } catch (err) {
+      return null; // missing, or not four numbers
+    }
+  };
+  const media = read("MediaBox") || [0, 0, 612, 792];
+  const crop = read("CropBox") || media;
+  let box = [Math.max(media[0], crop[0]), Math.max(media[1], crop[1]), Math.min(media[2], crop[2]), Math.min(media[3], crop[3])];
+  if (!(box[2] > box[0] && box[3] > box[1])) box = media;
+  const [left, bottom, right, top] = box;
+
+  let turn = 0;
+  try { turn = page.node.Rotate().asNumber(); } catch (err) { /* none */ }
+  turn = turn % 90 ? 0 : ((turn % 360) + 360) % 360;
+
+  const sideways = turn === 90 || turn === 270;
+  return {
+    width: sideways ? top - bottom : right - left,
+    height: sideways ? right - left : top - bottom,
+    rotation: turn,
+    at(x, y, angle = 0) {
+      const place = turn === 90 ? { x: right - y, y: bottom + x }
+        : turn === 180 ? { x: right - x, y: top - y }
+        : turn === 270 ? { x: left + y, y: top - x }
+        : { x: left + x, y: bottom + y };
+      return { ...place, rotate: { type: "degrees", angle: turn + angle } };
+    },
+    box: { left, bottom, right, top },
+    matrix: turn === 90 ? [0, -1, 1, 0, -bottom, right]
+      : turn === 180 ? [-1, 0, 0, -1, right, top]
+      : turn === 270 ? [0, 1, -1, 0, top, -left]
+      : [1, 0, 0, 1, -left, -bottom]
+  };
+}
+// Orisod page view: end
 const MM_PER_PT = 25.4 / 72;
 const PT_PER_MM = 72 / 25.4;
 const PRESETS_MM = {
@@ -1248,6 +1306,7 @@ const startOverBtn = document.getElementById('startOverBtn');
 const saveLabel = saveBtn.textContent;
 
 let selectedFile = null;
+let firstPageView = null; // page 1's size as shown
 let run = 0; // a PDF still loading or saving after Start over, another PDF or a changed setting is dropped
 let resultUrl = null;
 
@@ -1263,10 +1322,12 @@ function dropResult() {
 // Back to the empty tool: no PDF, page size, preview or result, the upload zone shown again.
 function clearFile() {
   selectedFile = null;
+  firstPageView = null;
   dropResult();
   originalDisplay.removeAttribute('src');
   previewImg.removeAttribute('src');
   resizePreviewWrap.style.aspectRatio = '';
+  resizePreviewWrap.style.width = '';
   sizeReadout.textContent = '';
   fileStatus.textContent = '';
   oFrameState('idle');
@@ -1283,6 +1344,11 @@ function startOver() {
   fileInput.focus();
 }
 startOverBtn.addEventListener('click', startOver);
+
+// The sheet for a page: the chosen size, on its side for a page that is wider than it is tall.
+function sheetFor([w, h], view) {
+  return view.width > view.height && h > w ? [h, w] : [w, h];
+}
 
 async function renderFirstPageThumbnail(file) {
   const arrayBuffer = await file.arrayBuffer();
@@ -1309,8 +1375,10 @@ function currentTargetMM() {
 
 function updateResizePreview() {
   const target = currentTargetMM();
-  if (!target) return;
-  resizePreviewWrap.style.aspectRatio = `${target[0]} / ${target[1]}`;
+  if (!target || !firstPageView) return;
+  const [w, h] = sheetFor(target, firstPageView);
+  resizePreviewWrap.style.aspectRatio = `${w} / ${h}`;
+  resizePreviewWrap.style.width = Math.min(170, 220 * w / h) + 'px';
 }
 
 fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
@@ -1349,7 +1417,8 @@ async function handleFile(file) {
     if (mine !== run) return;
 
     const firstPage = pdf.getPage(0);
-    const { width, height } = firstPage.getSize();
+    firstPageView = orisodPageView(firstPage);
+    const { width, height } = firstPageView;
     const wmm = Math.round(width * MM_PER_PT);
     const hmm = Math.round(height * MM_PER_PT);
     const label = detectSizeLabel(wmm, hmm);
@@ -1401,17 +1470,23 @@ saveBtn.addEventListener('click', async () => {
     const newPdf = await PDFDocument.create();
     if (mine !== run) return;
 
-    const targetWpt = targetWmm * PT_PER_MM;
-    const targetHpt = targetHmm * PT_PER_MM;
+    const targetPt = [targetWmm * PT_PER_MM, targetHmm * PT_PER_MM];
+    [targetWmm, targetHmm] = sheetFor([targetWmm, targetHmm], firstPageView);
 
-    const indices = srcPdf.getPageIndices();
-    const embeddedPages = await newPdf.embedPdf(srcPdf, indices);
+    // Each page as it's shown, in proportion and centred on its sheet.
+    const pages = srcPdf.getPages();
+    const views = pages.map(orisodPageView);
+    const embeddedPages = await newPdf.embedPages(pages, views.map((v) => v.box), views.map((v) => v.matrix));
     if (mine !== run) return;
 
-    for (const embedded of embeddedPages) {
-      const newPage = newPdf.addPage([targetWpt, targetHpt]);
-      newPage.drawPage(embedded, { x: 0, y: 0, width: targetWpt, height: targetHpt });
-    }
+    embeddedPages.forEach((embedded, i) => {
+      const { width, height } = views[i];
+      const [sheetW, sheetH] = sheetFor(targetPt, views[i]);
+      const scale = Math.min(sheetW / width, sheetH / height);
+      newPdf.addPage([sheetW, sheetH]).drawPage(embedded, {
+        x: (sheetW - width * scale) / 2, y: (sheetH - height * scale) / 2, xScale: scale, yScale: scale,
+      });
+    });
 
     const bytes = await newPdf.save();
     if (mine !== run) return;
