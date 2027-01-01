@@ -1258,7 +1258,7 @@ function aspectRatioWH(){
   if(aspect==='square') return [1,1];
   if(aspect==='story') return [9,16];
   if(aspect==='a4') return [210,297];
-  return [Math.max(50,customW||1080), Math.max(50,customH||1350)];
+  return [customW, customH];
 }
 
 function currentLayout(){
@@ -1348,6 +1348,7 @@ function loadImageFile(file){
 function addPhotos(fileList){
   uploadError.textContent = '';
   var files = Array.prototype.slice.call(fileList).filter(function(f){ return f.type.indexOf('image/')===0; });
+  if(files.length < fileList.length) uploadError.textContent = 'Could not read one of the selected files.';
   if(!files.length) return;
   if(photos.length + files.length > 9){
     files = files.slice(0, Math.max(0, 9 - photos.length));
@@ -1364,6 +1365,7 @@ function addPhotos(fileList){
       var wantCount = Math.max(2, Math.min(9, photos.length));
       setPhotoCount(wantCount, true);
     }
+    if(photos.length === 1 && !uploadError.textContent) uploadError.textContent = 'Add at least one more photo to start your collage.';
     fillEmptyCellsFromPool();
     renderAll();
   }).catch(function(){
@@ -1458,11 +1460,27 @@ aspectGrid.querySelectorAll('.aspect-btn').forEach(function(b){
     b.classList.add('active'); b.setAttribute('aria-pressed', 'true');
     aspect = b.dataset.aspect;
     customDims.classList.toggle('active', aspect==='custom');
+    checkCustomSize(true);
     renderAll();
   });
 });
-customWInput.addEventListener('input', function(){ customW = parseInt(customWInput.value,10)||1080; renderAll(); });
-customHInput.addEventListener('input', function(){ customH = parseInt(customHInput.value,10)||1350; renderAll(); });
+// A custom size goes from 100 to 6000 px. Out of it, the collage keeps the last good size, and the message shows when the
+// box is left or the collage is downloaded, so it doesn't flash while a number is being typed.
+function inRange(input){ var n = Number(input.value); return n >= 100 && n <= 6000; }
+function checkCustomSize(show){
+  var ok = aspect !== 'custom' || (inRange(customWInput) && inRange(customHInput));
+  [customWInput, customHInput].forEach(function(input){
+    if(inRange(input)) input.removeAttribute('aria-invalid');
+    else if(show) input.setAttribute('aria-invalid', 'true');
+  });
+  if(ok){ if(exportError.textContent === SIZE_MESSAGE) exportError.textContent = ''; }
+  else if(show) exportError.textContent = SIZE_MESSAGE;
+  return ok;
+}
+var SIZE_MESSAGE = 'Enter a width and height from 100 to 6000 px.';
+customWInput.addEventListener('input', function(){ if(inRange(customWInput)) customW = Number(customWInput.value); checkCustomSize(false); renderAll(); });
+customHInput.addEventListener('input', function(){ if(inRange(customHInput)) customH = Number(customHInput.value); checkCustomSize(false); renderAll(); });
+[customWInput, customHInput].forEach(function(input){ input.addEventListener('change', function(){ checkCustomSize(true); }); });
 
 spacingSlider.addEventListener('input', function(){ spacingPct = parseFloat(spacingSlider.value); spacingVal.textContent = spacingPct+'%'; renderAll(); });
 radiusSlider.addEventListener('input', function(){ radiusPct = parseFloat(radiusSlider.value); radiusVal.textContent = radiusPct+'%'; renderAll(); });
@@ -1798,7 +1816,7 @@ document.querySelectorAll('.pos-btn').forEach(function(b){
 function drawPhotoToCanvas(ctx, photo, rect){
   ctx.save();
   ctx.beginPath();
-  var rr = Math.min(rect.w, rect.h) * (radiusPct/100) * (ctx.canvas.width / (collageCanvas.clientWidth||DESIGN_W));
+  var rr = Math.min(ctx.canvas.width, ctx.canvas.height) * (radiusPct/100); // as in the preview: a share of the collage's shorter side
   roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, rr);
   ctx.clip();
 
@@ -1877,6 +1895,7 @@ downloadBtn.addEventListener('click', function(){
     exportError.textContent = 'Add at least one photo first.';
     return;
   }
+  if(!checkCustomSize(true)) return;
   downloadBtn.disabled = true;
   downloadBtn.textContent = 'Rendering…';
   var doExport = function(){
