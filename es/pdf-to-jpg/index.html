@@ -1765,7 +1765,7 @@ function rangeErrorText(error) {
 }
 
 // The pages to tick, read by the shared page range helper (the block above), and the message for the last
-// problem ('' when there is none). As before, pages past lastPage are dropped with no message (each item the
+// problem ('' when there is none). Pages past lastPage are left out here and get their message from outsideText() (each item the
 // helper refuses as out of range is read again, cut to the document), while page 0 is still an error.
 function parseSelection(raw, lastPage) {
   const r = orisodParseRanges(raw, lastPage);
@@ -1776,6 +1776,15 @@ function parseSelection(raw, lastPage) {
   return { pages, error: errors.length ? rangeErrorText(errors[errors.length - 1]) : '' };
 }
 
+// The message when the last problem is a page the document doesn't have ('' otherwise): the page range helper reads
+// the input again, strict about pages past the end and page 0.
+function outsideText(raw, total) {
+  const errors = orisodParseRanges(raw, total).errors.filter((e) => e.code !== 'empty');
+  const last = errors[errors.length - 1];
+  if (!last || (last.code !== 'out_of_range' && last.code !== 'zero_or_negative')) return '';
+  return total === 1 ? 'Este PDF tiene una sola página.' : `Este PDF tiene ${total} páginas. Escribe números de página del 1 al ${total}.`;
+}
+
 applyRangeBtn.addEventListener('click', () => {
   const raw = rangeInput.value.trim();
   errorMsg.textContent = '';
@@ -1783,7 +1792,7 @@ applyRangeBtn.addEventListener('click', () => {
   // The last converted page: no checkbox exists past it, so the selection stops there.
   const lastPage = convertedImages.reduce((max, img) => Math.max(max, img.page), 0);
   const { pages: pagesToSelect, error } = parseSelection(raw, lastPage);
-  errorMsg.textContent = error;
+  errorMsg.textContent = outsideText(raw, lastPage) || error;
 
   convertedImages.forEach(img => {
     if (img.checkbox) img.checkbox.checked = pagesToSelect.has(img.page);
