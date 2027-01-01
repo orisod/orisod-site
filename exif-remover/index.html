@@ -74,7 +74,7 @@
           "name": "Does this remove GPS location data?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "The tool removes detected EXIF GPS fields from the downloaded copy. Check the result before relying on it, because location or identifying information might also appear visibly in the image, filename or another metadata container."
+            "text": "Yes. The downloaded copy is saved without the photo's EXIF data, including GPS, and without XMP, IPTC or comments. Location or identifying details might still be visible in the image itself or in the file name, so check both before sharing."
           }
         },
         {
@@ -82,7 +82,7 @@
           "name": "Will removing metadata reduce photo quality?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Removing metadata alone does not require changing visible pixels. The export process and format implementation determine whether image bytes are copied or re-encoded, however, so compare an important result and retain the original."
+            "text": "The tool saves the image again to create a copy without metadata. Saving it as JPG or WEBP can reduce image quality. Compare the result if the photo is important, and keep the original."
           }
         },
         {
@@ -863,7 +863,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="removeBtn" disabled>Remove Metadata & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="removeBtn" disabled>Remove metadata and download</button>
       </div>
       <p class="save-status" id="saveStatus" role="status"></p>
       <div class="format-note" id="formatNote" role="status"></div>
@@ -959,11 +959,11 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <h2>Frequently asked questions</h2>
       <div class="faq-item">
         <div class="q">Does this remove GPS location data?</div>
-        <div>The tool removes detected EXIF GPS fields from the downloaded copy. Check the result before relying on it, because location or identifying information might also appear visibly in the image, filename or another metadata container.</div>
+        <div>Yes. The downloaded copy is saved without the photo's EXIF data, including GPS, and without XMP, IPTC or comments. Location or identifying details might still be visible in the image itself or in the file name, so check both before sharing.</div>
       </div>
       <div class="faq-item">
         <div class="q">Will removing metadata reduce photo quality?</div>
-        <div>Removing metadata alone does not require changing visible pixels. The export process and format implementation determine whether image bytes are copied or re-encoded, however, so compare an important result and retain the original.</div>
+        <div>The tool saves the image again to create a copy without metadata. Saving it as JPG or WEBP can reduce image quality. Compare the result if the photo is important, and keep the original.</div>
       </div>
       <div class="faq-item">
         <div class="q">What if no metadata is found?</div>
@@ -1533,7 +1533,7 @@ removeBtn.addEventListener('click', () => {
     link.href = resultUrl;
     link.download = fileName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Clean Photo';
+    link.textContent = 'Download clean photo';
     resultEl.appendChild(link);
   }, { error: errorMsg });
 });

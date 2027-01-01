@@ -898,7 +898,7 @@ html{overflow-anchor:none;}
       <div class="format-note" id="formatNote" role="status"></div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="compressBtn" disabled>Compress Image</button>
+        <button type="button" class="o-btn o-btn-primary" id="compressBtn" disabled>Compress image</button>
       </div>
       <p class="save-status" id="saveStatus" role="status"></p>
     </div>
@@ -1503,7 +1503,7 @@ compressBtn.addEventListener('click', () => {
     link.href = url;
     link.download = orisodFileName({ name: currentFileName, accept: ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif', 'bmp', 'avif', 'heic', 'heif', 'svg', 'tif', 'tiff', 'ico'], action: 'compressed', ext: out.ext, fallback: 'image' });
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Compressed Image';
+    link.textContent = 'Download compressed image';
     resultEl.appendChild(link);
   }, { error: errorMsg, failed: 'Something went wrong compressing this image.', quality });
 });

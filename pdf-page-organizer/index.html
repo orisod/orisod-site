@@ -889,7 +889,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <div class="pages-grid" id="pagesGrid"></div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="saveBtn" disabled>Save Reorganized PDF</button>
+        <button type="button" class="o-btn o-btn-primary" id="saveBtn" disabled>Save reorganized PDF</button>
       </div>
       <div class="note">Drag any page thumbnail to reorder it. Click the ✕ on a page to remove it.</div>
       <div class="result" id="result"></div>
@@ -1441,7 +1441,7 @@ saveBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Reorganized PDF';
+    link.textContent = 'Download reorganized PDF';
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
@@ -1449,7 +1449,7 @@ saveBtn.addEventListener('click', async () => {
   }
 
   saveBtn.disabled = false;
-  saveBtn.textContent = 'Save Reorganized PDF';
+  saveBtn.textContent = 'Save reorganized PDF';
   if (document.activeElement === document.body) saveBtn.focus();
 });
 </script>

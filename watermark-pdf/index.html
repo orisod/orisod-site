@@ -791,7 +791,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           "name": "Does the watermark apply to every page?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Export applies the same text and visual settings to every PDF page. Check documents with mixed page sizes or orientations because placement can look different."
+            "text": "Yes. Every page gets the same watermark text. If needed, the tool moves the text to keep it within the page. If it still doesn't fit, the tool reduces the font size. Check the result if the pages vary in size or orientation."
           }
         },
         {
@@ -934,7 +934,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Watermark & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Add watermark</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1028,7 +1028,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <h2>Frequently asked questions</h2>
       <div class="faq-item">
         <div class="q">Does the watermark apply to every page?</div>
-        <div>Yes. Export applies the same text and visual settings to every PDF page. Check documents with mixed page sizes or orientations because placement can look different.</div>
+        <div>Yes. Every page gets the same watermark text. If needed, the tool moves the text to keep it within the page. If it still doesn't fit, the tool reduces the font size. Check the result if the pages vary in size or orientation.</div>
       </div>
       <div class="faq-item">
         <div class="q">Can I remove the watermark afterward?</div>
@@ -1618,7 +1618,7 @@ downloadBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Watermarked PDF';
+    link.textContent = 'Download watermarked PDF';
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
@@ -1626,7 +1626,7 @@ downloadBtn.addEventListener('click', async () => {
   }
 
   downloadBtn.disabled = false;
-  downloadBtn.textContent = 'Watermark & Download';
+  downloadBtn.textContent = 'Add watermark';
   if (document.activeElement === document.body) downloadBtn.focus();
 });
 </script>

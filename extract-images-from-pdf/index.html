@@ -885,13 +885,13 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <div class="page-count" id="pageCount"></div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="extractBtn">Extract Images</button>
+        <button type="button" class="o-btn o-btn-primary" id="extractBtn">Extract images</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="results-wrap" id="resultsWrap">
         <div class="results-meta" id="resultsMeta"></div>
         <div class="results-actions">
-          <button type="button" class="o-btn o-btn-primary" id="downloadAllBtn">📦 Download All as ZIP</button>
+          <button type="button" class="o-btn o-btn-primary" id="downloadAllBtn">📦 Download all as ZIP</button>
         </div>
         <div class="results-grid" id="resultsGrid"></div>
       </div>
@@ -1505,7 +1505,7 @@ extractBtn.addEventListener('click', async () => {
           errorMsg.textContent = 'Could not create the ZIP file.';
         }
         downloadAllBtn.disabled = false;
-        downloadAllBtn.textContent = '📦 Download All as ZIP';
+        downloadAllBtn.textContent = '📦 Download all as ZIP';
       };
     }
   } catch (err) {

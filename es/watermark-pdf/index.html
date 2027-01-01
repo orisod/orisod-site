@@ -791,7 +791,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           "name": "¿La marca de agua se aplica a todas las páginas?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Sí. La exportación aplica el mismo texto y estilo a cada página PDF. Revisa documentos con tamaños u orientaciones mezclados, ya que la posición puede verse diferente."
+            "text": "Sí. Todas las páginas llevan el mismo texto de marca de agua. Si hace falta, la herramienta mueve el texto para mantenerlo dentro de la página. Si aun así no cabe, reduce el tamaño de letra. Revisa el resultado si las páginas tienen distintos tamaños u orientaciones."
           }
         },
         {
@@ -934,7 +934,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Aplicar marca de agua y descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Añadir marca de agua</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1028,7 +1028,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <h2>Preguntas frecuentes</h2>
       <div class="faq-item">
         <div class="q">¿La marca de agua se aplica a todas las páginas?</div>
-        <div>Sí. La exportación aplica el mismo texto y estilo a cada página PDF. Revisa documentos con tamaños u orientaciones mezclados, ya que la posición puede verse diferente.</div>
+        <div>Sí. Todas las páginas llevan el mismo texto de marca de agua. Si hace falta, la herramienta mueve el texto para mantenerlo dentro de la página. Si aun así no cabe, reduce el tamaño de letra. Revisa el resultado si las páginas tienen distintos tamaños u orientaciones.</div>
       </div>
       <div class="faq-item">
         <div class="q">¿Puedo quitar la marca de agua después?</div>
@@ -1626,7 +1626,7 @@ downloadBtn.addEventListener('click', async () => {
   }
 
   downloadBtn.disabled = false;
-  downloadBtn.textContent = 'Aplicar marca de agua y descargar';
+  downloadBtn.textContent = 'Añadir marca de agua';
   if (document.activeElement === document.body) downloadBtn.focus();
 });
 </script>

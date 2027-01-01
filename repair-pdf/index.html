@@ -862,7 +862,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <div class="diagnosis" id="diagnosis"></div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="repairBtn" hidden>Repair & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="repairBtn" hidden>Repair PDF</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1283,7 +1283,7 @@ async function handleFile(file) {
     if (!pagesIn(pdf)) { showNothingLeft(); return; }
     diagnosisState = 'repairable';
     showDiagnosis('repairable', '<strong>Structural problems detected.</strong> Part of this PDF couldn\'t be read normally, but enough of it parsed successfully that a repair attempt is worth trying. Repair will rebuild the file\'s structure from what can be recovered. Any specific page content that was itself damaged, rather than just the file\'s structure, may still be missing afterward.');
-    repairBtn.textContent = 'Repair & Download';
+    repairBtn.textContent = 'Repair PDF';
     repairBtn.className = 'o-btn o-btn-primary';
     repairBtn.hidden = false;
   } catch (lenientErr) {
@@ -1347,7 +1347,7 @@ repairBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Repaired PDF';
+    link.textContent = 'Download repaired PDF';
     resultEl.appendChild(link);
 
     if (diagnosisState === 'repairable') {

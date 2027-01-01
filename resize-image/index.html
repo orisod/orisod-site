@@ -894,7 +894,7 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
         <div class="format-note" id="formatNote" role="status"></div>
         <div class="action-row">
           <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-          <button type="button" class="o-btn o-btn-primary" id="resizeBtn" disabled>Resize Image</button>
+          <button type="button" class="o-btn o-btn-primary" id="resizeBtn" disabled>Resize image</button>
         </div>
         <p class="save-status" id="saveStatus" role="status"></p>
       </div>
@@ -1531,7 +1531,7 @@ resizeBtn.addEventListener('click', () => {
     a.href = resultUrl;
     a.download = orisodFileName({ name: currentFileName, accept: ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif', 'bmp', 'avif', 'heic', 'heif', 'svg', 'tif', 'tiff', 'ico'], action: 'resized', ext: out.ext, fallback: 'image' });
     a.className = 'o-btn o-btn-primary';
-    a.textContent = 'Download Resized Image';
+    a.textContent = 'Download resized image';
     resultEl.appendChild(a);
   }, { error: errorMsg });
 });

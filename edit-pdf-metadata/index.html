@@ -884,7 +884,7 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Save & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Save changes</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1357,7 +1357,7 @@ saveBtn.addEventListener('click', async () => {
   }
 
   saveBtn.disabled = false;
-  saveBtn.textContent = 'Save & Download';
+  saveBtn.textContent = 'Save changes';
   if (document.activeElement === document.body) saveBtn.focus();
 });
 </script>

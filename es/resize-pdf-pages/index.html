@@ -74,7 +74,7 @@
           "name": "¿Redimensionar distorsiona mi contenido?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Puede hacerlo. El contenido se escala al ancho y alto seleccionados. Si la relación de aspecto cambia, el texto y las imágenes podrían verse más anchos o más altos. Previsualiza las páginas importantes."
+            "text": "No. El contenido conserva sus proporciones. Si el tamaño original y el nuevo tienen proporciones distintas, el espacio sobrante queda en blanco."
           }
         },
         {
@@ -913,7 +913,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Redimensionar y descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Redimensionar páginas</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -994,7 +994,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
     <summary>Ayuda y detalles</summary>
     <div class="seo-content o-help-body">
       <h2>Cambia las dimensiones físicas de cada página PDF</h2>
-      <p>Redimensionar cambia las medidas físicas de las páginas PDF, por ejemplo al convertir carta estadounidense en A4. La herramienta escala el contenido al ancho y alto elegidos. Si el destino tiene otra relación de aspecto, esa escala puede modificar las proporciones; revisa si el texto, las imágenes o los márgenes se deformaron antes de imprimir o enviar el archivo. La operación cambia la geometría de página, no la finalidad del documento.</p>
+      <p>Redimensionar cambia las medidas físicas de las páginas PDF, por ejemplo al convertir carta estadounidense en A4. La herramienta adapta cada página al tamaño elegido sin deformarla. Si las proporciones son distintas, el contenido queda centrado y aparecen márgenes en blanco. Las páginas horizontales se mantienen en orientación horizontal. Revisa los márgenes antes de imprimir o enviar el archivo. La operación cambia la geometría de página, no la finalidad del documento.</p>
 
       <h2>Prepara un documento para el papel requerido</h2>
       <ul>
@@ -1007,7 +1007,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <h2>Preguntas frecuentes</h2>
       <div class="faq-item">
         <div class="q">¿Redimensionar distorsiona mi contenido?</div>
-        <div>Puede hacerlo. El contenido se escala al ancho y alto seleccionados. Si la relación de aspecto cambia, el texto y las imágenes podrían verse más anchos o más altos. Previsualiza las páginas importantes.</div>
+        <div>No. El contenido conserva sus proporciones. Si el tamaño original y el nuevo tienen proporciones distintas, el espacio sobrante queda en blanco.</div>
       </div>
       <div class="faq-item">
         <div class="q">¿Esto cambia mucho el tamaño del archivo?</div>
@@ -1520,7 +1520,7 @@ saveBtn.addEventListener('click', async () => {
   }
 
   saveBtn.disabled = false;
-  saveBtn.textContent = 'Redimensionar y descargar';
+  saveBtn.textContent = 'Redimensionar páginas';
   if (document.activeElement === document.body) saveBtn.focus();
 });
 </script>

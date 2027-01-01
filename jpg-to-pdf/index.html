@@ -98,7 +98,7 @@
           "name": "Does the PDF keep the original image quality?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "The PDF retains the image’s available pixel dimensions, but how sharp it looks or prints also depends on page scaling, source compression and the viewer or printer. Conversion does not add missing detail, and metadata may not be preserved."
+            "text": "The PDF keeps the image's pixel dimensions, except when a rotated photo exceeds 16 megapixels. In that case, the tool reduces its dimensions. How sharp it looks or prints also depends on page scaling, source compression and the viewer or printer. Conversion does not add missing detail, and the photo's metadata, such as location, is not copied to the PDF."
           }
         }
       ]
@@ -417,6 +417,9 @@ h2{margin-top:50px;}
 .dropzone .o-icon{width:32px;height:32px;color:var(--muted-text);}
 .result .o-btn{margin-top:16px;}
 .file-row button{border:none;border-radius:8px;cursor:pointer;font-family:inherit;}
+.file-row{gap:12px;}
+.file-row span{min-width:0;overflow-wrap:anywhere;}
+.file-row button{flex:none;min-height:32px;padding:6px 12px;}
 .file-row button:hover{filter:brightness(1.08);}
 .file-row button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 /* Sticky nav (Phase 11.5): stays pinned while scrolling. --site-nav-h is kept in sync by the small script right after </header>. */
@@ -989,7 +992,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="faq-item">
         <div class="q">Does the PDF keep the original image quality?</div>
-        <div>The PDF retains the image’s available pixel dimensions, but how sharp it looks or prints also depends on page scaling, source compression and the viewer or printer. Conversion does not add missing detail, and metadata may not be preserved.</div>
+        <div>The PDF keeps the image's pixel dimensions, except when a rotated photo exceeds 16 megapixels. In that case, the tool reduces its dimensions. How sharp it looks or prints also depends on page scaling, source compression and the viewer or printer. Conversion does not add missing detail, and the photo's metadata, such as location, is not copied to the PDF.</div>
       </div>
     </div>
   </details>

@@ -894,7 +894,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="createBtn">Crear Folleto y Descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="createBtn">Crear folleto</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1514,7 +1514,7 @@ createBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Descargar PDF de Folleto';
+    link.textContent = 'Descargar PDF de folleto';
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
@@ -1522,7 +1522,7 @@ createBtn.addEventListener('click', async () => {
   }
 
   createBtn.disabled = false;
-  createBtn.textContent = 'Crear Folleto y Descargar';
+  createBtn.textContent = 'Crear folleto';
   if (document.activeElement === document.body) createBtn.focus();
 });
 </script>

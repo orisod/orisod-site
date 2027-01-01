@@ -5706,7 +5706,7 @@ const B16_CASES = [{
   async run(page, lang) {
     const out = [];
     const es = lang === "es";
-    const genLabel = es ? "Generar Ficha y Descargar" : "Generate Worksheet & Download";
+    const genLabel = es ? "Generar ficha" : "Generate worksheet";
     const idle = await page.evaluate(B16_FORM);
     expectB16Form(idle, "on a fresh page");
     const btns = await page.evaluate(() => [...document.querySelectorAll("#toolFrame .quick-fill button, #generateBtn")].map((b) => [b.id, b.className, b.type, b.textContent]));
@@ -8160,7 +8160,7 @@ const COMPACT_TOOL_CASES = [
       await page.click("#copyBtn");
       await page.waitForFunction(() => window.__copied !== undefined);
       expect(await page.evaluate(() => window.__copied) === '{"a":[1,2],"b":1}', "Copy Output didn't copy the output");
-      await expectCopyLabelBack(page, "#copyBtn", es ? "Copiar resultado" : "Copy Output", "Copy Output");
+      await expectCopyLabelBack(page, "#copyBtn", es ? "Copiar resultado" : "Copy output", "Copy Output");
       await page.fill("#jsonInput", '{\n  "a": 1,\n}');
       await page.click("#formatBtn");
       const error = (await page.textContent("#errorMsg")).trim();
@@ -8193,7 +8193,7 @@ const COMPACT_TOOL_CASES = [
       await page.click("#copyAllBtn");
       await page.waitForFunction((x) => window.__copied !== x, ids[1]);
       expect(await page.evaluate(() => window.__copied) === ids.join("\n"), "Copy All didn't copy the five UUIDs, one per line");
-      await expectCopyLabelBack(page, "#copyAllBtn", es ? "Copiar todo" : "Copy All", "Copy All");
+      await expectCopyLabelBack(page, "#copyAllBtn", es ? "Copiar todo" : "Copy all", "Copy All");
       await page.fill("#countInput", "500");
       await page.click("#generateBtn");
       const n = await page.locator("#uuidList .uuid-row").count();

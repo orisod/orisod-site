@@ -898,7 +898,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Flatten &amp; Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Flatten form</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -979,7 +979,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
     <summary>Help and details</summary>
     <div class="seo-content o-help-body">
       <h2>Work with fields already built into the PDF</h2>
-      <p>The tool reads AcroForm fields embedded in the PDF and places the corresponding controls over the rendered page. Enter text, select checkboxes or radio buttons and choose dropdown values, then use “Flatten & Download” to place the responses into static page content. The output is no longer fillable through those fields, but flattening is not encryption and does not prevent determined editing with other software.</p>
+      <p>The tool reads AcroForm fields embedded in the PDF and places the corresponding controls over the rendered page. Enter text, select checkboxes or radio buttons and choose dropdown values, then use “Flatten form” to place the responses into static page content. The output is no longer fillable through those fields, but flattening is not encryption and does not prevent determined editing with other software.</p>
 
       <h2>When an interactive form needs a completed copy</h2>
       <ul>
@@ -1798,7 +1798,7 @@ downloadBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Filled PDF';
+    link.textContent = 'Download filled PDF';
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
@@ -1806,7 +1806,7 @@ downloadBtn.addEventListener('click', async () => {
   }
 
   downloadBtn.disabled = false;
-  downloadBtn.textContent = 'Flatten & Download';
+  downloadBtn.textContent = 'Flatten form';
   if (document.activeElement === document.body) downloadBtn.focus();
 });
 </script>

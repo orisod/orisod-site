@@ -907,7 +907,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Stamp & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Add stamp</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1594,7 +1594,7 @@ downloadBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Stamped PDF';
+    link.textContent = 'Download stamped PDF';
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
@@ -1602,7 +1602,7 @@ downloadBtn.addEventListener('click', async () => {
   }
 
   downloadBtn.disabled = false;
-  downloadBtn.textContent = 'Stamp & Download';
+  downloadBtn.textContent = 'Add stamp';
   if (document.activeElement === document.body) downloadBtn.focus();
 });
 </script>

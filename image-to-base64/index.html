@@ -864,7 +864,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
   <div class="tool">
     <div class="tabs">
       <button type="button" class="tab-btn active" id="encodeTab" aria-pressed="true">Image → Base64</button>
-      <button type="button" class="tab-btn" id="decodeTab" aria-pressed="false">Base64 → Image</button>
+      <button type="button" class="tab-btn" id="decodeTab" aria-pressed="false">Base64 → image</button>
     </div>
     <div id="encodePanel">
       <label class="dropzone o-when-idle" id="dropzone" for="fileInput">
@@ -877,7 +877,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
         <textarea id="base64Output" readonly placeholder="Your Base64 output will appear here..." aria-label="Base64 output"></textarea>
         <div class="action-row">
           <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-          <button type="button" class="o-btn o-btn-primary" id="copyBtn">Copy to Clipboard</button>
+          <button type="button" class="o-btn o-btn-primary" id="copyBtn">Copy to clipboard</button>
         </div>
         <div class="copied-msg" id="copiedMsg">Copied to clipboard!</div>
       </div>
@@ -889,7 +889,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <textarea id="base64Input" placeholder="Paste a Base64 string here (with or without the data:image/...;base64, prefix)..." aria-label="Base64 input"></textarea>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-secondary" id="clearBtn"><svg class="o-icon" data-lucide="trash-2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Clear</button>
-        <button type="button" class="o-btn o-btn-primary" id="decodeBtn">Decode to Image</button>
+        <button type="button" class="o-btn o-btn-primary" id="decodeBtn">Decode to image</button>
       </div>
       <div class="error" id="decodeError" role="alert"></div>
       <div class="result" id="decodeResult"></div>
@@ -1335,7 +1335,7 @@ decodeBtn.addEventListener('click', () => {
     link.href = dataUrl;
     link.download = orisodFileName({ fallback: 'decoded-image', ext: decodedImageExt(dataUrl) });
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Image';
+    link.textContent = 'Download image';
     decodeResult.appendChild(link);
   };
   img.onerror = () => {

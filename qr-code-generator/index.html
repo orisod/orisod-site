@@ -914,7 +914,7 @@ main input::placeholder, main textarea::placeholder{color:var(--muted-text);opac
     <p class="qr-color-status" id="colorStatus" role="status"></p>
 
     <div class="action-row">
-      <button type="button" class="o-btn o-btn-primary" id="generateBtn">Generate QR Code</button>
+      <button type="button" class="o-btn o-btn-primary" id="generateBtn">Generate QR code</button>
       <button type="button" class="o-btn o-btn-secondary" id="clearBtn"><svg class="o-icon" data-lucide="trash-2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Clear</button>
     </div>
     <div class="error" id="errorMsg" role="alert"></div>
@@ -1388,7 +1388,7 @@ generateBtn.addEventListener('click', () => {
         link.href = dataUrl;
         link.download = orisodFileName({ fallback: 'qr-code', ext: 'png' });
         link.className = 'o-btn o-btn-primary';
-        link.textContent = 'Download QR Code';
+        link.textContent = 'Download QR code';
         result.appendChild(document.createElement('br'));
         result.appendChild(link);
       }

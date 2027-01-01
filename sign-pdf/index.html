@@ -898,7 +898,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           <canvas id="sigCanvas" width="600" height="200"></canvas>
         </div>
         <div class="sig-actions">
-          <button type="button" class="o-btn o-btn-secondary" id="clearSigBtn">Clear Signature</button>
+          <button type="button" class="o-btn o-btn-secondary" id="clearSigBtn">Clear signature</button>
         </div>
         <div class="step-label">2. Choose the page and click to place it</div>
         <div class="opt-row">
@@ -916,7 +916,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Sign & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Sign PDF</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -1589,7 +1589,7 @@ downloadBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Signed PDF';
+    link.textContent = 'Download signed PDF';
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
@@ -1597,7 +1597,7 @@ downloadBtn.addEventListener('click', async () => {
   }
 
   downloadBtn.disabled = false;
-  downloadBtn.textContent = 'Sign & Download';
+  downloadBtn.textContent = 'Sign PDF';
   if (document.activeElement === document.body) downloadBtn.focus();
 });
 </script>

@@ -898,7 +898,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Empezar de nuevo</button>
-        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Aplanar y descargar</button>
+        <button type="button" class="o-btn o-btn-primary" id="downloadBtn">Aplanar formulario</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -979,7 +979,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
     <summary>Ayuda y detalles</summary>
     <div class="seo-content o-help-body">
       <h2>Trabaja con los campos incorporados en el PDF</h2>
-      <p>La herramienta lee los campos AcroForm incluidos en el PDF y coloca los controles correspondientes sobre la página renderizada. Escribe texto, marca casillas o botones y elige valores de las listas. Después, “Aplanar y descargar” coloca las respuestas como contenido estático. Los campos dejan de ser rellenables, pero aplanar no cifra el archivo ni impide que otro programa lo edite.</p>
+      <p>La herramienta lee los campos AcroForm incluidos en el PDF y coloca los controles correspondientes sobre la página renderizada. Escribe texto, marca casillas o botones y elige valores de las listas. Después, “Aplanar formulario” coloca las respuestas como contenido estático. Los campos dejan de ser rellenables, pero aplanar no cifra el archivo ni impide que otro programa lo edite.</p>
 
       <h2>Cuando necesitas una copia completada de un formulario</h2>
       <ul>
@@ -1806,7 +1806,7 @@ downloadBtn.addEventListener('click', async () => {
   }
 
   downloadBtn.disabled = false;
-  downloadBtn.textContent = 'Aplanar y descargar';
+  downloadBtn.textContent = 'Aplanar formulario';
   if (document.activeElement === document.body) downloadBtn.focus();
 });
 </script>

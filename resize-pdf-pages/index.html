@@ -74,7 +74,7 @@
           "name": "Will resizing distort my content?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "It can. Content is scaled to the selected width and height. When the original and target aspect ratios differ, text and images may look wider or taller. Preview important pages before using the result."
+            "text": "No. Content keeps its proportions. If the original and new page sizes have different proportions, the remaining space is left blank."
           }
         },
         {
@@ -913,7 +913,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       </div>
       <div class="action-row">
         <button type="button" class="o-btn o-btn-ghost" id="startOverBtn">Start over</button>
-        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Resize & Download</button>
+        <button type="button" class="o-btn o-btn-primary" id="saveBtn">Resize pages</button>
       </div>
       <div class="progress" id="progressMsg"></div>
       <div class="result" id="result"></div>
@@ -994,7 +994,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
     <summary>Help and details</summary>
     <div class="seo-content o-help-body">
       <h2>Change the physical dimensions of every PDF page</h2>
-      <p>Resizing changes the physical dimensions of PDF pages, such as converting US Letter to A4. The tool scales page content to the chosen width and height. If the target has a different aspect ratio, that scaling can alter proportions; inspect the result for stretched text, images and margins before printing or submitting it. This operation changes page geometry, not the underlying purpose of the document.</p>
+      <p>Resizing changes the physical dimensions of PDF pages, such as converting US Letter to A4. The tool scales each page to fit the chosen size without stretching it. If the proportions are different, the content is centered and blank margins appear around it. Landscape pages get a landscape sheet. Check the margins before printing or submitting the file. This operation changes page geometry, not the underlying purpose of the document.</p>
 
       <h2>Prepare a document for a required paper size</h2>
       <ul>
@@ -1007,7 +1007,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
       <h2>Frequently asked questions</h2>
       <div class="faq-item">
         <div class="q">Will resizing distort my content?</div>
-        <div>It can. Content is scaled to the selected width and height. When the original and target aspect ratios differ, text and images may look wider or taller. Preview important pages before using the result.</div>
+        <div>No. Content keeps its proportions. If the original and new page sizes have different proportions, the remaining space is left blank.</div>
       </div>
       <div class="faq-item">
         <div class="q">Does this change the file size significantly?</div>
@@ -1512,7 +1512,7 @@ saveBtn.addEventListener('click', async () => {
     link.href = url;
     link.download = outName;
     link.className = 'o-btn o-btn-primary';
-    link.textContent = 'Download Resized PDF';
+    link.textContent = 'Download resized PDF';
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
@@ -1520,7 +1520,7 @@ saveBtn.addEventListener('click', async () => {
   }
 
   saveBtn.disabled = false;
-  saveBtn.textContent = 'Resize & Download';
+  saveBtn.textContent = 'Resize pages';
   if (document.activeElement === document.body) saveBtn.focus();
 });
 </script>

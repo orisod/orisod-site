@@ -71,10 +71,10 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "¿Por qué las fechas islámicas tienen un aviso pero las judías e hindúes no?",
+          "name": "¿Por qué algunas fechas religiosas pueden variar según el lugar?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "El calendario islámico (hijri) depende tradicionalmente del avistamiento local de la luna, por lo que distintos países y comunidades pueden anunciar la misma fecha con hasta un día de diferencia, y cualquier fecha calculada es una aproximación bien fundamentada. El calendario hebreo moderno utiliza reglas matemáticas fijas, por lo que sus fechas pueden calcularse de manera consistente con anticipación. El sistema se desarrolló durante siglos hasta alcanzar su forma actual."
+            "text": "El calendario islámico (hijri) depende tradicionalmente del avistamiento local de la luna, por lo que distintos países y comunidades pueden anunciar la misma fecha con hasta un día de diferencia, y cualquier fecha calculada es una aproximación bien fundamentada. El calendario hebreo moderno utiliza reglas matemáticas fijas, por lo que sus fechas pueden calcularse de manera consistente con anticipación. El sistema se desarrolló durante siglos hasta alcanzar su forma actual. Las fechas de las festividades hindúes pueden variar según el lugar porque las reglas del calendario tienen en cuenta la hora local. Consulta un calendario de tu zona."
           }
         },
         {
@@ -419,7 +419,7 @@ select, input[type="text"], input[type="date"], input[type="number"]{
 
 .manual-list{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
 .manual-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:13px;}
-.manual-item button{padding:3px 8px;font-size:12px;background:none;border:1px solid var(--dropzone-border);color:var(--muted-text);border-radius:5px;cursor:pointer;}
+.manual-item button{flex:none;min-height:32px;padding:6px 12px;font-size:12px;background:none;border:1px solid var(--dropzone-border);color:var(--muted-text);border-radius:5px;cursor:pointer;}
 .add-row{display:flex;gap:8px;margin-top:10px;}
 .add-row input{flex:1;}
 .add-row button{flex:none;}
@@ -433,7 +433,7 @@ select, input[type="text"], input[type="date"], input[type="number"]{
 .photo-cell .photo-slot:focus-visible, .photo-cell .remove-x:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 .photo-slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
 .photo-slot .month-label{position:absolute;top:2px;left:4px;font-size:9px;font-weight:bold;background:rgba(0,0,0,.55);color:#fff;padding:1px 4px;border-radius:3px;z-index:2;}
-.photo-cell .remove-x{position:absolute;top:0;right:0;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:50%;background:radial-gradient(circle, rgba(0,0,0,.6) 8px, transparent 8.5px);color:#fff;font-size:10px;line-height:24px;text-align:center;z-index:3;cursor:pointer;display:block;}
+.photo-cell .remove-x{position:absolute;top:0;right:0;width:32px;height:32px;margin:0;padding:0;border:0;border-radius:50%;background:radial-gradient(circle, rgba(0,0,0,.6) 8px, transparent 8.5px);color:#fff;font-size:10px;line-height:32px;text-align:center;z-index:3;cursor:pointer;display:block;}
 .photo-cell .remove-x:hover{filter:none;}
 .layout-pick{display:flex;gap:8px;margin-top:10px;}
 .layout-pick button{flex:1;padding:9px 6px;font-size:12.5px;background:var(--bg);border:1px solid var(--dropzone-border);color:var(--text);border-radius:6px;cursor:pointer;}
@@ -1003,7 +1003,7 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
           </div>
         </div>
         <div class="panel" style="text-align:center;">
-          <button type="button" class="o-btn o-btn-primary" id="downloadBtn" style="width:100%;">⬇ Descargar Calendario PDF de 12 Meses</button>
+          <button type="button" class="o-btn o-btn-primary" id="downloadBtn" style="width:100%;">Descargar calendario PDF de 12 meses</button>
           <div class="error" id="genError" role="alert"></div>
           <div class="progress" id="genProgress"></div>
           <div class="trust-strip"><svg class="o-icon" data-lucide="lock" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Procesado en tu dispositivo · Sin subida · Sin cuenta · Sin marca de agua</span></div>
@@ -1096,8 +1096,8 @@ a[style*="color:var(--accent)"]{color:#60a5fa !important;}
 
       <h2>Preguntas frecuentes</h2>
       <div class="faq-item">
-        <div class="q">¿Por qué las fechas islámicas tienen un aviso pero las judías e hindúes no?</div>
-        <div>El calendario islámico (hijri) depende tradicionalmente del avistamiento local de la luna, por lo que distintos países y comunidades pueden anunciar la misma fecha con hasta un día de diferencia, y cualquier fecha calculada es una aproximación bien fundamentada. El calendario hebreo moderno utiliza reglas matemáticas fijas, por lo que sus fechas pueden calcularse de manera consistente con anticipación. El sistema se desarrolló durante siglos hasta alcanzar su forma actual.</div>
+        <div class="q">¿Por qué algunas fechas religiosas pueden variar según el lugar?</div>
+        <div>El calendario islámico (hijri) depende tradicionalmente del avistamiento local de la luna, por lo que distintos países y comunidades pueden anunciar la misma fecha con hasta un día de diferencia, y cualquier fecha calculada es una aproximación bien fundamentada. El calendario hebreo moderno utiliza reglas matemáticas fijas, por lo que sus fechas pueden calcularse de manera consistente con anticipación. El sistema se desarrolló durante siglos hasta alcanzar su forma actual. Las fechas de las festividades hindúes pueden variar según el lugar porque las reglas del calendario tienen en cuenta la hora local. Consulta un calendario de tu zona.</div>
       </div>
       <div class="faq-item">
         <div class="q">¿Puedo generar más de un año en un mismo PDF?</div>
