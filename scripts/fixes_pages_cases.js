@@ -329,6 +329,8 @@ export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
           tight: [`<body style="margin:0;font:20px/20px Arial">${Array.from({ length: 130 }, (_, i) => `<div>Hxo ${i}</div>`).join("")}</body>`, "dark", { count: 130 }],
           rows: [`<body style="margin:0"><table style="border-collapse:collapse;width:100%">${Array.from({ length: 40 }, (_, i) => `<tr style="height:67px;background:${i % 2 ? "#dd0000" : "#0000dd"}"><td style="padding:0">&nbsp;</td></tr>`).join("")}</table></body>`, "colour", { count: 40, height: 67 }],
           pictures: [`<body style="margin:0">${Array.from({ length: 8 }, (_, i) => green(i % 2 ? "#dd0000" : "#0000dd", 290)).join("")}</body>`, "colour", { count: 8, height: 290 }],
+          // More pages than one drawing holds, so it's drawn in parts.
+          long: [`<body style="margin:0;font:18px/25px Arial">${Array.from({ length: 430 }, (_, i) => `<div>Hxo ${i}</div>`).join("")}</body>`, "dark", { count: 430 }],
           // Taller than a page: it has to be cut, and nothing is lost.
           tall: [`<body style="margin:0">${green("#dd0000", 2600)}</body>`, "colour"],
         };
@@ -344,7 +346,7 @@ export function pagesFixCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER
           const { lines, tall } = made[width];
           const total = lines.reduce((n, p) => n + p.runs.length, 0);
           out.push(t.check(() => expectWhole(lines, { count: total - (total % 30) }, `wrapped lines at ${width} px`)));
-          for (const name of ["tight", "rows", "pictures"]) out.push(t.check(() => expectWhole(made[width][name], files[name][2], `${name} at ${width} px`)));
+          for (const name of ["tight", "rows", "pictures", "long"]) out.push(t.check(() => expectWhole(made[width][name], files[name][2], `${name} at ${width} px`)));
           const red = tall.reduce((n, p) => n + p.runs.reduce((a, b) => a + b, 0), 0);
           t.check(() => expect(tall.length === 3 && Math.abs(red - 2600) <= 4, `a picture of 2600 px: ${red} px of it on ${tall.length} pages`));
         }
