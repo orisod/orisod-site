@@ -30,6 +30,8 @@
  * either, with the page's real clock (the Hebrew calendar's city list). Its run() gets a third
  * argument with repair(), which serves the file normally from then on (and answers a
  * stalled request late), and held, which resolves once a stalled request arrives.
+ * Its freshPage() opens the case's page again in a new tab (watched like the first one),
+ * for a case with more than 10 quick downloads: Chromium drops the ones after the 10th.
  *
  * Every case whose vendor files include jsPDF also checks that the page runs exactly
  * JSPDF_VERSION (window.jspdf.jsPDF.version), and autotable's cases that the plugin
@@ -1249,10 +1251,13 @@ async function runCalendarPhotos(page) {
   ].join("; ");
 }
 // The same photos through EXIF Remover: the clean copy has the size and look of the photo as shown, and no hidden data.
-async function runExifRemoverPhotos(page) {
+async function runExifRemoverPhotos(page, lang, ctl) {
   const photos = await privatePhotos(page);
   let last;
-  for (const f of photos) {
+  for (const [i, f] of photos.entries()) {
+    // Chromium lets a page start 10 downloads a second and silently drops the rest, and the 12 photos can be that fast: the
+    // second half goes through a fresh copy of the tool's page, which starts its own count.
+    if (i === 6) page = await ctl.freshPage();
     await page.evaluate(() => { document.getElementById("result").innerHTML = ""; });
     await page.setInputFiles("#fileInput", { name: f.name, mimeType: f.mimeType, buffer: f.buffer });
     await page.locator("#removeBtn:not([disabled])").waitFor({ timeout: 10000 });
@@ -3334,18 +3339,20 @@ const PDF_TO_JPG_LINK_CASE = {
   },
 };
 
-// The calendar's Hinduism switch: what the preview shows month by month, and what the PDF holds, read as { date, name }.
-// The dates themselves are checked by scripts/tests/calendar_dates.test.mjs.
-const HINDU_CASE = {
-  name: "Calendar generator (Hindu dates)",
+// One of the calendar's religion switches: what the preview shows month by month, and what the PDF holds, read as
+// { date, name }, in the given years (or all). The dates themselves are checked by scripts/tests/calendar_dates.test.mjs.
+const religionCase = ({ name, part, input, years: only, perYear }) => ({
+  name,
   page: "/calendar-generator/",
   vendor: ["/assets/vendor/pdf-lib/1.17.1/pdf-lib.min.js"],
   noJspdf: true,
   async run(page, lang) {
-    const { hindu } = JSON.parse(await readFile(`${REPO_ROOT}/assets/data/calendar/religious-dates${lang === "es" ? ".es" : ""}.json`, "utf-8"));
-    const years = await page.$$eval("#yearSelect option", (os) => os.map((o) => o.value));
-    expect(years.length === 17, `the page offers ${years.length} years, not 17`);
-    expect(years.every((y) => hindu[y].length === 3), `dates in the data per year: ${years.map((y) => `${y}: ${hindu[y].length}`).join(", ")}`);
+    const data = JSON.parse(await readFile(`${REPO_ROOT}/assets/data/calendar/religious-dates${lang === "es" ? ".es" : ""}.json`, "utf-8"))[part];
+    const offered = await page.$$eval("#yearSelect option", (os) => os.map((o) => o.value));
+    expect(offered.length === 17, `the page offers ${offered.length} years, not 17`);
+    const years = only || offered;
+    expect(years.every((y) => data[y].length === perYear), `dates in the data per year: ${years.map((y) => `${y}: ${data[y].length}`).join(", ")}`);
+    const wanted = (year) => [...data[year]].sort((a, b) => a.date.localeCompare(b.date));
     const preview = () => page.evaluate(() => {
       const year = document.getElementById("yearSelect").value, found = [];
       const home = document.getElementById("previewMonthLabel").textContent;
@@ -3364,16 +3371,23 @@ const HINDU_CASE = {
       return { date: `${year}-${String(MONTHS.indexOf(month) + 1).padStart(2, "0")}-${day.padStart(2, "0")}`, name };
     };
     const inPreview = async () => (await preview()).found.map((f) => dated(f.label, f.day, f.name));
-    // Each page of the PDF is written in order: the month, the weekdays, then each day's number followed by its events.
+    // What the PDF prints for an entry: an Islamic date gets " *", and the page cuts any label over 20 characters to 19 and
+    // "…" (0x85 in the PDF), which takes the asterisk off "Comienzo del Ramadán".
+    const printed = (list) => list.map((e) => { const label = e.name + (part === "islamic" ? " *" : ""); return { ...e, name: label.length > 20 ? label.slice(0, 19) + "\x85" : label }; });
+    // Each page of the PDF is written in order: the month, the weekdays, then each day's number followed by its events, and
+    // at the foot of a page with Islamic dates the line that explains the asterisk, which starts with "* ".
     const inPdf = async (pdf) => {
       const bytes = await pdf();
       const found = [];
+      const notes = [], months = new Set();
       let heading = "", day = "";
       for (const line of pdfText(bytes).trim().split("\n")) {
         if (/^\S+ \d{4}$/.test(line)) { heading = line; day = ""; }
         else if (/^\d{1,2}$/.test(line)) day = line;
-        else if (day) found.push(dated(heading, day, line));
+        else if (line.startsWith("* ")) notes.push(heading);
+        else if (day) { months.add(heading); found.push(dated(heading, day, line)); }
       }
+      expect(notes.join() === (part === "islamic" ? [...months].join() : ""), `the note on approximate dates is in "${notes.join()}"; the dates are in "${[...months].join()}"`);
       expect(heading.startsWith(MONTHS[11]), `the PDF's last month is "${heading}"`);
       return found;
     };
@@ -3395,7 +3409,7 @@ const HINDU_CASE = {
     })), "base64");
     const byDate = (list) => JSON.stringify([...list].sort((a, b) => a.date.localeCompare(b.date)));
     const same = (got, want, label) => expect(byDate(got) === JSON.stringify(want), `${label}: ${byDate(got)}, not ${JSON.stringify(want)}`);
-    const toggle = page.locator("label.switch:has(#tglHindu)");
+    const toggle = page.locator(`label.switch:has(${input})`);
     let last;
     await page.locator("#monthPreview .mp-cell").first().waitFor({ timeout: 30000 });
     same(await inPreview(), [], "switched off, the preview");
@@ -3403,19 +3417,22 @@ const HINDU_CASE = {
     await toggle.click();
     for (const year of years) {
       await page.selectOption("#yearSelect", year);
-      same(await inPreview(), hindu[year], `${year}, the preview`);
+      same(await inPreview(), wanted(year), `${year}, the preview`);
       last = await inPdf(handedOver);
-      same(last, hindu[year], `${year}, the PDF`);
+      same(last, printed(wanted(year)), `${year}, the PDF`);
     }
     same(await inPdf(downloaded), last, "the last year, the downloaded PDF");
     await toggle.click();
     same(await inPreview(), [], "switched off again, the preview");
     same(await inPdf(downloaded), [], "switched off again, the PDF");
-    return `${years.length} years, ${years.length * 3} dates, each on its day in the preview and the PDF (${last.map((e) => `${e.date} ${e.name}`).join(", ")}), none with the switch off; ` +
-      [mustFail("a date a day late", () => same(last.map((e, i) => (i ? e : { ...e, date: e.date.slice(0, 8) + "28" })), hindu[years.at(-1)], "negative")),
-        mustFail("a date missing", () => same(last.slice(1), hindu[years.at(-1)], "negative"))].join("; ");
+    return `${years.length} years, ${years.length * perYear} dates, each on its day in the preview and the PDF (${last.map((e) => `${e.date} ${e.name}`).join(", ")}), none with the switch off; ` +
+      [mustFail("a date a day late", () => same(last.map((e, i) => (i ? e : { ...e, date: e.date.slice(0, 8) + "28" })), printed(wanted(years.at(-1))), "negative")),
+        mustFail("a date missing", () => same(last.slice(1), printed(wanted(years.at(-1))), "negative"))].join("; ");
   },
-};
+});
+const HINDU_CASE = religionCase({ name: "Calendar generator (Hindu dates)", part: "hindu", input: "#tglHindu", perYear: 3 });
+// The years in which Ramadan begins twice (2030) and Eid al-Fitr comes twice (2033).
+const ISLAMIC_CASE = religionCase({ name: "Calendar generator (Islamic dates, twice in a year)", part: "islamic", input: "#tglIslamic", years: ["2030", "2033"], perYear: 5 });
 
 const CASES = [
   {
@@ -6663,6 +6680,7 @@ const CASES = [
   EXIF_LINK_CASE,
   PDF_TO_JPG_LINK_CASE,
   HINDU_CASE,
+  ISLAMIC_CASE,
   ...pageOutputCases({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, DOCX: "/assets/vendor/docx/9.7.1/index.iife.js" }),
 ];
 
@@ -6705,25 +6723,34 @@ async function runCase(browser, c, lang) {
     seen.blocked.push(url);
     return route.abort();
   });
-  const page = await context.newPage();
-  page.on("worker", (w) => seen.workers.push(w.url()));
-  page.on("pageerror", (e) => {
-    const at = stackLocation(e.stack);
-    seen.errors.push({ message: "page error: " + e.message, src: sourceOf(REPO_ROOT, at.url, at.line) });
-  });
-  page.on("console", (m) => {
-    if (m.type() !== "error" && m.type() !== "warning") return;
-    const loc = m.location();
-    // Playwright's console line numbers are 0-based.
-    const src = sourceOf(REPO_ROOT, loc.url, loc.url ? loc.lineNumber + 1 : 0);
-    if (m.type() === "warning") return seen.warnings.push(m.text() + where(src));
-    // The browser's own line for the file a case answers with a 404 on purpose.
-    if (c.broken && loc.url === SITE + c.broken(lang).path && /\b404\b/.test(m.text())) return;
-    // A resource that failed to load is named, at the line of the page that asked for it.
-    const named = !src && loc.url ? ` (${loc.url})` : "";
-    seen.errors.push({ message: "console error: " + m.text() + named, src: named ? referenceIn(REPO_ROOT, SITE + path, loc.url) : src });
-  });
   const path = (lang === "es" ? "/es" : "") + c.page;
+  const openPage = async () => {
+    const page = await context.newPage();
+    page.on("worker", (w) => seen.workers.push(w.url()));
+    page.on("pageerror", (e) => {
+      const at = stackLocation(e.stack);
+      seen.errors.push({ message: "page error: " + e.message, src: sourceOf(REPO_ROOT, at.url, at.line) });
+    });
+    page.on("console", (m) => {
+      if (m.type() !== "error" && m.type() !== "warning") return;
+      const loc = m.location();
+      // Playwright's console line numbers are 0-based.
+      const src = sourceOf(REPO_ROOT, loc.url, loc.url ? loc.lineNumber + 1 : 0);
+      if (m.type() === "warning") return seen.warnings.push(m.text() + where(src));
+      // The browser's own line for the file a case answers with a 404 on purpose.
+      if (c.broken && loc.url === SITE + c.broken(lang).path && /\b404\b/.test(m.text())) return;
+      // A resource that failed to load is named, at the line of the page that asked for it.
+      const named = !src && loc.url ? ` (${loc.url})` : "";
+      seen.errors.push({ message: "console error: " + m.text() + named, src: named ? referenceIn(REPO_ROOT, SITE + path, loc.url) : src });
+    });
+    return page;
+  };
+  const page = await openPage();
+  ctl.freshPage = async () => {
+    const fresh = await openPage();
+    await fresh.goto(SITE + path, { waitUntil: "load", timeout: 60000 });
+    return fresh;
+  };
   let detail, failure, src = sourceOf(REPO_ROOT, SITE + path);
   try {
     if (c.broken && c.broken(lang).mode === "stall") await page.clock.install();
