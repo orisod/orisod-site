@@ -77,6 +77,31 @@ test("the four corners of the page as shown are the four corners of the part tha
   }
 });
 
+test("box and matrix put the part that shows upright, with its corner at 0,0", async () => {
+  for (const Rotate of [0, 90, 180, 270]) {
+    const view = orisodPageView(await pageWith({ MediaBox: LETTER, CropBox: CROP, Rotate }));
+    assert.deepEqual(view.box, { left: 100, bottom: 150, right: 500, top: 700 });
+    const [a, b, c, d, e, f] = view.matrix;
+    for (const [x, y] of [[0, 0], [10, 20], [view.width, view.height]]) {
+      const p = view.at(x, y);
+      assert.deepEqual([a * p.x + c * p.y + e, b * p.x + d * p.y + f], [x, y], `turned ${Rotate}`);
+    }
+  }
+});
+
+test("on a normal page box and matrix are the ones pdf-lib uses by itself", async () => {
+  const embed = async (...args) => {
+    const from = await PDFDocument.create(), page = from.addPage([612, 792]);
+    page.drawRectangle({ x: 10, y: 20, width: 30, height: 40 });
+    const doc = await PDFDocument.create(), view = orisodPageView(page);
+    const [embedded] = await doc.embedPages([page], ...(args.length ? [[view.box], [view.matrix]] : []));
+    await embedded.embed();
+    const dict = doc.context.lookup(embedded.ref).dict;
+    return [embedded.width, embedded.height, ...["BBox", "Matrix"].map((k) => String(dict.get(PDFName.of(k))))];
+  };
+  assert.deepEqual(await embed("ours"), await embed());
+});
+
 test("on a normal page nothing pdf-lib writes changes", async () => {
   const write = async (through) => {
     const doc = await PDFDocument.create(), page = doc.addPage([595.28, 841.89]), view = orisodPageView(page);
@@ -90,8 +115,9 @@ test("on a normal page nothing pdf-lib writes changes", async () => {
   assert.equal(await write(true), await write(false));
 });
 
-test("every page with the block has the source, and they are the twelve tool pages", async () => {
-  const tools = ["add-page-numbers", "add-stamps", "pdf-editor", "pdf-header-footer", "sign-pdf", "watermark-pdf"];
+test("every page with the block has the source, and they are the twenty tool pages", async () => {
+  const tools = ["add-page-numbers", "add-stamps", "crop-pdf-pages", "n-up-pdf", "pdf-booklet-maker", "pdf-editor", "pdf-header-footer", "resize-pdf-pages",
+    "sign-pdf", "watermark-pdf"];
   for (const page of tools.flatMap((t) => [`${t}/index.html`, `es/${t}/index.html`])) {
     const html = read(page), start = html.indexOf("// Orisod page view: start"), end = html.indexOf("// Orisod page view: end");
     assert.ok(start > 0 && end > start, `${page} has no "Orisod page view" block`);

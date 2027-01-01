@@ -600,6 +600,7 @@ const resultEl = document.getElementById('result');
 
 let currentFile = null;
 let currentImg = null;
+let resultRun = 0; // the latest result asked for; an older one that is still being prepared is dropped
 
 fileInput.addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); });
 dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
@@ -613,6 +614,7 @@ dropzone.addEventListener('drop', (e) => {
 async function loadFile(file) {
   errorMsg.textContent = '';
   resultEl.innerHTML = '';
+  resultRun++;
   if (!file.type.startsWith('image/')) {
     errorMsg.textContent = 'Selecciona un archivo de imagen válido.';
     return;
@@ -682,6 +684,7 @@ function showMetadata(metadata) {
 removeBtn.addEventListener('click', () => {
   if (!currentImg || !currentFile) return;
   errorMsg.textContent = '';
+  const run = ++resultRun;
 
   try {
     // The browser has already applied the EXIF orientation tag when it decoded the image: naturalWidth and
@@ -698,21 +701,27 @@ removeBtn.addEventListener('click', () => {
     const quality = isJpeg ? 0.95 : undefined;
     const downloadName = orisodFileName({ name: currentFile.name, accept: ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif', 'bmp', 'avif', 'heic', 'heif', 'svg', 'tif', 'tiff', 'ico'], action: 'sin-exif', ext: ext, fallback: 'imagen' });
 
-    canvas.toBlob((blob) => {
+    canvas.toBlob(async (blob) => {
+      if (run !== resultRun) return;
       if (!blob) {
         errorMsg.textContent = 'Ocurrió un error al procesar esta imagen. Prueba con otro archivo.';
         return;
       }
       const url = URL.createObjectURL(blob);
 
-      resultEl.innerHTML = '';
+      // The photo is decoded first, so that it takes its place together with the link and never pushes it down.
       const preview = document.createElement('img');
-      preview.onerror = () => {
-        errorMsg.textContent = 'No se pudo mostrar la vista previa, pero el enlace de descarga debería seguir funcionando.';
-      };
       preview.src = url;
-      resultEl.appendChild(preview);
-      resultEl.appendChild(document.createElement('br'));
+      try { await preview.decode(); } catch (e) { /* checked below: a photo that loaded can still be shown */ }
+      if (run !== resultRun) return;
+
+      resultEl.innerHTML = '';
+      if (preview.naturalWidth) {
+        resultEl.appendChild(preview);
+        resultEl.appendChild(document.createElement('br'));
+      } else {
+        errorMsg.textContent = 'No se pudo mostrar la vista previa, pero el enlace de descarga debería seguir funcionando.';
+      }
 
       const link = document.createElement('a');
       link.href = url;

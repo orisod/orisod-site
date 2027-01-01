@@ -55,7 +55,9 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
 import { chromium } from "playwright";
 import { FONT_DIR, FONT_FILES, rangesLiteral, supportedRanges } from "./font_ranges.js";
-import { geometryCases } from "./page_geometry_cases.js";
+import { formCases } from "./form_cases.js";
+import { geometryCases, tap } from "./page_geometry_cases.js";
+import { pageOutputCases } from "./page_output_cases.js";
 import { GOATCOUNTER, SITE, annotate, cell, localSite, referenceIn, siteRoot, sourceOf, stackLocation, summary, where } from "./browser_check_lib.js";
 
 const REPO_ROOT = siteRoot(import.meta.url);
@@ -279,6 +281,11 @@ function citySearchState(page) {
       alerts,
     };
   });
+}
+// The paragraphs of a .docx, as plain text.
+function docxLines(bytes) {
+  const xml = zipEntries(bytes).find((f) => f.name === "word/document.xml").data.toString("utf-8");
+  return [...xml.matchAll(/<w:p[ >].*?<\/w:p>/gs)].map((p) => [...p[0].matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join(""));
 }
 // Waits for a promise the test controls, failing the case (rather than hanging) if it never settles.
 function withinCase(promise, message, ms = 15000) {
@@ -3226,6 +3233,62 @@ const EXIF_ORIENTATION_CASE = {
     }
     return `each turned photo (tag 1 to 8, and no EXIF) comes out as the browser shows it, with APP segments ${[...segments].join(" / ")} only (no EXIF or XMP, no thumbnail): ` +
       rows.join("; ") + "; " + mustFail("a copy turned twice", () => expect(exifMatches({ ...EXIF_SHOWN[6], w: EXIF_W, h: EXIF_H, TL: "white", TR: "white", BL: "white", BR: "white" }, EXIF_SHOWN[6]), "x"));
+  },
+};
+// EXIF Remover's download link appears together with the clean photo and doesn't move: it used to come first and jump
+// down when the photo had loaded above it, away from a click on its way. The link's place on the page is read the moment
+// it's there (before anything else can happen) and on every frame for 600 ms after it.
+async function watchLink(page) {
+  await page.evaluate(() => {
+    const result = document.getElementById("result"), seen = window.linkTops = [];
+    const read = () => { const a = result.querySelector("a[download]"); if (a) seen.push(Math.round(a.getBoundingClientRect().top + scrollY)); };
+    new MutationObserver(read).observe(result, { childList: true });
+    (function frame() { read(); requestAnimationFrame(frame); })();
+  });
+}
+const expectStill = (tops, label) => expect(tops.length > 10 && Math.max(...tops) === Math.min(...tops), `${label}: the link moved ${Math.max(...tops) - Math.min(...tops)} px after it appeared`);
+const EXIF_LINK_CASE = {
+  name: "EXIF Remover (the download link stays where it appears)",
+  page: "/exif-remover/",
+  vendor: [],
+  async run(page) {
+    const photo = Buffer.from(await page.evaluate(() => {
+      const c = document.createElement("canvas"); c.width = 1500; c.height = 2000;
+      const ctx = c.getContext("2d");
+      for (let i = 0; i < 300; i++) { ctx.fillStyle = `hsl(${i * 37} 70% 50%)`; ctx.fillRect(i * 131 % 1500, i * 173 % 2000, 200, 150); }
+      return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+    }), "base64");
+    const clean = async (width) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => { document.getElementById("result").innerHTML = ""; window.linkTops = []; });
+      await page.setInputFiles("#fileInput", { name: "photo.jpg", mimeType: "image/jpeg", buffer: photo });
+      await page.locator("#removeBtn:not([disabled])").waitFor({ timeout: 10000 });
+      await watchLink(page);
+      const button = page.locator("#removeBtn");
+      await button.scrollIntoViewIfNeeded();
+      const b = await button.boundingBox();
+      await tap(page, b.x + b.width / 2, b.y + b.height / 2, width === 390);
+      await page.locator("#result a[download]").waitFor({ timeout: 10000 });
+      await page.waitForTimeout(600);
+      return page.evaluate(() => ({ tops: window.linkTops, photo: document.querySelector("#result img")?.getBoundingClientRect().height || 0, links: document.querySelectorAll("#result a[download]").length, error: document.getElementById("errorMsg").textContent }));
+    };
+    let last;
+    for (const width of [1280, 390]) {
+      last = await clean(width);
+      expectStill(last.tops, `at ${width} px`);
+      expect(last.photo > 200 && last.links === 1 && !last.error, `at ${width} px: a photo ${last.photo} px high, ${last.links} links, the error "${last.error}"`);
+    }
+    // If the browser won't decode it ahead, the photo still shows; if it can't be shown at all, the page says so and the link is there.
+    await page.evaluate(() => { HTMLImageElement.prototype.decode = async function () { await new Promise((done) => { this.onload = this.onerror = done; }); throw new DOMException("x", "EncodingError"); }; });
+    const undecoded = await clean(1280);
+    expectStill(undecoded.tops, "not decoded ahead");
+    expect(undecoded.photo > 200 && !undecoded.error, "not decoded ahead: the photo isn't shown");
+    await page.evaluate(() => { const real = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (done, type, q) { real.call(this, () => done(new Blob(["not a photo"], { type })), type, q); }; });
+    const broken = await clean(1280);
+    expectStill(broken.tops, "a photo that can't be shown");
+    expect(!broken.photo && broken.links === 1 && broken.error, `a photo that can't be shown: ${broken.photo} px high, ${broken.links} links, the error "${broken.error}"`);
+    return `the link and the photo (${Math.round(last.photo)} px high at 390 px) appear together, by click and by tap, and the link stays put for 600 ms (${last.tops.length} readings); without decoding ahead too; a photo that can't be shown leaves the message and the link; ` +
+      mustFail("a link pushed down", () => expectStill([...last.tops, last.tops[0] + 1000], "negative"));
   },
 };
 
@@ -6471,6 +6534,9 @@ const CASES = [
     },
   },
   ...geometryCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB }),
+  ...formCases({ expect, mustFail, savedFrom, PDFJS, PDFJS_WORKER, PDFLIB }),
+  EXIF_LINK_CASE,
+  ...pageOutputCases({ expect, mustFail, savedFrom, docxLines, PDFJS, PDFJS_WORKER, PDFLIB, DOCX: "/assets/vendor/docx/9.7.1/index.iife.js" }),
 ];
 
 async function runCase(browser, c, lang) {

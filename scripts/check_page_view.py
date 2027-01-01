@@ -5,8 +5,9 @@ Fails when:
 - a page's "Orisod page view" block is broken (a marker missing, two blocks, outside a single inline
   <script>) or differs from the source (line endings aside); fix with python scripts/sync_page_view.py --write
 - a page uses orisodPageView() without the block, or defines it again outside it
-- an opted-in page still asks pdf-lib for a page's stored size (getSize, getWidth, getHeight), which ignores
-  its turn and its crop
+- an opted-in page still asks pdf-lib for a page's stored size or boxes (getSize, getWidth, getHeight, getMediaBox,
+  getCropBox), which ignore its turn or its crop, or embeds pages without a box and a matrix (embedPdf, or embedPage
+  and embedPages with the pages alone), which drops the turn and brings back what the crop hides
 - a page carries the block but isn't in OPTED_IN_PAGES, or is listed but doesn't carry it (adopting the
   helper is a deliberate change, page by page), or is listed without its EN or ES twin
 
@@ -24,14 +25,19 @@ import sync_page_view as sr  # noqa: E402
 OPTED_IN_PAGES = {
     "add-page-numbers/index.html", "es/add-page-numbers/index.html",
     "add-stamps/index.html", "es/add-stamps/index.html",
+    "crop-pdf-pages/index.html", "es/crop-pdf-pages/index.html",
+    "n-up-pdf/index.html", "es/n-up-pdf/index.html",
+    "pdf-booklet-maker/index.html", "es/pdf-booklet-maker/index.html",
     "pdf-editor/index.html", "es/pdf-editor/index.html",
     "pdf-header-footer/index.html", "es/pdf-header-footer/index.html",
+    "resize-pdf-pages/index.html", "es/resize-pdf-pages/index.html",
     "sign-pdf/index.html", "es/sign-pdf/index.html",
     "watermark-pdf/index.html", "es/watermark-pdf/index.html",
 }
 USES = ("orisodPageView(",)
 NAMES = ("orisodPageView",)
-STORED_SIZE = re.compile(r"\.(getSize|getWidth|getHeight)\(\)")
+STORED_SIZE = re.compile(r"\.(getSize|getWidth|getHeight|getMediaBox|getCropBox)\(\)")
+BARE_EMBED = re.compile(r"\.(embedPdf\(|embedPages?\([^(),]*(?:\([^()]*\))?[^(),]*\))")
 DEFINES = re.compile(r"\b(?:function\s*\*?\s*|(?:const|let|var)\s+)(" + "|".join(NAMES) + r")\b")
 SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script>", re.S | re.I)
 
@@ -74,6 +80,10 @@ def check_page(rel, text, source, errors, opted_in):
         ok = False
     for m in STORED_SIZE.finditer(outside):
         errors.append(f"{rel}:{line_of(outside, m.start())}: {m.group(1)}() is the size of the page as stored; use orisodPageView(page)")
+        ok = False
+    for m in BARE_EMBED.finditer(outside):
+        errors.append(f"{rel}:{line_of(outside, m.start())}: {m.group(1).split('(')[0]}() without the box and matrix of orisodPageView(page) "
+                      f"drops the page's turn and brings back what its crop hides")
         ok = False
     for m in DEFINES.finditer(outside):
         errors.append(f"{rel}:{line_of(outside, m.start())}: defines {m.group(1)} outside the \"Orisod page view\" block")
