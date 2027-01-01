@@ -153,6 +153,9 @@ const OPEN_STATES = [
   // for a PNG, with its note.
   ...["crop-image", "social-media-crop", "round-image-corners", "add-border-to-image"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
     .flatMap((path) => ["upload loaded", "upload error", ...(path.includes("round-image-corners") ? [] : ["format jpg note"])].map((open) => ({ path, open }))),
+  // Frame batch 7: the same states for Image Color Filters, Watermark Adder and Blur Area Tool, all three with the menu.
+  ...["image-color-filters", "watermark-adder", "blur-area-tool"].flatMap((slug) => [`/${slug}/`, `/es/${slug}/`])
+    .flatMap((path) => ["upload loaded", "upload error", "format jpg note"].map((open) => ({ path, open }))),
   // Image output format (.claude/docs/image-format.md): the Format menu set to JPG for a PNG, with its note (Rotate and
   // Resize Image); "Processing..." while a file is being saved; the notes of an editor outside the frame (a GIF: the
   // animated image note) and of Compress Image (a PNG: the transparency note); a browser that can't write WEBP (faked):
