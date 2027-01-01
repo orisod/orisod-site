@@ -1744,11 +1744,30 @@ clearAllBtn.addEventListener('click', () => {
   textModeBtn.focus();
 });
 
+// A text as the PDF's font can write it: accents joined to their letters, every kind of space as a plain one, and what
+// nobody sees (direction marks, joiners, emoji styles, control characters) left out.
+function plainText(text) {
+  return text.normalize('NFC').replace(/[^\S\r\n\u00A0]/g, ' ')
+    .replace(/[\u0000-\u0008\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFE0E\uFE0F\uFEFF]/g, '');
+}
+// Stops a download whose text has characters the font can't write, naming each one once.
+function checkText(text, font) {
+  const letters = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(text), (s) => s.segment) : Array.from(text);
+  const bad = [...new Set(letters)].filter((c) => {
+    try { font.encodeText(plainText(c).replace(/[\r\n]/g, '')); return false; } catch (err) { return true; }
+  });
+  if (bad.length) throw Object.assign(new Error('characters'), { shown: `These characters can't be added to the PDF: ${bad.join(' ')}. Remove them or replace them.` });
+}
+
 downloadBtn.addEventListener('click', async () => {
   if (!selectedFile) return;
   errorMsg.textContent = '';
   progressMsg.textContent = '';
   dropResult();
+  if (!annotations.length) {
+    errorMsg.textContent = 'Make at least one change before downloading.';
+    return;
+  }
   const mine = run;
   downloadBtn.disabled = true;
   downloadBtn.textContent = 'Saving...';
@@ -1762,6 +1781,7 @@ downloadBtn.addEventListener('click', async () => {
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     if (mine !== run) return;
     const pages = pdfDoc.getPages();
+    checkText(annotations.map(a => (a.type === 'text' ? a.text : '')).join('\n'), font);
 
     for (const a of annotations) {
       const meta = pageMeta[a.pageIndex];
@@ -1792,9 +1812,11 @@ downloadBtn.addEventListener('click', async () => {
         });
       } else if (a.type === 'text') {
         const fontSizePt = a.fontSizePx / scale;
-        let val;
-        try { val = a.text; pdfPage.drawText(val, { ...view.at(a.x / scale, view.height - a.y / scale - fontSizePt), size: fontSizePt, font, color: rgb(0.06, 0.09, 0.16), lineHeight: fontSizePt * 1.15, maxWidth: (meta.nativeWidth - a.x / scale - 4) }); }
-        catch (drawErr) { /* skip a single bad annotation rather than aborting the whole save */ }
+        pdfPage.drawText(plainText(a.text), {
+          ...view.at(a.x / scale, view.height - a.y / scale - fontSizePt),
+          size: fontSizePt, font, color: rgb(0.06, 0.09, 0.16), lineHeight: fontSizePt * 1.15,
+          maxWidth: meta.nativeWidth - a.x / scale - 4,
+        });
       }
     }
 
@@ -1826,7 +1848,7 @@ downloadBtn.addEventListener('click', async () => {
     resultEl.appendChild(link);
   } catch (err) {
     if (mine !== run) return;
-    errorMsg.textContent = err.message || 'Could not save this PDF.';
+    errorMsg.textContent = err.shown || 'Could not save this PDF.';
   }
 
   downloadBtn.disabled = false;
